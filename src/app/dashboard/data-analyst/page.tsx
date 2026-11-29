@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
 import { AlertTriangle, BarChart3, RefreshCw, Calendar, Layers, Store, Globe, X } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import { todayWibDate } from "@/lib/marketing-report";
@@ -183,49 +182,41 @@ export default function DataAnalystPage() {
                 </p>
               </div>
 
-              {/* Mode selector pills — only visible when breakdown is open */}
-              <AnimatePresence>
-                {showBreakdown && (
-                  <motion.div
-                    initial={{ opacity: 0, scale: 0.9, y: -4 }}
-                    animate={{ opacity: 1, scale: 1, y: 0 }}
-                    exit={{ opacity: 0, scale: 0.9, y: -4 }}
-                    transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-                    className="flex items-center gap-2"
-                  >
-                    <div className="inline-flex items-center gap-1 bg-gray-100 rounded-full p-1 border border-gray-200">
-                      <button
-                        onClick={() => setTreeView("brand")}
-                        className={`inline-flex items-center gap-1.5 px-3.5 h-8 rounded-full text-xs font-semibold transition-all duration-300 ${
-                          treeView === "brand"
-                            ? "bg-gradient-to-br from-indigo-600 to-purple-600 text-white shadow-sm"
-                            : "text-gray-500 hover:text-gray-800 hover:bg-white"
-                        }`}
-                      >
-                        <Store className="w-3.5 h-3.5" />
-                        Berdasarkan Toko
-                      </button>
-                      <button
-                        onClick={() => setTreeView("platform")}
-                        className={`inline-flex items-center gap-1.5 px-3.5 h-8 rounded-full text-xs font-semibold transition-all duration-300 ${
-                          treeView === "platform"
-                            ? "bg-gradient-to-br from-indigo-600 to-purple-600 text-white shadow-sm"
-                            : "text-gray-500 hover:text-gray-800 hover:bg-white"
-                        }`}
-                      >
-                        <Globe className="w-3.5 h-3.5" />
-                        Berdasarkan Platform
-                      </button>
-                    </div>
+              {/* Mode selector pills */}
+              {showBreakdown && (
+                <div className="flex items-center gap-2 animate-[fadeIn_0.25s_ease-out]">
+                  <div className="inline-flex items-center gap-1 bg-gray-100 rounded-full p-1 border border-gray-200">
                     <button
-                      onClick={() => setShowBreakdown(false)}
-                      className="w-8 h-8 flex items-center justify-center rounded-full text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-colors"
+                      onClick={() => setTreeView("brand")}
+                      className={`inline-flex items-center gap-1.5 px-3.5 h-8 rounded-full text-xs font-semibold transition-all duration-300 ${
+                        treeView === "brand"
+                          ? "bg-gradient-to-br from-indigo-600 to-purple-600 text-white shadow-sm"
+                          : "text-gray-500 hover:text-gray-800 hover:bg-white"
+                      }`}
                     >
-                      <X className="w-4 h-4" />
+                      <Store className="w-3.5 h-3.5" />
+                      Berdasarkan Toko
                     </button>
-                  </motion.div>
-                )}
-              </AnimatePresence>
+                    <button
+                      onClick={() => setTreeView("platform")}
+                      className={`inline-flex items-center gap-1.5 px-3.5 h-8 rounded-full text-xs font-semibold transition-all duration-300 ${
+                        treeView === "platform"
+                          ? "bg-gradient-to-br from-indigo-600 to-purple-600 text-white shadow-sm"
+                          : "text-gray-500 hover:text-gray-800 hover:bg-white"
+                      }`}
+                    >
+                      <Globe className="w-3.5 h-3.5" />
+                      Berdasarkan Platform
+                    </button>
+                  </div>
+                  <button
+                    onClick={() => setShowBreakdown(false)}
+                    className="w-8 h-8 flex items-center justify-center rounded-full text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-colors"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Content: funnel (left) + tree (right) */}
@@ -241,25 +232,17 @@ export default function DataAnalystPage() {
               </div>
 
               {/* Tree area */}
-              <AnimatePresence>
-                {showBreakdown && (
-                  <motion.div
-                    initial={{ opacity: 0, width: 0 }}
-                    animate={{ opacity: 1, width: "auto" }}
-                    exit={{ opacity: 0, width: 0 }}
-                    transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-                    className="flex-1 min-w-0 overflow-hidden bg-gradient-to-br from-gray-50 via-indigo-50/30 to-violet-50/20"
-                  >
-                    <div className="p-4 sm:p-6 min-h-[360px]">
-                      <AwarenessTree
-                        from={customFrom}
-                        to={customTo}
-                        view={treeView}
-                      />
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
+              {showBreakdown && (
+                <div className="flex-1 min-w-0 overflow-hidden bg-gradient-to-br from-gray-50 via-indigo-50/30 to-violet-50/20 animate-[fadeIn_0.35s_ease-out]">
+                  <div className="p-4 sm:p-6 min-h-[360px]">
+                    <AwarenessTree
+                      from={customFrom}
+                      to={customTo}
+                      view={treeView}
+                    />
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}

@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
 import { Loader2, AlertTriangle, Users, Store, Globe, ChevronRight } from "lucide-react";
 
 type Source = "marketing" | "konten";
@@ -71,8 +70,6 @@ interface Props {
   view: "brand" | "platform";
 }
 
-const ease = [0.16, 1, 0.3, 1] as const;
-
 export default function AwarenessTree({ from, to, view }: Props) {
   const [rows, setRows] = useState<BreakdownRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -137,100 +134,101 @@ export default function AwarenessTree({ from, to, view }: Props) {
   const RootIcon = view === "brand" ? Store : Globe;
 
   return (
-    <div className="flex items-start gap-0 overflow-x-auto pb-2 min-h-[260px]">
-      {/* Level 1: Root nodes */}
-      <div className="flex flex-col gap-2.5 shrink-0">
-        {tree.map((node, i) => {
-          const isActive = expandedRoot === node.name;
-          return (
-            <motion.button
-              key={node.name}
-              initial={{ opacity: 0, x: -16 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ delay: i * 0.06, duration: 0.35, ease }}
-              onClick={() => {
-                setExpandedRoot(isActive ? null : node.name);
-                setExpandedChild(null);
-              }}
-              className={`relative text-left pl-3.5 pr-4 py-3 rounded-xl border-2 transition-all duration-300 min-w-[150px] group ${
-                isActive
-                  ? "bg-indigo-50 border-indigo-400 shadow-md shadow-indigo-100"
-                  : "bg-white border-gray-200 hover:border-indigo-300 hover:shadow-md hover:shadow-indigo-50"
-              }`}
-            >
-              <div className="flex items-center gap-2.5">
-                <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
-                  isActive ? "bg-indigo-500 text-white" : "bg-gray-100 text-gray-400 group-hover:bg-indigo-100 group-hover:text-indigo-500"
-                }`}>
-                  <RootIcon className="w-3.5 h-3.5" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className={`text-sm font-bold truncate transition-colors ${isActive ? "text-indigo-700" : "text-gray-800"}`}>
-                    {node.name}
-                  </p>
-                  <p className="text-[10px] font-mono font-semibold tabular-nums text-indigo-500 mt-0.5">
-                    {node.total.toLocaleString("id-ID")}
-                  </p>
-                </div>
-                <ChevronRight className={`w-3.5 h-3.5 shrink-0 transition-all duration-300 ${
-                  isActive ? "text-indigo-500 rotate-90" : "text-gray-300"
-                }`} />
-              </div>
-            </motion.button>
-          );
-        })}
-      </div>
+    <>
+      <style>{`
+        @keyframes treeSlideIn {
+          from { opacity: 0; transform: translateX(-16px); }
+          to   { opacity: 1; transform: translateX(0); }
+        }
+        @keyframes treeScaleX {
+          from { opacity: 0; transform: scaleX(0); }
+          to   { opacity: 1; transform: scaleX(1); }
+        }
+        @keyframes treeScaleY {
+          from { transform: scaleY(0); }
+          to   { transform: scaleY(1); }
+        }
+        .tree-slide-in {
+          animation: treeSlideIn 0.35s cubic-bezier(0.16,1,0.3,1) both;
+        }
+        .tree-scale-x {
+          animation: treeScaleX 0.3s cubic-bezier(0.16,1,0.3,1) both;
+          transform-origin: left;
+        }
+        .tree-scale-y {
+          animation: treeScaleY 0.35s cubic-bezier(0.16,1,0.3,1) both;
+          transform-origin: top;
+        }
+      `}</style>
 
-      {/* Connector Level 1 → 2 */}
-      <AnimatePresence mode="wait">
+      <div className="flex items-start gap-0 overflow-x-auto pb-2 min-h-[260px]">
+        {/* Level 1: Root nodes */}
+        <div className="flex flex-col gap-2.5 shrink-0">
+          {tree.map((node, i) => {
+            const isActive = expandedRoot === node.name;
+            return (
+              <button
+                key={node.name}
+                style={{ animationDelay: `${i * 60}ms` }}
+                onClick={() => {
+                  setExpandedRoot(isActive ? null : node.name);
+                  setExpandedChild(null);
+                }}
+                className={`tree-slide-in relative text-left pl-3.5 pr-4 py-3 rounded-xl border-2 transition-all duration-300 min-w-[150px] group ${
+                  isActive
+                    ? "bg-indigo-50 border-indigo-400 shadow-md shadow-indigo-100"
+                    : "bg-white border-gray-200 hover:border-indigo-300 hover:shadow-md hover:shadow-indigo-50"
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                    isActive ? "bg-indigo-500 text-white" : "bg-gray-100 text-gray-400 group-hover:bg-indigo-100 group-hover:text-indigo-500"
+                  }`}>
+                    <RootIcon className="w-3.5 h-3.5" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className={`text-sm font-bold truncate transition-colors ${isActive ? "text-indigo-700" : "text-gray-800"}`}>
+                      {node.name}
+                    </p>
+                    <p className="text-[10px] font-mono font-semibold tabular-nums text-indigo-500 mt-0.5">
+                      {node.total.toLocaleString("id-ID")}
+                    </p>
+                  </div>
+                  <ChevronRight className={`w-3.5 h-3.5 shrink-0 transition-all duration-300 ${
+                    isActive ? "text-indigo-500 rotate-90" : "text-gray-300"
+                  }`} />
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Connector Level 1 → 2 */}
         {activeRoot && activeRoot.children.length > 0 && (
-          <motion.div
-            key={`c1-${expandedRoot}`}
-            initial={{ opacity: 0, scaleX: 0 }}
-            animate={{ opacity: 1, scaleX: 1 }}
-            exit={{ opacity: 0, scaleX: 0 }}
-            transition={{ duration: 0.3, ease }}
-            style={{ transformOrigin: "left" }}
-            className="flex items-center self-center shrink-0"
-          >
+          <div className="tree-scale-x flex items-center self-center shrink-0">
             <svg width="40" height="2" className="shrink-0">
               <line x1="0" y1="1" x2="40" y2="1" stroke="#C7D2FE" strokeWidth="2" />
             </svg>
-          </motion.div>
+          </div>
         )}
-      </AnimatePresence>
 
-      {/* Level 2: Child nodes */}
-      <AnimatePresence mode="wait">
+        {/* Level 2: Child nodes */}
         {activeRoot && activeRoot.children.length > 0 && (
-          <motion.div
-            key={`ch-${expandedRoot}`}
-            initial={{ opacity: 0, x: -12 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -12 }}
-            transition={{ duration: 0.35, ease }}
-            className="relative flex flex-col gap-2 shrink-0"
-          >
-            {/* Vertical spine */}
+          <div key={`ch-${expandedRoot}`} className="relative flex flex-col gap-2 shrink-0">
             {activeRoot.children.length > 1 && (
-              <motion.div
-                initial={{ scaleY: 0 }}
-                animate={{ scaleY: 1 }}
-                transition={{ delay: 0.12, duration: 0.35, ease }}
-                className="absolute left-0 top-5 bottom-5 w-0.5 rounded-full bg-indigo-200"
-                style={{ transformOrigin: "top" }}
+              <div
+                className="tree-scale-y absolute left-0 top-5 bottom-5 w-0.5 rounded-full bg-indigo-200"
+                style={{ animationDelay: "120ms" }}
               />
             )}
 
             {activeRoot.children.map((child, i) => {
               const isChildActive = expandedChild === child.name;
               return (
-                <motion.div
+                <div
                   key={child.name}
-                  initial={{ opacity: 0, x: -10 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ delay: 0.08 + i * 0.07, duration: 0.3, ease }}
-                  className="flex items-center"
+                  style={{ animationDelay: `${80 + i * 70}ms` }}
+                  className="tree-slide-in flex items-center"
                 >
                   <svg width="14" height="2" className="shrink-0">
                     <line x1="0" y1="1" x2="14" y2="1" stroke="#C7D2FE" strokeWidth="1.5" />
@@ -257,60 +255,36 @@ export default function AwarenessTree({ from, to, view }: Props) {
                       }`} />
                     </div>
                   </button>
-                </motion.div>
+                </div>
               );
             })}
-          </motion.div>
+          </div>
         )}
-      </AnimatePresence>
 
-      {/* Connector Level 2 → 3 */}
-      <AnimatePresence mode="wait">
+        {/* Connector Level 2 → 3 */}
         {activeChild && activeChild.accounts.length > 0 && (
-          <motion.div
-            key={`c2-${expandedChild}`}
-            initial={{ opacity: 0, scaleX: 0 }}
-            animate={{ opacity: 1, scaleX: 1 }}
-            exit={{ opacity: 0, scaleX: 0 }}
-            transition={{ duration: 0.25, ease }}
-            style={{ transformOrigin: "left" }}
-            className="flex items-center self-center shrink-0"
-          >
+          <div className="tree-scale-x flex items-center self-center shrink-0">
             <svg width="32" height="2" className="shrink-0">
               <line x1="0" y1="1" x2="32" y2="1" stroke="#DDD6FE" strokeWidth="2" />
             </svg>
-          </motion.div>
+          </div>
         )}
-      </AnimatePresence>
 
-      {/* Level 3: Account nodes (leaves) */}
-      <AnimatePresence mode="wait">
+        {/* Level 3: Account nodes (leaves) */}
         {activeChild && activeChild.accounts.length > 0 && (
-          <motion.div
-            key={`acc-${expandedChild}`}
-            initial={{ opacity: 0, x: -10 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -10 }}
-            transition={{ duration: 0.3, ease }}
-            className="relative flex flex-col gap-1.5 shrink-0"
-          >
+          <div key={`acc-${expandedChild}`} className="relative flex flex-col gap-1.5 shrink-0">
             {activeChild.accounts.length > 1 && (
-              <motion.div
-                initial={{ scaleY: 0 }}
-                animate={{ scaleY: 1 }}
-                transition={{ delay: 0.08, duration: 0.3, ease }}
-                className="absolute left-0 top-3 bottom-3 w-0.5 rounded-full bg-violet-100"
-                style={{ transformOrigin: "top" }}
+              <div
+                className="tree-scale-y absolute left-0 top-3 bottom-3 w-0.5 rounded-full bg-violet-100"
+                style={{ animationDelay: "80ms" }}
               />
             )}
 
             {activeChild.accounts.map((acc, i) => (
-              <motion.div
+              <div
                 key={acc.name}
-                initial={{ opacity: 0, x: -8 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ delay: 0.04 + i * 0.05, duration: 0.25, ease }}
-                className="flex items-center"
+                style={{ animationDelay: `${40 + i * 50}ms` }}
+                className="tree-slide-in flex items-center"
               >
                 <svg width="10" height="2" className="shrink-0">
                   <line x1="0" y1="1" x2="10" y2="1" stroke="#DDD6FE" strokeWidth="1" />
@@ -324,11 +298,11 @@ export default function AwarenessTree({ from, to, view }: Props) {
                     {acc.total.toLocaleString("id-ID")}
                   </span>
                 </div>
-              </motion.div>
+              </div>
             ))}
-          </motion.div>
+          </div>
         )}
-      </AnimatePresence>
-    </div>
+      </div>
+    </>
   );
 }
