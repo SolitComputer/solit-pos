@@ -1,6 +1,10 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
-import { X, Eye, Store, Layers, Loader2, AlertTriangle, Megaphone, Clapperboard } from "lucide-react";
+import { useEffect, useMemo, useState, useRef } from "react";
+import {
+  Eye, Store, Layers, Loader2, AlertTriangle,
+  Megaphone, Clapperboard, ChevronDown, ChevronRight,
+  Users, X, GitBranch,
+} from "lucide-react";
 
 type Source = "marketing" | "konten";
 
@@ -20,35 +24,192 @@ interface Props {
 }
 
 const SOURCE_META: Record<Source, { label: string; icon: typeof Megaphone; cls: string }> = {
-  marketing: { label: "Dari Marketing", icon: Megaphone, cls: "bg-violet-50 text-violet-700 border-violet-100" },
-  konten: { label: "Dari Konten", icon: Clapperboard, cls: "bg-rose-50 text-rose-700 border-rose-100" },
+  marketing: { label: "Marketing", icon: Megaphone, cls: "text-violet-600" },
+  konten: { label: "Konten", icon: Clapperboard, cls: "text-rose-600" },
 };
 
-// root → source → child → { total, accounts }
-type Grouped = Map<string, Map<Source, Map<string, { total: number; accounts: { name: string; total: number }[] }>>>;
+interface TreeNode {
+  name: string;
+  total: number;
+  children: TreeChild[];
+}
+interface TreeChild {
+  name: string;
+  total: number;
+  source: Source;
+  accounts: { name: string; total: number }[];
+}
 
-function groupRows(rows: BreakdownRow[], rootKey: "brand" | "platform", childKey: "brand" | "platform"): Grouped {
-  const map: Grouped = new Map();
+function buildTree(
+  rows: BreakdownRow[],
+  rootKey: "brand" | "platform",
+  childKey: "brand" | "platform",
+): TreeNode[] {
+  const map = new Map<string, Map<string, { total: number; source: Source; accounts: Map<string, number> }>>();
   for (const r of rows) {
     const root = r[rootKey];
     const child = r[childKey];
     if (!map.has(root)) map.set(root, new Map());
-    const sm = map.get(root)!;
-    if (!sm.has(r.source)) sm.set(r.source, new Map());
-    const cm = sm.get(r.source)!;
-    if (!cm.has(child)) cm.set(child, { total: 0, accounts: [] });
-    const e = cm.get(child)!;
+    const cm = map.get(root)!;
+    const key = `${child}|${r.source}`;
+    if (!cm.has(key)) cm.set(key, { total: 0, source: r.source, accounts: new Map() });
+    const e = cm.get(key)!;
     e.total += r.total;
-    e.accounts.push({ name: r.account, total: r.total });
+    e.accounts.set(r.account, (e.accounts.get(r.account) ?? 0) + r.total);
   }
-  return map;
+
+  const nodes: TreeNode[] = [];
+  for (const [rootName, children] of map.entries()) {
+    let rootTotal = 0;
+    for (const [, v] of children.entries()) {
+      rootTotal += v.total;
+    }
+    const mergedChildren = new Map<string, TreeChild>();
+    for (const [key, v] of children.entries()) {
+      const childName = key.split("|")[0];
+      if (!mergedChildren.has(childName + "|" + v.source)) {
+        mergedChildren.set(childName + "|" + v.source, {
+          name: childName,
+          total: 0,
+          source: v.source,
+          accounts: [],
+        });
+      }
+      const mc = mergedChildren.get(childName + "|" + v.source)!;
+      mc.total += v.total;
+      mc.accounts.push(
+        ...Array.from(v.accounts.entries()).map(([name, total]) => ({ name, total }))
+      );
+    }
+    nodes.push({
+      name: rootName,
+      total: rootTotal,
+      children: Array.from(mergedChildren.values()).sort((a, b) => b.total - a.total),
+    });
+  }
+  return nodes.sort((a, b) => b.total - a.total);
 }
 
-function sumRoot(sources: Map<Source, Map<string, { total: number }>>): number {
-  let s = 0;
-  for (const children of sources.values())
-    for (const v of children.values()) s += v.total;
-  return s;
+function AnimatedHeight({ open, children }: { open: boolean; children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState(0);
+
+  useEffect(() => {
+    if (ref.current) {
+      setHeight(open ? ref.current.scrollHeight : 0);
+    }
+  }, [open, children]);
+
+  return (
+    <div
+      style={{ height, opacity: open ? 1 : 0 }}
+      className="overflow-hidden transition-all duration-400 ease-in-out"
+    >
+      <div ref={ref}>{children}</div>
+    </div>
+  );
+}
+
+function RootNode({ node, childLabel, defaultOpen }: { node: TreeNode; childLabel: string; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen ?? false);
+  const Icon = open ? ChevronDown : ChevronRight;
+
+  return (
+    <div className={`transition-all duration-300 ${open ? "" : ""}`}>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl transition-all duration-300 group ${
+          open
+            ? "bg-gradient-to-r from-violet-50 to-fuchsia-50 border border-violet-200 shadow-sm"
+            : "bg-white border border-gray-100 hover:border-violet-200 hover:shadow-sm"
+        }`}
+      >
+        <span className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-all duration-300 ${
+          open
+            ? "bg-gradient-to-br from-violet-600 to-fuchsia-500 shadow-lg shadow-violet-200"
+            : "bg-gray-100 group-hover:bg-violet-100"
+        }`}>
+          <Store className={`w-4 h-4 transition-colors ${open ? "text-white" : "text-gray-500 group-hover:text-violet-600"}`} />
+        </span>
+        <div className="flex-1 min-w-0 text-left">
+          <p className={`text-sm font-bold truncate transition-colors ${open ? "text-violet-800" : "text-gray-800"}`}>
+            {node.name}
+          </p>
+          <p className="text-[10px] text-gray-400">
+            {node.children.length} {childLabel.toLowerCase()}
+          </p>
+        </div>
+        <span className="font-mono font-bold text-sm tabular-nums text-violet-700 shrink-0">
+          {node.total.toLocaleString("id-ID")}
+        </span>
+        <Icon className={`w-4 h-4 shrink-0 transition-transform duration-300 ${open ? "text-violet-600" : "text-gray-400"}`} />
+      </button>
+
+      <AnimatedHeight open={open}>
+        <div className="ml-5 pl-4 border-l-2 border-violet-200 mt-2 space-y-2 pb-1">
+          {node.children.map((child, ci) => (
+            <ChildNode key={`${child.name}-${child.source}-${ci}`} child={child} />
+          ))}
+        </div>
+      </AnimatedHeight>
+    </div>
+  );
+}
+
+function ChildNode({ child }: { child: TreeChild }) {
+  const [open, setOpen] = useState(false);
+  const sm = SOURCE_META[child.source];
+  const SrcIcon = sm.icon;
+  const Arrow = open ? ChevronDown : ChevronRight;
+
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl transition-all duration-300 ${
+          open
+            ? "bg-white border border-gray-200 shadow-sm"
+            : "hover:bg-gray-50 border border-transparent"
+        }`}
+      >
+        <span className="relative">
+          <GitBranch className={`w-3.5 h-3.5 transition-colors ${open ? "text-violet-500" : "text-gray-300"}`} />
+        </span>
+        <div className="flex-1 min-w-0 text-left">
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs font-bold text-gray-800 truncate">{child.name}</span>
+            <span className={`inline-flex items-center gap-0.5 text-[9px] font-bold ${sm.cls}`}>
+              <SrcIcon className="w-2.5 h-2.5" />
+            </span>
+          </div>
+        </div>
+        <span className="font-mono font-semibold text-xs tabular-nums text-gray-700 shrink-0">
+          {child.total.toLocaleString("id-ID")}
+        </span>
+        <Arrow className={`w-3.5 h-3.5 shrink-0 transition-all duration-300 ${open ? "text-violet-500" : "text-gray-300"}`} />
+      </button>
+
+      <AnimatedHeight open={open}>
+        <div className="ml-4 pl-3 border-l-2 border-gray-100 mt-1 space-y-0.5 pb-1">
+          {child.accounts.map((acc, i) => (
+            <div
+              key={i}
+              className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-violet-50/50 transition-colors duration-200"
+              style={{ animationDelay: `${i * 50}ms` }}
+            >
+              <Users className="w-3 h-3 text-gray-300 shrink-0" />
+              <span className="text-[11px] text-gray-600 truncate flex-1">{acc.name}</span>
+              <span className="font-mono text-[11px] font-semibold tabular-nums text-violet-600 shrink-0">
+                {acc.total.toLocaleString("id-ID")}
+              </span>
+            </div>
+          ))}
+        </div>
+      </AnimatedHeight>
+    </div>
+  );
 }
 
 export default function AwarenessBreakdownModal({ from, to, periodLabel, onClose }: Props) {
@@ -74,130 +235,96 @@ export default function AwarenessBreakdownModal({ from, to, periodLabel, onClose
     })();
   }, [from, to]);
 
-  const byBrand = useMemo(() => groupRows(rows, "brand", "platform"), [rows]);
-  const byPlatform = useMemo(() => groupRows(rows, "platform", "brand"), [rows]);
+  const treeByBrand = useMemo(() => buildTree(rows, "brand", "platform"), [rows]);
+  const treeByPlatform = useMemo(() => buildTree(rows, "platform", "brand"), [rows]);
 
-  const activeGroup = view === "brand" ? byBrand : byPlatform;
+  const activeTree = view === "brand" ? treeByBrand : treeByPlatform;
   const childLabel = view === "brand" ? "Platform" : "Toko";
-  const RootIcon = view === "brand" ? Store : Layers;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center">
-      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative bg-white w-full sm:max-w-2xl rounded-t-2xl sm:rounded-2xl shadow-2xl flex flex-col max-h-[92dvh] sm:mx-4 overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 flex-shrink-0">
-          <div className="flex items-center gap-2.5">
-            <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-600 to-fuchsia-500 flex items-center justify-center">
-              <Eye className="w-4 h-4 text-white" />
-            </span>
-            <div>
-              <h2 className="font-bold text-gray-900 text-base">Awareness Breakdown</h2>
-              <p className="text-xs text-gray-400 mt-0.5">{periodLabel} · Total {total.toLocaleString("id-ID")}</p>
-            </div>
+    <div className="bg-white rounded-3xl border border-gray-100 shadow-sm ring-1 ring-gray-50 overflow-hidden animate-in">
+      <style jsx>{`
+        .animate-in {
+          animation: slideIn 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        @keyframes slideIn {
+          from { opacity: 0; transform: translateY(-12px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+      `}</style>
+
+      {/* Header */}
+      <div className="px-5 sm:px-6 py-4 border-b border-gray-100 flex items-center justify-between">
+        <div className="flex items-center gap-2.5">
+          <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-600 to-fuchsia-500 flex items-center justify-center shadow-lg shadow-violet-200">
+            <Eye className="w-4 h-4 text-white" />
+          </span>
+          <div>
+            <h2 className="text-base font-bold text-gray-900">Awareness Breakdown</h2>
+            <p className="text-xs text-gray-400 mt-0.5">
+              {periodLabel} · Total <span className="font-bold text-violet-700">{total.toLocaleString("id-ID")}</span>
+            </p>
           </div>
-          <button onClick={onClose} className="w-8 h-8 flex items-center justify-center rounded-full text-gray-400 hover:bg-gray-100">
-            <X className="w-4 h-4" />
+        </div>
+        <button
+          onClick={onClose}
+          className="w-8 h-8 flex items-center justify-center rounded-full text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-colors"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* Tab switcher */}
+      <div className="px-5 sm:px-6 pt-4 pb-2 flex items-center justify-between">
+        <div className="inline-flex items-center gap-1 bg-gray-50 border border-gray-200 rounded-full p-1">
+          <button onClick={() => setView("brand")}
+            className={`inline-flex items-center gap-1.5 px-3.5 h-8 rounded-full text-xs font-semibold transition-all duration-300 ${
+              view === "brand"
+                ? "bg-gradient-to-br from-violet-600 to-fuchsia-500 text-white shadow-sm"
+                : "text-gray-500 hover:text-gray-800 hover:bg-white"
+            }`}>
+            <Store className="w-3.5 h-3.5" /> Berdasarkan Toko
+          </button>
+          <button onClick={() => setView("platform")}
+            className={`inline-flex items-center gap-1.5 px-3.5 h-8 rounded-full text-xs font-semibold transition-all duration-300 ${
+              view === "platform"
+                ? "bg-gradient-to-br from-violet-600 to-fuchsia-500 text-white shadow-sm"
+                : "text-gray-500 hover:text-gray-800 hover:bg-white"
+            }`}>
+            <Layers className="w-3.5 h-3.5" /> Berdasarkan Platform
           </button>
         </div>
+        <div className="hidden sm:flex items-center gap-3 text-[10px] text-gray-400">
+          <span className="inline-flex items-center gap-1"><Megaphone className="w-3 h-3 text-violet-500" /> Marketing</span>
+          <span className="inline-flex items-center gap-1"><Clapperboard className="w-3 h-3 text-rose-500" /> Konten</span>
+        </div>
+      </div>
 
-        {/* 2 tab view */}
-        <div className="px-5 pt-3 flex-shrink-0">
-          <div className="inline-flex items-center gap-1 bg-gray-50 border border-gray-200 rounded-full p-1">
-            <button onClick={() => setView("brand")}
-              className={`inline-flex items-center gap-1.5 px-3 h-8 rounded-full text-xs font-semibold ${view === "brand" ? "bg-gradient-to-br from-violet-600 to-fuchsia-500 text-white" : "text-gray-500 hover:bg-white"}`}>
-              <Store className="w-3.5 h-3.5" /> Group by Toko
-            </button>
-            <button onClick={() => setView("platform")}
-              className={`inline-flex items-center gap-1.5 px-3 h-8 rounded-full text-xs font-semibold ${view === "platform" ? "bg-gradient-to-br from-violet-600 to-fuchsia-500 text-white" : "text-gray-500 hover:bg-white"}`}>
-              <Layers className="w-3.5 h-3.5" /> Group by Platform
-            </button>
+      {/* Tree content */}
+      <div className="px-5 sm:px-6 pb-5 pt-2">
+        {error && (
+          <p className="flex items-center gap-1.5 text-xs text-red-600 bg-red-50 border border-red-100 rounded-xl px-3 py-2 mb-3">
+            <AlertTriangle className="w-3.5 h-3.5" /> {error}
+          </p>
+        )}
+        {loading ? (
+          <div className="flex items-center justify-center py-10">
+            <Loader2 className="w-6 h-6 animate-spin text-violet-500" />
           </div>
-        </div>
-
-        {/* Legend pembeda sumber */}
-        <div className="px-5 pt-2 flex items-center gap-3 flex-shrink-0 text-[10px] text-gray-400">
-          <span className="inline-flex items-center gap-1"><Megaphone className="w-3 h-3 text-violet-500" /> Marketing (jangkauan)</span>
-          <span className="inline-flex items-center gap-1"><Clapperboard className="w-3 h-3 text-rose-500" /> Konten (views)</span>
-        </div>
-
-        <div className="overflow-y-auto flex-1 p-5">
-          {error && (
-            <p className="flex items-center gap-1.5 text-xs text-red-600 bg-red-50 border border-red-100 rounded-xl px-3 py-2 mb-3">
-              <AlertTriangle className="w-3.5 h-3.5" /> {error}
-            </p>
-          )}
-          {loading ? (
-            <div className="flex items-center justify-center py-10">
-              <Loader2 className="w-6 h-6 animate-spin text-violet-500" />
-            </div>
-          ) : activeGroup.size === 0 ? (
-            <p className="text-center text-sm text-gray-400 py-10">Belum ada data awareness pada periode ini.</p>
-          ) : (
-            <div className="space-y-3">
-              {Array.from(activeGroup.entries())
-                .map(([rootName, sources]) => ({ rootName, sources, rootTotal: sumRoot(sources) }))
-                .sort((a, b) => b.rootTotal - a.rootTotal)
-                .map(({ rootName, sources, rootTotal }) => {
-                  const pct = total > 0 ? ((rootTotal / total) * 100).toFixed(1) : "0.0";
-                  return (
-                    <div key={rootName} className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
-                      {/* Root header */}
-                      <div className="px-4 py-3 bg-gradient-to-r from-violet-50 to-fuchsia-50 flex items-center justify-between border-b border-violet-100">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <RootIcon className="w-4 h-4 text-violet-600 flex-shrink-0" />
-                          <p className="text-sm font-bold text-gray-900 truncate">{rootName}</p>
-                        </div>
-                        <div className="flex items-center gap-2 flex-shrink-0">
-                          <span className="text-[10px] text-violet-700 font-semibold bg-white/70 px-2 py-0.5 rounded-full">{pct}%</span>
-                          <span className="text-sm font-bold text-violet-800 tabular-nums">{rootTotal.toLocaleString("id-ID")}</span>
-                        </div>
-                      </div>
-
-                      {/* Section per sumber: Marketing dulu, lalu Konten */}
-                      {(["marketing", "konten"] as Source[])
-                        .filter((src) => sources.has(src))
-                        .map((src) => {
-                          const children = sources.get(src)!;
-                          const srcTotal = Array.from(children.values()).reduce((s, v) => s + v.total, 0);
-                          const sm = SOURCE_META[src];
-                          const SrcIcon = sm.icon;
-                          return (
-                            <div key={src}>
-                              <div className={`flex items-center justify-between px-4 py-1.5 border-b ${sm.cls}`}>
-                                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold">
-                                  <SrcIcon className="w-3.5 h-3.5" /> {sm.label}
-                                </span>
-                                <span className="text-[11px] font-bold tabular-nums">{srcTotal.toLocaleString("id-ID")}</span>
-                              </div>
-                              <div className="divide-y divide-gray-100">
-                                {Array.from(children.entries())
-                                  .sort((a, b) => b[1].total - a[1].total)
-                                  .map(([childName, { total: childTotal, accounts }]) => (
-                                    <div key={childName} className="px-4 py-2.5">
-                                      <div className="flex items-center justify-between mb-1">
-                                        <span className="text-xs font-semibold text-gray-700">{childLabel}: {childName}</span>
-                                        <span className="text-xs font-bold text-gray-900 tabular-nums">{childTotal.toLocaleString("id-ID")}</span>
-                                      </div>
-                                      <ul className="pl-3 space-y-0.5">
-                                        {accounts.sort((a, b) => b.total - a.total).map((a, i) => (
-                                          <li key={i} className="flex items-center justify-between text-[11px] text-gray-500">
-                                            <span className="truncate"><span className="text-gray-300 mr-1">└</span>{a.name}</span>
-                                            <span className="tabular-nums font-semibold text-gray-600">{a.total.toLocaleString("id-ID")}</span>
-                                          </li>
-                                        ))}
-                                      </ul>
-                                    </div>
-                                  ))}
-                              </div>
-                            </div>
-                          );
-                        })}
-                    </div>
-                  );
-                })}
-            </div>
-          )}
-        </div>
+        ) : activeTree.length === 0 ? (
+          <p className="text-center text-sm text-gray-400 py-10">Belum ada data awareness pada periode ini.</p>
+        ) : (
+          <div className="space-y-2.5">
+            {activeTree.map((node, i) => (
+              <RootNode
+                key={`${view}-${node.name}`}
+                node={node}
+                childLabel={childLabel}
+                defaultOpen={i === 0}
+              />
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
