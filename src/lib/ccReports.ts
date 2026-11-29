@@ -374,6 +374,9 @@ export interface CCMetricTotals {
   views: number;
   likes: number;
   comments: number;
+  reposts: number;
+  shares: number;
+  saves: number;
   postCount: number;
 }
 
@@ -387,6 +390,7 @@ export interface CCContentRow {
   report_id: string;
   title: string;
   brand: CCBrand;
+  created_at: string;
   perPlatform: Record<string, CCPlatformStat>;
   platforms: string[];
   totals: CCMetricTotals;
