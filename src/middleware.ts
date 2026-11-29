@@ -623,6 +623,19 @@ export async function middleware(request: NextRequest) {
     hasRouteAccess = true;
   }
 
+  // ── By-pass: Kasbon & Cicilan boleh diakses SEMUA user login ─────────────
+  // Data sudah difilter per-user di handler (non-admin cuma dapat barisnya
+  // sendiri; PKL & aksi "atur saldo"/POST tetap ditolak di dalam handler),
+  // jadi aman dibuka ke semua role. Tanpa ini, role karyawan (mis.
+  // KEPALA_SALES) ditolak middleware SEBELUM sampai ke handler → tab tampil
+  // "Belum ada data".
+  if (
+    pathname === "/api/attendance/kasbon-cicilan" ||
+    pathname.startsWith("/api/attendance/kasbon-cicilan/")
+  ) {
+    hasRouteAccess = true;
+  }
+
   // ── By-pass per-AKUN: Riwayat Transaksi ──────────────────────────────────
   // Akun di TRANSACTION_VIEW_EXTRA_USER_IDS (mis. Fikri — MARKETING) boleh
   // buka /dashboard/transactions + /api/transaction walau role-nya tidak ada
