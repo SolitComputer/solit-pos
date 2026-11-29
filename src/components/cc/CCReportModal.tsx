@@ -1,11 +1,11 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Ban, X, RefreshCw } from "lucide-react";
+import { Ban, X, RefreshCw, Trash2 } from "lucide-react";
 import { useRegisterOverlay } from "@/contexts/OverlayContext";
 import {
   type CCReport, type CCPosting, type CCBrand,
-  CC_STATUS_META, CC_PLATFORMS, PLATFORM_COLOR, CC_BRANDS, BRAND_META, DEFAULT_BRAND,
+  CC_STATUS_META, CC_PLATFORMS, PLATFORM_COLOR, platformLabel, CC_BRANDS, BRAND_META, DEFAULT_BRAND,
   computeStatus, canStartPosting, canFinish, isoToLocalInput, localInputToIso, durationLabel,
 } from "@/lib/ccReports";
 import { parsePostUrl, isAutoSyncPlatform, SYNC_STATUS_META, type SyncStatus } from "@/lib/ccMetrics";
@@ -34,9 +34,6 @@ export default function CCReportModal({ report, canManage, onClose, onChanged }:
 
   // 🚫 Konten yang sudah di-Cancel terkunci total — tidak bisa diubah lagi dari sisi mana pun.
   const locked = Boolean(report.is_cancelled);
-  // Tombol Cancel hanya muncul setelah tahap Editing selesai & konten belum di-cancel,
-  // dan hanya untuk yang punya izin kelola (sama seperti tombol "Batalkan Konten" di footer).
-  const canCancel = canPost && !locked && canManage;
 
   const [tab, setTab] = useState<Tab>(
     report.edit_done ? "posting" : report.take_done ? "edit" : "take"
@@ -409,12 +406,9 @@ export default function CCReportModal({ report, canManage, onClose, onChanged }:
               locked={locked}
               onToggleFinish={toggleFinish}
               onChanged={onChanged}
-              onCancel={handleCancelContent}
-              canCancel={canCancel}
             />
           )}
         </div>
-
         {/* Footer */}
         {canManage && !report.is_cancelled && (
           <div className="border-t border-gray-100 bg-white p-3">
@@ -555,7 +549,6 @@ function MultiPersonComboField({
 /* ── Sub-komponen posting ─────────────────────────────────────────────────── */
 function PostingSection({
   report, canPost, finished, readyToFinish, saving, locked, onToggleFinish, onChanged,
-  onCancel, canCancel,
 }: {
   report: CCReport;
   canPost: boolean;
@@ -565,14 +558,13 @@ function PostingSection({
   locked: boolean;
   onToggleFinish: () => void;
   onChanged: () => void;
-  onCancel: () => void;
-  canCancel: boolean;
 }) {
   const [postings, setPostings] = useState<CCPosting[]>(report.postings ?? []);
   const [platform, setPlatform] = useState<string>("Instagram");
   const [url, setUrl] = useState("");
   const [adding, setAdding] = useState(false);
   const [syncingId, setSyncingId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const input =
     "w-full rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-sm outline-none transition focus:ring-4 focus:ring-gray-900/5";
@@ -654,7 +646,19 @@ function PostingSection({
     }
   };
 
-  // 🗑️ Fitur "Hapus" posting sudah dihilangkan sesuai permintaan — posting tidak bisa dihapus lagi dari sini.
+  // 🗑️ Hapus satu posting (DELETE /postings/[postingId]).
+  const deletePosting = async (postingId: string) => {
+    if (!confirm("Hapus posting ini? Data metrik yang sudah dicatat ikut terhapus.")) return;
+    setDeletingId(postingId);
+    try {
+      const res = await fetch(`/api/cc-reports/${report.id}/postings/${postingId}`, { method: "DELETE" });
+      const json = await res.json().catch(() => ({ success: false }));
+      if (json.success) await reloadPostings();
+      else alert(json.error ?? "Gagal menghapus posting");
+    } finally {
+      setDeletingId(null);
+    }
+  };
 
   //  Gerbang: harus lewat Editing dulu
   if (!canPost) {
@@ -673,15 +677,6 @@ function PostingSection({
 
   return (
     <div className="space-y-3">
-      {canCancel && (
-        <button
-          onClick={onCancel}
-          className="w-full rounded-2xl border border-red-200 bg-red-50 py-2.5 text-sm font-bold text-red-600 transition hover:bg-red-100"
-        >
-          <X className="inline w-4 h-4 mr-1" /> Cancel Konten
-        </button>
-      )}
-
       {/* Banner selesai */}
       {finished && (
         <div className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-100 bg-emerald-50 p-3">
@@ -717,7 +712,7 @@ function PostingSection({
           <div className="flex gap-2">
             <select value={platform} onChange={(e) => setPlatform(e.target.value)} className={input + " flex-1"}>
               {CC_PLATFORMS.map((p) => (
-                <option key={p} value={p}>{p}</option>
+                <option key={p} value={p}>{platformLabel(p)}</option>
               ))}
             </select>
             <button
@@ -752,20 +747,33 @@ function PostingSection({
                     className="h-2.5 w-2.5 rounded-full"
                     style={{ background: PLATFORM_COLOR[p.platform] ?? "#6b7280" }}
                   />
-                  {p.platform}
+                  {platformLabel(p.platform)}
                   <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${sm.className}`}>
                     {sm.label}
                   </span>
                 </span>
-                {!rowDisabled && auto && p.post_url && (
-                  <button
-                    onClick={() => syncOne(p.id)}
-                    disabled={busy}
-                    className="rounded-lg bg-gray-100 px-2.5 py-1 text-[11px] font-bold text-gray-700 transition hover:bg-gray-200 disabled:opacity-40"
-                  >
-                    {busy ? "Sync…" : <><RefreshCw className="inline w-4 h-4 mr-1" /> Sync</>}
-                  </button>
-                )}
+                <div className="flex items-center gap-1.5">
+                  {!rowDisabled && auto && p.post_url && (
+                    <button
+                      onClick={() => syncOne(p.id)}
+                      disabled={busy}
+                      className="rounded-lg bg-gray-100 px-2.5 py-1 text-[11px] font-bold text-gray-700 transition hover:bg-gray-200 disabled:opacity-40"
+                    >
+                      {busy ? "Sync…" : <><RefreshCw className="inline w-4 h-4 mr-1" /> Sync</>}
+                    </button>
+                  )}
+                  {!rowDisabled && (
+                    <button
+                      onClick={() => deletePosting(p.id)}
+                      disabled={deletingId === p.id}
+                      title="Hapus posting"
+                      aria-label="Hapus posting"
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-gray-400 transition hover:bg-red-50 hover:text-red-600 disabled:opacity-40"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
               </div>
 
               {p.sync_error && st !== "OK" && (
@@ -791,28 +799,46 @@ function PostingSection({
                 onBlur={(e) => updatePosting(p, { posted_at: localInputToIso(e.target.value) })}
               />
 
-              <div className="grid grid-cols-3 gap-2">
-                {(["views", "likes", "comments"] as const).map((mk) => (
-                  <div key={mk}>
-                    <label className="text-[10px] font-bold uppercase text-gray-400">
-                      {mk === "views" ? "View" : mk === "likes" ? "Like" : "Komen"}
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      className={input}
-                      /*  platform auto → readonly (diisi API). Manual → boleh edit selama belum locked/finished. */
-                      disabled={rowDisabled || (auto && st === "OK")}
-                      title={auto && st === "OK" ? "Diisi otomatis dari API — klik ↻ Sync untuk update" : undefined}
-                      defaultValue={p[mk]}
-                      key={`${mk}-${p[mk]}-${p.last_synced_at ?? ""}`}
-                      onBlur={(e) =>
-                        Number(e.target.value) !== p[mk] &&
-                        updatePosting(p, { [mk]: Number(e.target.value) } as Partial<CCPosting>)
-                      }
-                    />
-                  </div>
-                ))}
+              {/* ── Awareness: View ── */}
+              <div>
+                <p className="mb-1 text-[10px] font-black uppercase tracking-wide text-violet-500">Awareness</p>
+                <div className="grid grid-cols-3 gap-2">
+                  <MetricInput
+                    label="View"
+                    value={p.views}
+                    disabled={rowDisabled || (auto && st === "OK")}
+                    title={auto && st === "OK" ? "Diisi otomatis dari API — klik ↻ Sync untuk update" : undefined}
+                    syncKey={p.last_synced_at ?? ""}
+                    onCommit={(v) => updatePosting(p, { views: v })}
+                  />
+                </div>
+              </div>
+
+              {/* ── Interest: Like, Komen, Posting Ulang, Share, Simpan ── */}
+              <div>
+                <p className="mb-1 text-[10px] font-black uppercase tracking-wide text-rose-500">Interest</p>
+                <div className="grid grid-cols-3 gap-2">
+                  <MetricInput
+                    label="Like" value={p.likes}
+                    disabled={rowDisabled || (auto && st === "OK")}
+                    title={auto && st === "OK" ? "Diisi otomatis dari API — klik ↻ Sync untuk update" : undefined}
+                    syncKey={p.last_synced_at ?? ""}
+                    onCommit={(v) => updatePosting(p, { likes: v })}
+                  />
+                  <MetricInput
+                    label="Komen" value={p.comments}
+                    disabled={rowDisabled || (auto && st === "OK")}
+                    title={auto && st === "OK" ? "Diisi otomatis dari API — klik ↻ Sync untuk update" : undefined}
+                    syncKey={p.last_synced_at ?? ""}
+                    onCommit={(v) => updatePosting(p, { comments: v })}
+                  />
+                  <MetricInput label="Posting Ulang" value={p.reposts} disabled={rowDisabled}
+                    onCommit={(v) => updatePosting(p, { reposts: v })} />
+                  <MetricInput label="Share" value={p.shares} disabled={rowDisabled}
+                    onCommit={(v) => updatePosting(p, { shares: v })} />
+                  <MetricInput label="Simpan" value={p.saves} disabled={rowDisabled}
+                    onCommit={(v) => updatePosting(p, { saves: v })} />
+                </div>
               </div>
 
               {p.last_synced_at && (
@@ -835,8 +861,45 @@ function PostingSection({
           {readyToFinish
             ? "Tandai Konten Selesai "
             : "Tambah minimal 1 posting untuk menyelesaikan"}
+
+            
         </button>
       )}
+    </div>
+  );
+}
+
+/* Input metrik angka — kosong = null (belum diisi), beda dari 0. */
+function MetricInput({
+  label, value, disabled, title, syncKey, onCommit,
+}: {
+  label: string;
+  value: number | null;
+  disabled?: boolean;
+  title?: string;
+  syncKey?: string;
+  onCommit: (v: number | null) => void;
+}) {
+  const cls =
+    "w-full rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-sm outline-none transition focus:ring-4 focus:ring-gray-900/5 disabled:bg-gray-50 disabled:text-gray-400";
+  return (
+    <div>
+      <label className="text-[10px] font-bold uppercase text-gray-400">{label}</label>
+      <input
+        type="number"
+        min={0}
+        className={cls}
+        disabled={disabled}
+        title={title}
+        placeholder="—"
+        defaultValue={value ?? ""}
+        key={`${label}-${value ?? "null"}-${syncKey ?? ""}`}
+        onBlur={(e) => {
+          const raw = e.target.value.trim();
+          const next = raw === "" ? null : Number(raw);
+          if (!Number.isNaN(next as number) && next !== value) onCommit(next);
+        }}
+      />
     </div>
   );
 }

@@ -46,6 +46,23 @@ async function getHandler(req: NextRequest, _ctx: any, user: AuthUser) {
       0
     );
 
+    // ─── Konten (cc_postings): views → Awareness, engagement → Interest ──────
+    let ccQ = supabaseAdmin
+      .from("cc_postings")
+      .select("views, likes, comments, reposts, shares, saves, posted_at");
+    if (from) ccQ = ccQ.gte("posted_at", from + "T00:00:00Z");
+    if (to) ccQ = ccQ.lte("posted_at", to + "T23:59:59Z");
+    const { data: ccData, error: ccErr } = await ccQ;
+    // Kalau kolom baru belum ada / query error → jangan fail, anggap 0.
+    const ccRows = ccErr ? [] : (ccData ?? []);
+    const num = (v: any) => Number(v) || 0; // NULL → 0 saat dijumlah
+    const ccViews = ccRows.reduce((s: number, r: any) => s + num(r.views), 0);
+    const interest = ccRows.reduce(
+      (s: number, r: any) =>
+        s + num(r.likes) + num(r.comments) + num(r.reposts) + num(r.shares) + num(r.saves),
+      0
+    );
+
     // ─── Decision: COUNT leads terverifikasi (sales_online_reports audited) ──
     let decisionQ = supabaseAdmin
       .from("sales_online_reports")
@@ -71,8 +88,8 @@ async function getHandler(req: NextRequest, _ctx: any, user: AuthUser) {
     return NextResponse.json({
       success: true,
       data: {
-        awareness,
-        interest: 0, // TODO: hook ke cc_reports engagement sum
+        awareness: awareness + ccViews,
+        interest,
         decision: decisionCount ?? 0,
         action,
       },
