@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { X, Loader2, AlertTriangle, Plus, Search, Upload } from "lucide-react";
+import { X, Loader2, AlertTriangle, Plus, Search, Upload, Clipboard } from "lucide-react";
 import { CurrencyInput } from "@/components/ui/CurrencyInputField";
 
 interface Brand { id: string; name: string; }
@@ -15,8 +15,58 @@ interface Props {
   onRequestAddBrand: () => void;
   onRequestAddPlatform: (brandId: string, brandName: string) => void;
   onRequestAddAccount: (brandPlatformId: string, platformName: string, brandName: string) => void;
-  // Trigger untuk refetch brands/platforms/accounts dari parent
   refreshKey: number;
+}
+
+const MAX_PHOTOS = 4;
+
+function getYesterday(): string {
+  const now = new Date();
+  const wibMs = now.getTime() + (7 * 60 * 60 * 1000);
+  const wibDate = new Date(wibMs);
+  wibDate.setUTCDate(wibDate.getUTCDate() - 1);
+  const y = wibDate.getUTCFullYear();
+  const m = String(wibDate.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(wibDate.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function formatTanggal(dateStr: string): string {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString("id-ID", {
+    weekday: "long", day: "numeric", month: "long", year: "numeric",
+  });
+}
+
+function compressImage(file: File): Promise<File> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const MAX = 1280;
+      let w = img.width, h = img.height;
+      if (w > MAX || h > MAX) {
+        if (w > h) { h = Math.round(h * MAX / w); w = MAX; }
+        else { w = Math.round(w * MAX / h); h = MAX; }
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return reject(new Error("Canvas not supported"));
+      ctx.drawImage(img, 0, 0, w, h);
+      canvas.toBlob(
+        (blob) => {
+          if (!blob) return reject(new Error("Compression failed"));
+          const name = file.name.replace(/\.\w+$/, ".jpg");
+          resolve(new File([blob], name, { type: "image/jpeg" }));
+        },
+        "image/jpeg",
+        0.7,
+      );
+    };
+    img.onerror = () => reject(new Error("Gagal memproses gambar"));
+    img.src = URL.createObjectURL(file);
+  });
 }
 
 function SearchableSelect({
@@ -95,21 +145,19 @@ export default function AwarenessFormModal({
   const [platformId, setPlatformId] = useState("");
   const [accountId, setAccountId] = useState("");
   const [jangkauan, setJangkauan] = useState(0);
-  const [tanggal, setTanggal] = useState(() => new Date().toISOString().slice(0, 10));
-  const [fotoFile, setFotoFile] = useState<File | null>(null);
-  const [fotoPreview, setFotoPreview] = useState("");
+  const tanggal = getYesterday();
+  const [fotoFiles, setFotoFiles] = useState<File[]>([]);
+  const [fotoPreviews, setFotoPreviews] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Fetch brands sekali + tiap refreshKey berubah (habis tambah baru)
   useEffect(() => {
     fetch("/api/marketing-brands").then((r) => r.json()).then((j) => {
       if (j.success) setBrands(j.data);
     });
   }, [refreshKey]);
 
-  // Fetch platforms saat brand berubah
   useEffect(() => {
     if (!brandId) { setPlatforms([]); return; }
     fetch(`/api/marketing-brand-platforms?brand_id=${brandId}`).then((r) => r.json()).then((j) => {
@@ -117,7 +165,6 @@ export default function AwarenessFormModal({
     });
   }, [brandId, refreshKey]);
 
-  // Fetch accounts saat platform berubah
   useEffect(() => {
     if (!platformId) { setAccounts([]); return; }
     fetch(`/api/marketing-platform-accounts?brand_platform_id=${platformId}`).then((r) => r.json()).then((j) => {
@@ -128,39 +175,92 @@ export default function AwarenessFormModal({
   const selectedBrand = useMemo(() => brands.find((b) => b.id === brandId), [brands, brandId]);
   const selectedPlatform = useMemo(() => platforms.find((p) => p.id === platformId), [platforms, platformId]);
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setFotoFile(file);
-    const reader = new FileReader();
-    reader.onload = () => setFotoPreview(reader.result as string);
-    reader.readAsDataURL(file);
+  const addFiles = async (files: File[]) => {
+    const remaining = MAX_PHOTOS - fotoFiles.length;
+    if (remaining <= 0) return;
+    const toAdd = files.slice(0, remaining);
+    const compressed: File[] = [];
+    const previews: string[] = [];
+    for (const f of toAdd) {
+      try {
+        const c = await compressImage(f);
+        compressed.push(c);
+        previews.push(URL.createObjectURL(c));
+      } catch {
+        compressed.push(f);
+        previews.push(URL.createObjectURL(f));
+      }
+    }
+    setFotoFiles((prev) => [...prev, ...compressed]);
+    setFotoPreviews((prev) => [...prev, ...previews]);
   };
+
+  const removeFile = (idx: number) => {
+    setFotoFiles((prev) => prev.filter((_, i) => i !== idx));
+    setFotoPreviews((prev) => {
+      URL.revokeObjectURL(prev[idx]);
+      return prev.filter((_, i) => i !== idx);
+    });
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    addFiles(Array.from(files));
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  const handlePaste = (e: React.ClipboardEvent | ClipboardEvent) => {
+    const items = (e as ClipboardEvent).clipboardData?.items ?? (e as React.ClipboardEvent).clipboardData?.items;
+    if (!items) return;
+    const imageFiles: File[] = [];
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (item.type.startsWith("image/")) {
+        const file = item.getAsFile();
+        if (file) imageFiles.push(file);
+      }
+    }
+    if (imageFiles.length > 0) {
+      e.preventDefault();
+      addFiles(imageFiles);
+    }
+  };
+
+  useEffect(() => {
+    const handler = (e: ClipboardEvent) => handlePaste(e);
+    document.addEventListener("paste", handler);
+    return () => document.removeEventListener("paste", handler);
+  });
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
     if (!accountId) return setError("Pilih toko, platform, dan akun dulu");
     if (jangkauan <= 0) return setError("Jangkauan harus > 0");
-    if (!tanggal) return setError("Tanggal wajib diisi");
+    if (fotoFiles.length === 0) return setError("Minimal 1 foto bukti wajib diupload");
 
     try {
       setLoading(true);
-      // Upload foto kalau ada
-      let foto_bukti_url: string | null = null;
-      if (fotoFile) {
+      const urls: string[] = [];
+      for (const file of fotoFiles) {
         const fd = new FormData();
-        fd.append("file", fotoFile);
+        fd.append("file", file);
         const res = await fetch("/api/marketing-awareness/upload", { method: "POST", body: fd });
         const json = await res.json();
         if (!res.ok || !json.success) throw new Error(json.message || "Gagal upload foto");
-        foto_bukti_url = json.url;
+        urls.push(json.url);
       }
 
       const res = await fetch("/api/marketing-awareness", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ account_id: accountId, jangkauan, foto_bukti_url, tanggal }),
+        body: JSON.stringify({
+          account_id: accountId,
+          jangkauan,
+          foto_bukti_urls: urls,
+          tanggal,
+        }),
       });
       const json = await res.json();
       if (!res.ok || !json.success) throw new Error(json.message || "Gagal menyimpan");
@@ -184,14 +284,12 @@ export default function AwarenessFormModal({
         </div>
 
         <form onSubmit={handleSubmit} className="overflow-y-auto flex-1 px-5 py-4 space-y-3.5">
-          {/* Toko (level 1) */}
           <SearchableSelect label="Toko" value={brandId} options={brands}
             onChange={(v) => { setBrandId(v?.id || ""); setPlatformId(""); setAccountId(""); }}
             placeholder="Pilih toko..."
             canAdd={canManagePlatform}
             onAdd={onRequestAddBrand} />
 
-          {/* Platform (level 2) — disabled sampai toko dipilih */}
           <SearchableSelect label="Platform" value={platformId} options={platforms}
             onChange={(v) => { setPlatformId(v?.id || ""); setAccountId(""); }}
             placeholder={brandId ? "Pilih platform..." : "Pilih toko dulu"}
@@ -199,7 +297,6 @@ export default function AwarenessFormModal({
             onAdd={() => selectedBrand && onRequestAddPlatform(selectedBrand.id, selectedBrand.name)}
             disabled={!brandId} />
 
-          {/* Akun (level 3) — disabled sampai platform dipilih */}
           <SearchableSelect label="Daftar Akun" value={accountId} options={accounts}
             onChange={(v) => setAccountId(v?.id || "")}
             placeholder={platformId ? "Pilih akun..." : "Pilih platform dulu"}
@@ -216,30 +313,48 @@ export default function AwarenessFormModal({
 
           <div>
             <label className="block text-xs font-semibold text-gray-700 mb-1.5">Tanggal</label>
-            <input type="date" value={tanggal} onChange={(e) => setTanggal(e.target.value)}
-              className="w-full h-10 px-3 text-sm bg-gray-50 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-violet-500/20 focus:bg-white" />
+            <div className="w-full h-10 px-3 text-sm bg-gray-100 border border-gray-200 rounded-xl flex items-center text-gray-700 cursor-not-allowed">
+              {formatTanggal(tanggal)}
+            </div>
+            <p className="mt-1 text-[11px] text-gray-400">Otomatis tanggal kemarin — tidak bisa diubah</p>
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1.5">Foto Bukti (opsional)</label>
-            <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp"
+            <label className="block text-xs font-semibold text-gray-700 mb-1.5">
+              Foto Bukti <span className="text-red-500">*</span>
+              <span className="text-gray-400 font-normal ml-1">({fotoFiles.length}/{MAX_PHOTOS})</span>
+            </label>
+            <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp" multiple
               onChange={handleFileChange} className="hidden" />
-            {fotoPreview ? (
-              <div className="relative inline-block">
-                <img src={fotoPreview} alt="preview" className="h-32 rounded-xl border border-gray-200" />
-                <button type="button"
-                  onClick={() => { setFotoFile(null); setFotoPreview(""); if (fileInputRef.current) fileInputRef.current.value = ""; }}
-                  className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-red-500 text-white flex items-center justify-center shadow-md">
-                  <X className="w-3 h-3" />
-                </button>
+
+            {fotoPreviews.length > 0 && (
+              <div className="flex flex-wrap gap-2 mb-2">
+                {fotoPreviews.map((src, i) => (
+                  <div key={i} className="relative">
+                    <img src={src} alt={`foto-${i + 1}`} className="h-24 w-24 object-cover rounded-xl border border-gray-200" />
+                    <button type="button" onClick={() => removeFile(i)}
+                      className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-red-500 text-white flex items-center justify-center shadow-md">
+                      <X className="w-2.5 h-2.5" />
+                    </button>
+                  </div>
+                ))}
               </div>
-            ) : (
-              <button type="button" onClick={() => fileInputRef.current?.click()}
-                className="w-full h-24 flex flex-col items-center justify-center gap-1 border-2 border-dashed border-gray-200 rounded-xl text-gray-400 hover:border-violet-300 hover:bg-violet-50/30">
-                <Upload className="w-5 h-5" />
-                <span className="text-xs">Klik untuk upload foto</span>
-              </button>
             )}
+
+            {fotoFiles.length < MAX_PHOTOS && (
+              <div
+                onClick={() => fileInputRef.current?.click()}
+                className="w-full h-24 flex flex-col items-center justify-center gap-1.5 border-2 border-dashed border-gray-200 rounded-xl text-gray-400 hover:border-violet-300 hover:bg-violet-50/30 cursor-pointer transition-colors"
+              >
+                <Upload className="w-5 h-5" />
+                <span className="text-xs">Klik untuk upload foto (maks {MAX_PHOTOS})</span>
+                <span className="flex items-center gap-1 text-[10px] text-gray-300">
+                  <Clipboard className="w-3 h-3" />
+                  atau Ctrl+V untuk paste dari clipboard
+                </span>
+              </div>
+            )}
+            <p className="mt-1 text-[11px] text-gray-400">Foto otomatis dikompress agar ukuran file kecil</p>
           </div>
 
           {error && (
@@ -257,7 +372,7 @@ export default function AwarenessFormModal({
             <button type="submit" disabled={loading}
               className="flex-1 h-11 bg-gradient-to-br from-violet-600 to-fuchsia-500 text-white rounded-xl text-sm font-semibold hover:opacity-95 disabled:opacity-50 inline-flex items-center justify-center gap-2">
               {loading && <Loader2 className="w-4 h-4 animate-spin" />}
-              {loading ? "Menyimpan..." : "Simpan Laporan"}
+              {loading ? "Mengupload..." : "Simpan Laporan"}
             </button>
           </div>
         </form>

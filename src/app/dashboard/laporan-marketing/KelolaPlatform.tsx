@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   Trash2, Loader2, Plus, ChevronDown, ChevronRight,
-  Layers, AlertTriangle, Search, Store, AtSign,
+  Layers, AlertTriangle, Search, Store, AtSign, CheckSquare, Square,
 } from "lucide-react";
 
 interface Brand { id: string; name: string; }
@@ -32,8 +32,9 @@ export default function KelolaPlatform({
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
+  const [selectedAccounts, setSelectedAccounts] = useState<Set<string>>(new Set());
+  const [batchDeleting, setBatchDeleting] = useState(false);
 
-  // Fetch 3 tabel sekaligus — tidak terlalu berat karena data sedikit
   useEffect(() => {
     (async () => {
       try {
@@ -51,7 +52,6 @@ export default function KelolaPlatform({
     })();
   }, [refreshKey]);
 
-  // Build tree
   const tree = useMemo(() => {
     const q = search.trim().toLowerCase();
     const filteredBrands = q
@@ -82,6 +82,45 @@ export default function KelolaPlatform({
       next.has(id) ? next.delete(id) : next.add(id);
       return next;
     });
+  };
+
+  const toggleAccount = (id: string) => {
+    setSelectedAccounts((prev) => {
+      const next = new Set(prev);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return next;
+    });
+  };
+
+  const toggleAllPlatformAccounts = (platformAccounts: Account[]) => {
+    setSelectedAccounts((prev) => {
+      const next = new Set(prev);
+      const allSelected = platformAccounts.every((a) => next.has(a.id));
+      if (allSelected) {
+        platformAccounts.forEach((a) => next.delete(a.id));
+      } else {
+        platformAccounts.forEach((a) => next.add(a.id));
+      }
+      return next;
+    });
+  };
+
+  const handleBatchDelete = async () => {
+    if (selectedAccounts.size === 0) return;
+    if (!confirm(`Hapus ${selectedAccounts.size} akun yang dipilih?\n\nLaporan historis tetap aman.`)) return;
+    setBatchDeleting(true);
+    setError("");
+    try {
+      const res = await fetch("/api/marketing-platform-accounts/batch-delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: Array.from(selectedAccounts) }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) throw new Error(json.message || "Gagal menghapus");
+      setSelectedAccounts(new Set());
+      onRefresh();
+    } catch (err: any) { setError(err.message); } finally { setBatchDeleting(false); }
   };
 
   const doDelete = async (url: string, confirmMsg: string, key: string) => {
@@ -128,6 +167,23 @@ export default function KelolaPlatform({
         </div>
       </div>
 
+      {/* Batch delete bar */}
+      {canManagePlatform && selectedAccounts.size > 0 && (
+        <div className="flex items-center justify-between bg-red-50 border border-red-200 rounded-xl px-4 py-3">
+          <p className="text-xs font-semibold text-red-700">
+            {selectedAccounts.size} akun dipilih
+          </p>
+          <button
+            onClick={handleBatchDelete}
+            disabled={batchDeleting}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-red-500 text-white hover:bg-red-600 disabled:opacity-50"
+          >
+            {batchDeleting ? <Loader2 className="w-3 h-3 animate-spin" /> : <Trash2 className="w-3 h-3" />}
+            Hapus Terpilih
+          </button>
+        </div>
+      )}
+
       {error && (
         <p className="flex items-center gap-1.5 text-xs text-red-600 bg-red-50 border border-red-100 rounded-xl px-3 py-2">
           <AlertTriangle className="w-3.5 h-3.5" /> {error}
@@ -146,7 +202,7 @@ export default function KelolaPlatform({
               {search ? `Tidak ketemu "${search}"` : "Belum ada toko"}
             </p>
             {!search && canManagePlatform && (
-              <p className="text-xs text-gray-400 mt-1">Klik "Tambah Toko" untuk mulai</p>
+              <p className="text-xs text-gray-400 mt-1">Klik &quot;Tambah Toko&quot; untuk mulai</p>
             )}
           </div>
         ) : (
@@ -199,6 +255,8 @@ export default function KelolaPlatform({
                       ) : brand.platforms.map((platform) => {
                         const platformOpen = expandedPlatforms.has(platform.id);
                         const isDeletingPlatform = deleting === `platform:${platform.id}`;
+                        const allPlatformAccountsSelected = platform.accounts.length > 0 && platform.accounts.every((a) => selectedAccounts.has(a.id));
+                        const somePlatformAccountsSelected = platform.accounts.some((a) => selectedAccounts.has(a.id));
                         return (
                           <div key={platform.id} className="bg-white rounded-xl border border-gray-100 overflow-hidden">
                             <div className="flex items-center justify-between px-3 py-2 bg-fuchsia-50/40 border-b border-gray-100">
@@ -214,6 +272,22 @@ export default function KelolaPlatform({
                               <div className="flex items-center gap-1">
                                 {canManagePlatform && (
                                   <>
+                                    {platformOpen && platform.accounts.length > 0 && (
+                                      <button
+                                        onClick={() => toggleAllPlatformAccounts(platform.accounts)}
+                                        title={allPlatformAccountsSelected ? "Batalkan pilih semua" : "Pilih semua akun"}
+                                        className={`shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-semibold ${
+                                          somePlatformAccountsSelected
+                                            ? "text-red-600 bg-red-50 hover:bg-red-100"
+                                            : "text-gray-500 hover:bg-gray-100"
+                                        }`}
+                                      >
+                                        {allPlatformAccountsSelected
+                                          ? <CheckSquare className="w-3 h-3" />
+                                          : <Square className="w-3 h-3" />}
+                                        {allPlatformAccountsSelected ? "Batalkan" : "Pilih Semua"}
+                                      </button>
+                                    )}
                                     <button onClick={() => onRequestAddAccount(platform.id, platform.name, brand.name)}
                                       title="Tambah akun di platform ini"
                                       className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-semibold text-fuchsia-600 hover:bg-fuchsia-50">
@@ -239,9 +313,21 @@ export default function KelolaPlatform({
                                   <li className="px-3 py-2 text-[11px] text-gray-400 italic">Belum ada akun di platform ini</li>
                                 ) : platform.accounts.map((acc) => {
                                   const isDeletingAcc = deleting === `acc:${acc.id}`;
+                                  const isSelected = selectedAccounts.has(acc.id);
                                   return (
-                                    <li key={acc.id} className="flex items-center justify-between px-3 py-2 hover:bg-violet-50/30">
+                                    <li key={acc.id} className={`flex items-center justify-between px-3 py-2 hover:bg-violet-50/30 ${isSelected ? "bg-red-50/40" : ""}`}>
                                       <span className="flex items-center gap-1.5 text-xs text-gray-700 min-w-0">
+                                        {canManagePlatform && (
+                                          <button
+                                            type="button"
+                                            onClick={() => toggleAccount(acc.id)}
+                                            className="shrink-0 text-gray-400 hover:text-violet-600"
+                                          >
+                                            {isSelected
+                                              ? <CheckSquare className="w-4 h-4 text-red-500" />
+                                              : <Square className="w-4 h-4" />}
+                                          </button>
+                                        )}
                                         <AtSign className="w-3 h-3 text-gray-300" />
                                         <span className="truncate">{acc.name}</span>
                                       </span>

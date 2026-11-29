@@ -1,12 +1,13 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  AlertTriangle, Calendar, Eye, Heart, Target, ShoppingCart,
-  Plus, RefreshCw, Trash2, Image as ImageIcon, Settings,
+  AlertTriangle, Calendar, Eye,
+  Plus, RefreshCw, Trash2, Image as ImageIcon, Settings, Pencil, History, X,
 } from "lucide-react";
 import { todayWibDate } from "@/lib/marketing-report";
 import { hasAnyRole, MARKETING_PLATFORM_MANAGE_ROLES } from "@/lib/permissions";
 import AwarenessFormModal from "./AwarenessFormModal";
+import AwarenessEditModal from "./AwarenessEditModal";
 import TambahTokoModal from "./TambahTokoModal";
 import TambahPlatformModal from "./TambahPlatformModal";
 import TambahAkunModal from "./TambahAkunModal";
@@ -18,6 +19,11 @@ interface AwarenessRow {
   foto_bukti_url: string | null;
   tanggal: string;
   created_at: string;
+  edited_by_name?: string | null;
+  edited_at?: string | null;
+  edit_reason?: string | null;
+  deleted_at?: string | null;
+  deleted_by_name?: string | null;
   account: {
     id: string;
     name: string;
@@ -29,20 +35,36 @@ interface AwarenessRow {
   } | null;
 }
 
+function parseFotoUrls(val: string | null): string[] {
+  if (!val) return [];
+  if (val.startsWith("[")) {
+    try { return JSON.parse(val); } catch { return []; }
+  }
+  return [val];
+}
+
 function fmtTanggalShort(dateStr: string): string {
   const [y, m, d] = dateStr.split("-").map(Number);
   return new Date(y, m - 1, d).toLocaleDateString("id-ID", {
     day: "2-digit", month: "2-digit", year: "2-digit",
   });
 }
-function getPeriodLabel(from: string, to: string): string {
-  if (!from && !to) return "Semua Waktu";
-  return `${from ? fmtTanggalShort(from) : "..."} — ${to ? fmtTanggalShort(to) : "..."}`;
+
+function fmtDateTime(iso: string): string {
+  const d = new Date(iso);
+  return d.toLocaleDateString("id-ID", {
+    day: "2-digit", month: "short", year: "numeric",
+  }) + " " + d.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
 }
 
-// Role user — diambil dari /api/auth/me pattern. Pakai hook useAuthUser kalau ada,
-// atau baca dari dokumen (sidebar biasanya udah fetch ini). Di sini kita fetch
-// ringan ke /api/me/permissions buat tau role (sama polanya dgn hook existing).
+function getYesterday(): string {
+  const today = todayWibDate();
+  const [y, m, d] = today.split("-").map(Number);
+  const dt = new Date(y, m - 1, d - 1);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
+}
+
 function useUserRoles(): string[] {
   const [roles, setRoles] = useState<string[]>([]);
   useEffect(() => {
@@ -57,50 +79,69 @@ function useUserRoles(): string[] {
   return roles;
 }
 
+interface JangkauanSummary {
+  totalJangkauan: number;
+  totalReports: number;
+}
+
 export default function AwarenessReport() {
-  // Tab preset periode — 3 pilihan tetap: hari ini, mingguan (7 hari terakhir
-  // termasuk hari ini), bulanan (awal bulan ini → hari ini). Default: bulanan
-  // (sama seperti perilaku sebelum ganti dari InlineDateRange).
-  // customFrom/customTo di-derive via useMemo — tidak lagi state tersendiri —
-  // supaya hanya recompute waktu `period` berubah (bukan tiap render), dan
-  // fetchData useCallback di bawah otomatis dapet reference yang stabil.
-  const [period, setPeriod] = useState<"today" | "week" | "month">("month");
+  const today = todayWibDate();
+  const yesterday = getYesterday();
+  const monthStart = today.slice(0, 8) + "01";
+
+  const [activeTab, setActiveTab] = useState<"yesterday" | "today" | "month">("today");
+
   const { customFrom, customTo } = useMemo(() => {
-    const today = todayWibDate();
-    if (period === "today") return { customFrom: today, customTo: today };
-    if (period === "week") {
-      // Parse manual (bukan new Date("YYYY-MM-DD")) biar tidak geser hari
-      // karena UTC — same pola dgn fmtTanggalShort di atas.
-      const [y, m, d] = today.split("-").map(Number);
-      const dt = new Date(y, m - 1, d - 6); // 7 hari terakhir INCLUDING hari ini
-      const pad = (n: number) => String(n).padStart(2, "0");
-      const weekAgo = `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
-      return { customFrom: weekAgo, customTo: today };
-    }
-    // "month" — awal bulan ini sampai hari ini
-    return { customFrom: today.slice(0, 8) + "01", customTo: today };
-  }, [period]);
+    if (activeTab === "yesterday") return { customFrom: yesterday, customTo: yesterday };
+    if (activeTab === "today") return { customFrom: today, customTo: today };
+    return { customFrom: monthStart, customTo: today };
+  }, [activeTab, yesterday, today, monthStart]);
+
   const [rows, setRows] = useState<AwarenessRow[]>([]);
-  // platforms sekarang di-fetch di dalam AwarenessFormModal (hierarkis)
-  const [summary, setSummary] = useState({ totalJangkauan: 0, totalReports: 0 });
+  const [summary, setSummary] = useState<JangkauanSummary>({ totalJangkauan: 0, totalReports: 0 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [showFormModal, setShowFormModal] = useState(false);
-  // State untuk 3 modal tambah terpisah (toko/platform/akun) + context-nya
+  const [editRow, setEditRow] = useState<AwarenessRow | null>(null);
   const [showBrandModal, setShowBrandModal] = useState(false);
   const [platformModalCtx, setPlatformModalCtx] = useState<{ brandId: string; brandName: string } | null>(null);
   const [accountModalCtx, setAccountModalCtx] = useState<{ brandPlatformId: string; platformName: string; brandName: string } | null>(null);
-  // refreshKey dinaikin tiap kali ada perubahan di hierarki — trigger refetch di form
   const [refreshKey, setRefreshKey] = useState(0);
   const [previewFoto, setPreviewFoto] = useState<string | null>(null);
-  // Sub-tab di dalam Awareness: "laporan" (default) vs "platform" (kelola registry).
-  // Dipisah di sini (bukan di parent LaporanMarketingPage) karena tab utama sudah
-  // menampung tab-level drag, jadi "platform" dibungkus di dalam Awareness tanpa
-  // nambah tab level-1 yang bisa di-reorder.
   const [view, setView] = useState<"laporan" | "platform">("laporan");
+  const [showDeletedHistory, setShowDeletedHistory] = useState(false);
+
+  const [summaryYesterday, setSummaryYesterday] = useState<JangkauanSummary>({ totalJangkauan: 0, totalReports: 0 });
+  const [summaryToday, setSummaryToday] = useState<JangkauanSummary>({ totalJangkauan: 0, totalReports: 0 });
+  const [summaryMonth, setSummaryMonth] = useState<JangkauanSummary>({ totalJangkauan: 0, totalReports: 0 });
+
+  const [deletedRows, setDeletedRows] = useState<AwarenessRow[]>([]);
+  const [deletedLoading, setDeletedLoading] = useState(false);
 
   const userRoles = useUserRoles();
   const canManagePlatform = hasAnyRole(userRoles, MARKETING_PLATFORM_MANAGE_ROLES);
+
+  const fetchSummaries = useCallback(async () => {
+    const fetchOne = async (from: string, to: string): Promise<JangkauanSummary> => {
+      try {
+        const params = new URLSearchParams({ from, to });
+        const res = await fetch(`/api/marketing-awareness?${params.toString()}`, { cache: "no-store" });
+        const json = await res.json();
+        if (!res.ok || !json.success) return { totalJangkauan: 0, totalReports: 0 };
+        return json.summary ?? { totalJangkauan: 0, totalReports: 0 };
+      } catch {
+        return { totalJangkauan: 0, totalReports: 0 };
+      }
+    };
+    const [sy, st, sm] = await Promise.all([
+      fetchOne(yesterday, yesterday),
+      fetchOne(today, today),
+      fetchOne(monthStart, today),
+    ]);
+    setSummaryYesterday(sy);
+    setSummaryToday(st);
+    setSummaryMonth(sm);
+  }, [yesterday, today, monthStart]);
 
   const fetchData = useCallback(async () => {
     try {
@@ -121,9 +162,34 @@ export default function AwarenessReport() {
     }
   }, [customFrom, customTo]);
 
+  const fetchDeletedHistory = useCallback(async () => {
+    try {
+      setDeletedLoading(true);
+      const res = await fetch("/api/marketing-awareness?deleted=true", { cache: "no-store" });
+      const json = await res.json();
+      if (!res.ok || !json.success) return;
+      setDeletedRows(json.data as AwarenessRow[]);
+    } catch { /* silent */ } finally {
+      setDeletedLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  useEffect(() => {
+    fetchSummaries();
+  }, [fetchSummaries]);
+
+  useEffect(() => {
+    if (showDeletedHistory) fetchDeletedHistory();
+  }, [showDeletedHistory, fetchDeletedHistory]);
+
+  const refreshAll = useCallback(() => {
+    fetchData();
+    fetchSummaries();
+  }, [fetchData, fetchSummaries]);
 
   const deleteRow = async (id: string) => {
     if (!window.confirm("Hapus laporan ini?")) return;
@@ -132,29 +198,21 @@ export default function AwarenessReport() {
       const json = await res.json();
       if (!res.ok || !json.success) throw new Error(json.message || "Gagal menghapus");
       setRows((prev) => prev.filter((r) => r.id !== id));
+      fetchSummaries();
     } catch (err: any) {
       setError(err.message);
     }
   };
 
-  // Funnel metrics: Awareness dari data kita, 3 sisanya placeholder yg nanti
-  // bisa di-hook ke tabel lain (cc_reports utk Interest, sales_online_reports
-  // utk Decision, transactions utk Action). Sementara tampilkan 0 dgn label.
-  const funnel = useMemo(
-    () => ({
-      awareness: summary.totalJangkauan,
-      interest: 0,
-      decision: 0,
-      action: 0,
-    }),
-    [summary]
-  );
-
-  const periodLabel = getPeriodLabel(customFrom, customTo);
+  const tabLabel = activeTab === "today"
+    ? `Jangkauan Hari Ini (${fmtTanggalShort(today)})`
+    : activeTab === "yesterday"
+      ? `Jangkauan Kemarin (${fmtTanggalShort(yesterday)})`
+      : `Jangkauan Bulan Ini`;
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      {/* Sub-tab switcher — Laporan Awareness vs Kelola Platform */}
+      {/* Sub-tab switcher */}
       <div className="flex items-center gap-1 bg-white border border-gray-100 shadow-sm ring-1 ring-gray-50 rounded-full p-1 w-fit max-w-full overflow-x-auto">
         {([
           { key: "laporan" as const, label: "Laporan Awareness", icon: Eye },
@@ -196,10 +254,10 @@ export default function AwarenessReport() {
           <div className="flex items-center gap-2 flex-wrap">
             <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-violet-700 bg-violet-50 border border-violet-100 px-2.5 py-1 rounded-full">
               <Calendar className="w-3 h-3" />
-              {periodLabel}
+              {tabLabel}
             </span>
             <button
-              onClick={fetchData}
+              onClick={refreshAll}
               className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-gray-500 bg-white border border-gray-200 px-2.5 py-1 rounded-full hover:bg-gray-50"
             >
               <RefreshCw className={`w-3 h-3 ${loading ? "animate-spin" : ""}`} /> Refresh
@@ -209,28 +267,6 @@ export default function AwarenessReport() {
             </span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            {/* Tab preset periode — 3 pilihan cepat, ganti kalender InlineDateRange
-                sesuai keputusan 2026-11-28. Pakai pill style selaras dgn tab filter
-                toko di tabs lain (Range Harga, Laporan Barang). */}
-            <div className="inline-flex items-center gap-1 bg-gray-50 border border-gray-200 rounded-full p-1">
-              {([
-                { key: "today" as const, label: "Hari Ini" },
-                { key: "week" as const, label: "Mingguan" },
-                { key: "month" as const, label: "Bulanan" },
-              ]).map((t) => (
-                <button
-                  key={t.key}
-                  onClick={() => setPeriod(t.key)}
-                  className={`px-3 h-8 rounded-full text-[11px] font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/30 ${
-                    period === t.key
-                      ? "bg-gradient-to-br from-violet-600 to-fuchsia-500 text-white shadow-sm shadow-violet-300/40"
-                      : "text-gray-500 hover:text-gray-800 hover:bg-white"
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
             <button
               onClick={() => setShowFormModal(true)}
               className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-full text-sm font-semibold bg-gradient-to-br from-violet-600 to-fuchsia-500 text-white shadow-sm hover:opacity-95"
@@ -241,31 +277,59 @@ export default function AwarenessReport() {
         </div>
       </div>
 
-      {/* Funnel cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <FunnelCard
-          icon={Eye} color="from-violet-500 to-fuchsia-500"
-          label="Awareness" value={funnel.awareness}
-          caption="Orang yang tahu Solit"
-        />
-        <FunnelCard
-          icon={Heart} color="from-pink-500 to-rose-500"
-          label="Interest" value={funnel.interest}
-          caption="Like/comment/share/follow"
-          placeholder
-        />
-        <FunnelCard
-          icon={Target} color="from-amber-500 to-orange-500"
-          label="Decision" value={funnel.decision}
-          caption="Berminat membeli"
-          placeholder
-        />
-        <FunnelCard
-          icon={ShoppingCart} color="from-emerald-500 to-teal-500"
-          label="Action" value={funnel.action}
-          caption="Transaksi aktual"
-          placeholder
-        />
+      {/* Jangkauan summary cards */}
+      <div className="grid grid-cols-3 gap-3">
+        <button
+          type="button"
+          onClick={() => setActiveTab("today")}
+          className={`text-left bg-white rounded-2xl border shadow-sm px-3 py-3 sm:px-4 sm:py-3.5 transition-all ${
+            activeTab === "today"
+              ? "border-violet-300 ring-2 ring-violet-200"
+              : "border-gray-100 hover:border-gray-200"
+          }`}
+        >
+          <p className="text-[10px] font-semibold tracking-wide text-gray-500 uppercase truncate">Jangkauan Hari Ini</p>
+          <p className="text-xl sm:text-2xl font-bold text-gray-900 mt-1 tabular-nums">
+            {summaryToday.totalJangkauan.toLocaleString("id-ID")}
+          </p>
+          <p className="text-[11px] text-gray-400 mt-1 truncate">
+            {summaryToday.totalReports} laporan · {fmtTanggalShort(today)}
+          </p>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("yesterday")}
+          className={`text-left bg-white rounded-2xl border shadow-sm px-3 py-3 sm:px-4 sm:py-3.5 transition-all ${
+            activeTab === "yesterday"
+              ? "border-violet-300 ring-2 ring-violet-200"
+              : "border-gray-100 hover:border-gray-200"
+          }`}
+        >
+          <p className="text-[10px] font-semibold tracking-wide text-gray-500 uppercase truncate">Jangkauan Kemarin</p>
+          <p className="text-xl sm:text-2xl font-bold text-gray-900 mt-1 tabular-nums">
+            {summaryYesterday.totalJangkauan.toLocaleString("id-ID")}
+          </p>
+          <p className="text-[11px] text-gray-400 mt-1 truncate">
+            {summaryYesterday.totalReports} laporan · {fmtTanggalShort(yesterday)}
+          </p>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("month")}
+          className={`text-left bg-white rounded-2xl border shadow-sm px-3 py-3 sm:px-4 sm:py-3.5 transition-all ${
+            activeTab === "month"
+              ? "border-violet-300 ring-2 ring-violet-200"
+              : "border-gray-100 hover:border-gray-200"
+          }`}
+        >
+          <p className="text-[10px] font-semibold tracking-wide text-gray-500 uppercase truncate">Jangkauan Bulan Ini</p>
+          <p className="text-xl sm:text-2xl font-bold text-gray-900 mt-1 tabular-nums">
+            {summaryMonth.totalJangkauan.toLocaleString("id-ID")}
+          </p>
+          <p className="text-[11px] text-gray-400 mt-1 truncate">
+            {summaryMonth.totalReports} laporan
+          </p>
+        </button>
       </div>
 
       {/* Table */}
@@ -284,7 +348,11 @@ export default function AwarenessReport() {
         {loading && rows.length === 0 ? (
           <div className="p-4 sm:p-5 space-y-2">
             {[1, 2, 3, 4].map((i) => (
-              <div key={i} className="h-7 rounded-md bg-gray-100 animate-pulse" />
+              <div key={i} className="animate-pulse flex gap-3 px-4 sm:px-5 py-3">
+                {[56, 80, 72, 72, 72, 64, 44, 32].map((w, j) => (
+                  <div key={j} className="h-3 rounded-full bg-gray-100" style={{ width: w }} />
+                ))}
+              </div>
             ))}
           </div>
         ) : rows.length === 0 ? (
@@ -294,94 +362,216 @@ export default function AwarenessReport() {
             </div>
             <p className="text-sm font-medium text-gray-700">Belum ada laporan pada periode ini</p>
             <p className="text-xs text-gray-400 mt-1 max-w-[280px]">
-              Klik "Tambah Laporan" untuk input jangkauan konten per platform.
+              Klik &quot;Tambah Laporan&quot; untuk input jangkauan konten per platform.
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs border-collapse">
+          <>
+          {/* Mobile cards */}
+          <div className="sm:hidden divide-y divide-gray-50">
+            {rows.map((row) => {
+              const fotos = parseFotoUrls(row.foto_bukti_url);
+              return (
+              <div key={row.id} className="relative p-4 pl-5 space-y-2">
+                <span className="absolute left-0 top-0 h-full w-1 bg-violet-400" />
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="inline-flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full bg-violet-50 text-violet-600 border border-violet-100">
+                      {row.account?.platform?.name ?? "—"}
+                    </span>
+                    <span className="text-[10px] font-mono text-gray-400">{fmtTanggalShort(row.tanggal)}</span>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-bold text-gray-900 truncate">{row.account?.name ?? "—"}</p>
+                    <span className="inline-flex mt-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-gray-100 text-gray-600">
+                      {row.account?.platform?.brand?.name ?? "—"}
+                    </span>
+                  </div>
+                  <p className="font-mono font-black text-base tabular-nums text-violet-700 shrink-0">
+                    {Number(row.jangkauan).toLocaleString("id-ID")}
+                  </p>
+                </div>
+                {row.edited_by_name && (
+                  <p className="text-[9px] text-amber-600 bg-amber-50 border border-amber-100 rounded-lg px-2 py-1">
+                    <Pencil className="w-2.5 h-2.5 inline mr-0.5" />
+                    Diedit oleh <span className="font-bold">{row.edited_by_name}</span>
+                    {row.edit_reason && <> — {row.edit_reason}</>}
+                  </p>
+                )}
+                {fotos.length > 0 && (
+                  <div className="flex gap-1.5">
+                    {fotos.map((url, fi) => (
+                      <button key={fi} onClick={() => setPreviewFoto(url)}>
+                        <img src={url} alt={`foto-${fi}`} className="w-10 h-10 object-cover rounded-lg border border-gray-200 hover:scale-110 transition-transform" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <button onClick={() => setEditRow(row)}
+                    className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-600 hover:text-amber-700">
+                    <Pencil className="w-3 h-3" /> Edit
+                  </button>
+                  <button onClick={() => deleteRow(row.id)}
+                    className="inline-flex items-center gap-1 text-[10px] font-semibold text-gray-400 hover:text-red-500">
+                    <Trash2 className="w-3 h-3" /> Hapus
+                  </button>
+                </div>
+              </div>
+              );
+            })}
+          </div>
+
+          {/* Desktop table */}
+          <div className="hidden sm:block overflow-x-auto">
+            <table className="w-full text-sm" style={{ minWidth: 820 }}>
               <thead>
-                <tr className="bg-violet-600 text-white">
-                  <th className="border border-violet-700 px-3 py-2 w-12">No</th>
-                  <th className="border border-violet-700 px-3 py-2 text-left whitespace-nowrap">Tanggal</th>
-                  <th className="border border-violet-700 px-3 py-2 text-left">Platform</th>
-                  <th className="border border-violet-700 px-3 py-2 text-left">Brand Toko</th>
-                  <th className="border border-violet-700 px-3 py-2 text-left">Daftar Akun</th>
-                  <th className="border border-violet-700 px-3 py-2 text-right">Jangkauan</th>
-                  <th className="border border-violet-700 px-3 py-2 text-center w-16">Foto</th>
-                  <th className="border border-violet-700 px-3 py-2 text-center w-12">Aksi</th>
+                <tr className="bg-gray-50/80 border-b-2 border-gray-100">
+                  {[
+                    { label: "No", align: "center" },
+                    { label: "Tanggal", align: "left" },
+                    { label: "Platform", align: "left" },
+                    { label: "Brand Toko", align: "left" },
+                    { label: "Daftar Akun", align: "left" },
+                    { label: "Jangkauan", align: "right" },
+                    { label: "Foto", align: "center" },
+                    { label: "Aksi", align: "center" },
+                  ].map((h, i) => (
+                    <th key={i} className={`px-3.5 py-3.5 text-[10px] font-bold text-gray-500 uppercase tracking-wider whitespace-nowrap text-${h.align} first:pl-5 last:pr-5`}>
+                      {h.label}
+                    </th>
+                  ))}
                 </tr>
               </thead>
-              <tbody>
-                {rows.map((row, idx) => (
-                  <tr key={row.id} className="hover:bg-violet-50/40">
-                    <td className="border border-gray-200 px-3 py-1.5 text-center text-gray-400 font-semibold">{idx + 1}</td>
-                    <td className="border border-gray-200 px-3 py-1.5 whitespace-nowrap text-gray-700">
-                      {fmtTanggalShort(row.tanggal)}
+              <tbody className="divide-y divide-gray-50">
+                {rows.map((row, idx) => {
+                  const fotos = parseFotoUrls(row.foto_bukti_url);
+                  return (
+                  <tr key={row.id} className={`transition-colors hover:bg-violet-50/40 ${idx % 2 === 1 ? "bg-gray-50/40" : ""}`}>
+                    <td className="pl-5 pr-3 py-3 text-center">
+                      <span className="text-[11px] font-semibold text-gray-400">{idx + 1}</span>
                     </td>
-                    <td className="border border-gray-200 px-3 py-1.5 font-semibold text-gray-800">
-                      {row.account?.platform?.name ?? "—"}
+                    <td className="px-3.5 py-3 whitespace-nowrap">
+                      <span className="text-[11px] font-semibold text-gray-600">{fmtTanggalShort(row.tanggal)}</span>
                     </td>
-                    <td className="border border-gray-200 px-3 py-1.5 text-gray-700">
-                      {row.account?.platform?.brand?.name ?? "—"}
+                    <td className="px-3.5 py-3 whitespace-nowrap">
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-50 text-violet-600 border border-violet-100">
+                        {row.account?.platform?.name ?? "—"}
+                      </span>
                     </td>
-                    <td className="border border-gray-200 px-3 py-1.5 text-gray-700">
-                      {row.account?.name ?? "—"}
+                    <td className="px-3.5 py-3">
+                      <span className="text-[12px] font-semibold text-gray-800">{row.account?.platform?.brand?.name ?? "—"}</span>
                     </td>
-                    <td className="border border-gray-200 px-3 py-1.5 text-right tabular-nums font-semibold text-violet-700">
-                      {Number(row.jangkauan).toLocaleString("id-ID")}
+                    <td className="px-3.5 py-3">
+                      <div>
+                        <span className="text-[12px] text-gray-700">{row.account?.name ?? "—"}</span>
+                        {row.edited_by_name && (
+                          <p className="mt-0.5 text-[9px] text-amber-600 flex items-center gap-0.5" title={`Alasan: ${row.edit_reason ?? "-"}`}>
+                            <Pencil className="w-2.5 h-2.5" />
+                            Diedit oleh <span className="font-bold">{row.edited_by_name}</span>
+                          </p>
+                        )}
+                      </div>
                     </td>
-                    <td className="border border-gray-200 px-3 py-1.5 text-center">
-                      {row.foto_bukti_url ? (
-                        <button
-                          onClick={() => setPreviewFoto(row.foto_bukti_url)}
-                          className="inline-flex items-center justify-center"
-                        >
-                          <img
-                            src={row.foto_bukti_url}
-                            alt="bukti"
-                            className="w-10 h-10 object-cover rounded border border-gray-200 cursor-pointer hover:scale-110 transition-transform"
-                          />
-                        </button>
+                    <td className="px-3.5 py-3 text-right">
+                      <span className="font-mono font-bold text-[13px] tabular-nums text-violet-700">
+                        {Number(row.jangkauan).toLocaleString("id-ID")}
+                      </span>
+                    </td>
+                    <td className="px-3.5 py-3 text-center">
+                      {fotos.length > 0 ? (
+                        <div className="inline-flex gap-1 justify-center">
+                          {fotos.map((url, fi) => (
+                            <button key={fi} onClick={() => setPreviewFoto(url)} className="inline-flex">
+                              <img
+                                src={url}
+                                alt={`bukti-${fi}`}
+                                className="w-9 h-9 object-cover rounded-lg border border-gray-200 cursor-pointer hover:scale-110 transition-transform"
+                              />
+                            </button>
+                          ))}
+                        </div>
                       ) : (
-                        <ImageIcon className="w-4 h-4 text-gray-300 inline" />
+                        <ImageIcon className="w-4 h-4 text-gray-200 inline" />
                       )}
                     </td>
-                    <td className="border border-gray-200 text-center">
-                      <button
-                        onClick={() => deleteRow(row.id)}
-                        className="w-6 h-6 inline-flex items-center justify-center rounded text-gray-300 hover:text-red-500 hover:bg-red-50"
-                        title="Hapus"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                    <td className="px-3 pr-5 py-3 text-center">
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          onClick={() => setEditRow(row)}
+                          className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-gray-300 hover:text-amber-500 hover:bg-amber-50 transition-colors"
+                          title="Edit"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => deleteRow(row.id)}
+                          className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-gray-300 hover:text-red-500 hover:bg-red-50 transition-colors"
+                          title="Hapus"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
-              <tfoot>
-                <tr className="bg-violet-50 font-bold text-violet-800">
-                  <td colSpan={5} className="border border-violet-200 px-3 py-2 text-right">TOTAL JANGKAUAN</td>
-                  <td className="border border-violet-200 px-3 py-2 text-right tabular-nums">
-                    {summary.totalJangkauan.toLocaleString("id-ID")}
-                  </td>
-                  <td colSpan={2} className="border border-violet-200"></td>
-                </tr>
-              </tfoot>
             </table>
           </div>
+
+          {/* Footer total */}
+          <div className="px-4 sm:px-5 py-3.5 border-t border-gray-100 bg-gray-50/40 flex items-center justify-between">
+            <p className="text-[11px] text-gray-400 font-medium">
+              Menampilkan <span className="font-bold text-gray-600">{rows.length}</span> laporan
+            </p>
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">Total Jangkauan</span>
+              <span className="font-mono font-black text-sm tabular-nums text-violet-700">
+                {summary.totalJangkauan.toLocaleString("id-ID")}
+              </span>
+            </div>
+          </div>
+          </>
+        )}
+      </div>
+
+      {/* History Hapus — collapsible section */}
+      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm ring-1 ring-gray-50 overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setShowDeletedHistory((v) => !v)}
+          className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between hover:bg-gray-50/50 transition-colors"
+        >
+          <div className="flex items-center gap-2">
+            <History className="w-4 h-4 text-gray-400" />
+            <span className="text-sm font-bold text-gray-700">History Hapus</span>
+            {deletedRows.length > 0 && (
+              <span className="text-[10px] font-bold bg-red-50 text-red-600 border border-red-100 px-1.5 py-0.5 rounded-full">
+                {deletedRows.length}
+              </span>
+            )}
+          </div>
+          <svg className={`w-4 h-4 text-gray-400 transition-transform ${showDeletedHistory ? "rotate-180" : ""}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+          </svg>
+        </button>
+        {showDeletedHistory && (
+          <DeletedHistoryView rows={deletedRows} loading={deletedLoading} onPreviewFoto={setPreviewFoto} />
         )}
       </div>
       </>
       )}
 
-      {/* Modals — form utama + 3 modal tambah (toko/platform/akun) */}
+      {/* Modals */}
       {showFormModal && (
         <AwarenessFormModal
           canManagePlatform={canManagePlatform}
           refreshKey={refreshKey}
           onClose={() => setShowFormModal(false)}
-          onSuccess={fetchData}
+          onSuccess={refreshAll}
           onRequestAddBrand={() => { setShowFormModal(false); setShowBrandModal(true); }}
           onRequestAddPlatform={(brandId, brandName) => {
             setShowFormModal(false);
@@ -393,13 +583,20 @@ export default function AwarenessReport() {
           }}
         />
       )}
+      {editRow && (
+        <AwarenessEditModal
+          row={editRow}
+          onClose={() => setEditRow(null)}
+          onSuccess={() => { setEditRow(null); refreshAll(); }}
+        />
+      )}
       {showBrandModal && (
         <TambahTokoModal
           onClose={() => setShowBrandModal(false)}
           onSuccess={() => {
             setShowBrandModal(false);
             setRefreshKey((k) => k + 1);
-            setShowFormModal(true); // balik ke form awareness
+            if (view === "laporan") setShowFormModal(true);
           }}
         />
       )}
@@ -411,7 +608,7 @@ export default function AwarenessReport() {
           onSuccess={() => {
             setPlatformModalCtx(null);
             setRefreshKey((k) => k + 1);
-            setShowFormModal(true);
+            if (view === "laporan") setShowFormModal(true);
           }}
         />
       )}
@@ -424,17 +621,18 @@ export default function AwarenessReport() {
           onSuccess={() => {
             setAccountModalCtx(null);
             setRefreshKey((k) => k + 1);
-            setShowFormModal(true);
+            if (view === "laporan") setShowFormModal(true);
           }}
         />
       )}
 
-      {/* Preview foto */}
+      {/* Preview foto fullscreen */}
       {previewFoto && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-gray-900/70"
-          onClick={() => setPreviewFoto(null)}
-        >
+        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-gray-900/70" onClick={() => setPreviewFoto(null)}>
+          <button className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/20 text-white flex items-center justify-center hover:bg-white/30"
+            onClick={() => setPreviewFoto(null)}>
+            <X className="w-5 h-5" />
+          </button>
           <img src={previewFoto} alt="preview" className="max-w-full max-h-[85vh] rounded-xl shadow-2xl" />
         </div>
       )}
@@ -442,30 +640,152 @@ export default function AwarenessReport() {
   );
 }
 
-function FunnelCard({
-  icon: Icon, color, label, value, caption, placeholder,
+function DeletedHistoryView({
+  rows, loading, onPreviewFoto,
 }: {
-  icon: React.ComponentType<{ className?: string }>;
-  color: string;
-  label: string;
-  value: number;
-  caption: string;
-  placeholder?: boolean;
+  rows: AwarenessRow[];
+  loading: boolean;
+  onPreviewFoto: (url: string) => void;
 }) {
   return (
-    <div className={`bg-white rounded-2xl border border-gray-100 shadow-sm px-3 py-3 sm:px-4 sm:py-3.5 ${placeholder ? "opacity-60" : ""}`}>
-      <div className="flex items-center justify-between gap-1">
-        <p className="text-[10px] font-semibold tracking-wide text-gray-500 uppercase truncate">{label}</p>
-        <span className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 bg-gradient-to-br ${color} text-white shadow-sm`}>
-          <Icon className="w-3.5 h-3.5" />
-        </span>
-      </div>
-      <p className="text-xl sm:text-2xl font-bold text-gray-900 mt-1 tabular-nums">
-        {value.toLocaleString("id-ID")}
-      </p>
-      <p className="text-[11px] text-gray-400 mt-1 truncate">
-        {placeholder ? "Coming soon" : caption}
-      </p>
+    <div className="border-t border-gray-100">
+
+      {loading ? (
+        <div className="p-4 sm:p-5 space-y-2">
+          {[1, 2, 3].map((i) => (
+            <div key={i} className="animate-pulse flex gap-3 px-4 py-3">
+              {[56, 80, 72, 72, 64, 44].map((w, j) => (
+                <div key={j} className="h-3 rounded-full bg-gray-100" style={{ width: w }} />
+              ))}
+            </div>
+          ))}
+        </div>
+      ) : rows.length === 0 ? (
+        <div className="py-12 flex flex-col items-center text-center px-6">
+          <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-gray-50 to-gray-100 flex items-center justify-center mb-3 ring-1 ring-gray-100">
+            <History className="w-6 h-6 text-gray-300" />
+          </div>
+          <p className="text-sm font-medium text-gray-700">Belum ada data yang dihapus</p>
+        </div>
+      ) : (
+        <>
+        {/* Mobile */}
+        <div className="sm:hidden divide-y divide-gray-50">
+          {rows.map((row) => {
+            const fotos = parseFotoUrls(row.foto_bukti_url);
+            return (
+            <div key={row.id} className="relative p-4 pl-5 space-y-2 opacity-70">
+              <span className="absolute left-0 top-0 h-full w-1 bg-red-300" />
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="inline-flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full bg-red-50 text-red-600 border border-red-100">
+                  DIHAPUS
+                </span>
+                <span className="text-[10px] font-mono text-gray-400">{fmtTanggalShort(row.tanggal)}</span>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-bold text-gray-900 truncate">{row.account?.name ?? "—"}</p>
+                  <span className="inline-flex text-[10px] text-gray-500">
+                    {row.account?.platform?.name ?? "—"} · {row.account?.platform?.brand?.name ?? "—"}
+                  </span>
+                </div>
+                <p className="font-mono font-bold text-base tabular-nums text-gray-500 line-through shrink-0">
+                  {Number(row.jangkauan).toLocaleString("id-ID")}
+                </p>
+              </div>
+              <p className="text-[9px] text-red-600 bg-red-50 border border-red-100 rounded-lg px-2 py-1">
+                <Trash2 className="w-2.5 h-2.5 inline mr-0.5" />
+                Dihapus oleh <span className="font-bold">{row.deleted_by_name ?? "Tidak diketahui"}</span>
+                {row.deleted_at && <> · {fmtDateTime(row.deleted_at)}</>}
+              </p>
+              {fotos.length > 0 && (
+                <div className="flex gap-1.5">
+                  {fotos.map((url, fi) => (
+                    <button key={fi} onClick={() => onPreviewFoto(url)}>
+                      <img src={url} alt={`foto-${fi}`} className="w-8 h-8 object-cover rounded-lg border border-gray-200 opacity-60" />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            );
+          })}
+        </div>
+
+        {/* Desktop */}
+        <div className="hidden sm:block overflow-x-auto">
+          <table className="w-full text-sm" style={{ minWidth: 760 }}>
+            <thead>
+              <tr className="bg-gray-50/80 border-b-2 border-gray-100">
+                {["No", "Tanggal", "Platform", "Brand", "Akun", "Jangkauan", "Dihapus Oleh", "Waktu Hapus"].map((label, i) => (
+                  <th key={i} className="px-3.5 py-3.5 text-[10px] font-bold text-gray-500 uppercase tracking-wider whitespace-nowrap text-left first:pl-5 last:pr-5">
+                    {label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-50">
+              {rows.map((row, idx) => {
+                const fotos = parseFotoUrls(row.foto_bukti_url);
+                return (
+                <tr key={row.id} className={`opacity-70 ${idx % 2 === 1 ? "bg-gray-50/40" : ""}`}>
+                  <td className="pl-5 pr-3 py-3">
+                    <span className="text-[11px] font-semibold text-gray-400">{idx + 1}</span>
+                  </td>
+                  <td className="px-3.5 py-3 whitespace-nowrap">
+                    <span className="text-[11px] font-semibold text-gray-600">{fmtTanggalShort(row.tanggal)}</span>
+                  </td>
+                  <td className="px-3.5 py-3 whitespace-nowrap">
+                    <span className="inline-flex items-center text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-50 text-violet-600 border border-violet-100">
+                      {row.account?.platform?.name ?? "—"}
+                    </span>
+                  </td>
+                  <td className="px-3.5 py-3">
+                    <span className="text-[12px] text-gray-700">{row.account?.platform?.brand?.name ?? "—"}</span>
+                  </td>
+                  <td className="px-3.5 py-3">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[12px] text-gray-700">{row.account?.name ?? "—"}</span>
+                      {fotos.length > 0 && (
+                        <div className="inline-flex gap-0.5">
+                          {fotos.map((url, fi) => (
+                            <button key={fi} onClick={() => onPreviewFoto(url)}>
+                              <img src={url} alt="" className="w-6 h-6 object-cover rounded border border-gray-200 opacity-60" />
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </td>
+                  <td className="px-3.5 py-3">
+                    <span className="font-mono font-bold text-[12px] tabular-nums text-gray-500 line-through">
+                      {Number(row.jangkauan).toLocaleString("id-ID")}
+                    </span>
+                  </td>
+                  <td className="px-3.5 py-3">
+                    <span className="text-[11px] font-semibold text-red-600">
+                      {row.deleted_by_name ?? "Tidak diketahui"}
+                    </span>
+                  </td>
+                  <td className="px-3.5 pr-5 py-3 whitespace-nowrap">
+                    <span className="text-[10px] text-gray-400 font-mono">
+                      {row.deleted_at ? fmtDateTime(row.deleted_at) : "—"}
+                    </span>
+                  </td>
+                </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="px-4 sm:px-5 py-3.5 border-t border-gray-100 bg-gray-50/40">
+          <p className="text-[11px] text-gray-400 font-medium">
+            Total <span className="font-bold text-gray-600">{rows.length}</span> laporan dihapus
+          </p>
+        </div>
+        </>
+      )}
     </div>
   );
 }
