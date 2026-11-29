@@ -10,8 +10,8 @@ export type PaymentMethod = typeof PAYMENT_METHODS[number];
 
 export type UnitItem = {
   unit_id: string;
-  laptop_id: string;
-  serial_number: string;
+  laptop_id: string | null;
+    serial_number: string;
   laptop_name: string;
   grade?: string;
   selling_price: number;
@@ -19,7 +19,7 @@ export type UnitItem = {
 
 export const unitItemSchema = z.object({
   unit_id: z.string().min(1),
-  laptop_id: z.string().min(1),
+  laptop_id: z.string().min(1).nullable(),
   serial_number: z.string().min(1),
   laptop_name: z.string().min(1),
   grade: z.string().optional(),

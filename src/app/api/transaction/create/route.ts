@@ -533,7 +533,18 @@ async function handler(req: NextRequest, ctx: { params: any }, user: AuthUser) {
 
         const { error: itemsError } = await supabase
             .from("transaction_items").insert([...laptopItems, ...accessoryItems, ...accessoryUnitTxItems]);
-        if (itemsError) console.error("[transaction_items]", itemsError.message);
+        if (itemsError) {
+            console.error("[transaction_items]", itemsError.message);
+            // Item gagal insert → transaksi tanpa baris item = korup.
+            // Revert klaim unit + hapus header supaya tidak ada transaksi hantu.
+            if (claimedIds.length > 0) await revertClaim(claimedIds);
+            if (claimedAccUnitIds.length > 0) await revertAccUnitClaim(claimedAccUnitIds);
+            await supabase.from("transactions").delete().eq("id", transaction.id);
+            return NextResponse.json(
+                { success: false, message: "Gagal menyimpan item transaksi: " + itemsError.message },
+                { status: 500 }
+            );
+        }
 
         // 6b. Catat DP awal — supaya otomatis ke-pickup sync cashflow (kalau 0 / Ambil Dulu, TIDAK dicatat)
         if (isDP && dpAmountInput > 0) {
