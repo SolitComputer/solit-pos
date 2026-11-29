@@ -3263,3 +3263,13 @@ html.dark .ring-gray-100 { --tw-ring-color: #1e293b; }
 html.dark .ring-gray-900\/5 { --tw-ring-color: rgba(255,255,255,.06); }
 /* ChatBarBackground: hover baris anggota jadi gelap (bukan indigo-50 putih) */
 html.dark .hover\:bg-indigo-50:hover { background-color: rgba(99,102,241,0.12) !important; }
+/* Responsive-hover (lg:hover) & active variants yang lolos safety-net hover biasa.
+   Dipakai baris Daftar Transaksi Cashflow Pribadi (lg:hover:bg-slate-50 → putih saat hover di desktop). */
+@media (min-width: 1024px) {
+  html.dark .lg\:hover\:bg-slate-50:hover,
+  html.dark .lg\:hover\:bg-gray-50:hover,
+  html.dark .lg\:hover\:bg-slate-100:hover,
+  html.dark .lg\:hover\:bg-gray-100:hover { background-color: #182335 !important; }
+}
+html.dark .active\:bg-slate-50:active,
+html.dark .active\:bg-gray-50:active { background-color: #182335 !important; }
