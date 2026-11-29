@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Users, LayoutGrid, MessageCircle, User } from "lucide-react";
+import { Users, LayoutGrid, MessageCircle, User, Wallet } from "lucide-react";
 import { useChatContext } from "@/contexts/ChatContext";
 import { useOverlay } from "@/contexts/OverlayContext";
 
@@ -14,6 +14,7 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { label: "Dashboard", href: "/dashboard", icon: LayoutGrid },
+  { label: "Cashflow", href: "/dashboard/cashflow-pribadi", icon: Wallet },
   { label: "Sosial", href: "/dashboard/social", icon: Users },
   { label: "Group Chat", href: "#", icon: MessageCircle },
   { label: "Profil", href: "/dashboard/profile", icon: User },
