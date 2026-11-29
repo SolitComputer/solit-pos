@@ -170,7 +170,6 @@ export default function MarketingFunnel({ data, loading, onAwarenessClick }: Pro
             meta={STAGE_META.interest}
             value={interest}
             conversion={conv.interestFromAwareness}
-            placeholder={interest === 0}
           />
           <ConversionArrow pct={conv.decisionFromInterest} />
           <FunnelDetailCard

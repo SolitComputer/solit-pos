@@ -3,18 +3,18 @@ import type { SyncStatus } from "./ccMetrics";
 
 /* ── Brand / Divisi ──────────────────────────────────────────────────────── */
 
-export const CC_BRANDS = ["Solit", "OnPoint", "Sotech", "Zenit", "Sultop"] as const;
+export const CC_BRANDS = ["Solit", "Sotech", "OnPoint", "Sultop", "SolitJogja"] as const;
 export type CCBrand = (typeof CC_BRANDS)[number];
 export type BrandFilter = "ALL" | CCBrand;
 
 export const DEFAULT_BRAND: CCBrand = "Solit";
 
 export const BRAND_META: Record<CCBrand, { label: string; color: string; className: string }> = {
-  Solit: { label: "Solit 03", color: "#7c3aed", className: "bg-violet-50 text-violet-700 ring-1 ring-violet-200" },
-  OnPoint: { label: "OnPoint", color: "#0ea5e9", className: "bg-sky-50 text-sky-700 ring-1 ring-sky-200" },
-  Sotech: { label: "Sotech", color: "#10b981", className: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200" },
-  Zenit: { label: "Zenit", color: "#f59e0b", className: "bg-amber-50 text-amber-700 ring-1 ring-amber-200" },
-  Sultop: { label: "Sultop", color: "#f59e0b", className: "bg-amber-50 text-amber-700 ring-1 ring-amber-200" },
+  Solit:      { label: "SOLIT",         color: "#7c3aed", className: "bg-violet-50 text-violet-700 ring-1 ring-violet-200" },
+  Sotech:     { label: "SOTECH",        color: "#10b981", className: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200" },
+  OnPoint:    { label: "ON POINT",      color: "#0ea5e9", className: "bg-sky-50 text-sky-700 ring-1 ring-sky-200" },
+  Sultop:     { label: "SULTAN LAPTOP", color: "#f59e0b", className: "bg-amber-50 text-amber-700 ring-1 ring-amber-200" },
+  SolitJogja: { label: "SOLIT JOGJA",   color: "#e11d48", className: "bg-rose-50 text-rose-700 ring-1 ring-rose-200" },
 };
 
 export const BRAND_TABS: { key: BrandFilter; label: string; color: string }[] = [
@@ -48,9 +48,13 @@ export interface CCPosting {
   platform: string;
   post_url: string | null;
   posted_at: string | null;
-  views: number;
-  likes: number;
-  comments: number;
+  // null = belum diisi (beda dari 0). view → Awareness; sisanya → Interest.
+  views: number | null;
+  likes: number | null;
+  comments: number | null;
+  reposts: number | null;
+  shares: number | null;
+  saves: number | null;
 
   external_id?: string | null;
   provider_media_id?: string | null;
@@ -147,7 +151,7 @@ export const CC_STATUS_META: Record<CCStatus, { label: string; className: string
 /* ── Platform ────────────────────────────────────────────────────────────── */
 
 export const CC_PLATFORMS = [
-  "Instagram", "Facebook", "YouTube", "TikTok", "Shopee", "Tokopedia", "Lainnya",
+  "Instagram", "Facebook", "TikTok", "YouTube",
 ] as const;
 
 export const PLATFORM_COLOR: Record<string, string> = {
@@ -159,6 +163,15 @@ export const PLATFORM_COLOR: Record<string, string> = {
   Tokopedia: "#42B549",
   Lainnya: "#6B7280",
 };
+
+/** Label tampilan platform. Value DB tetap pakai key ("Facebook"), jadi parse-URL & auto-sync nggak berubah. */
+export const PLATFORM_LABEL: Record<string, string> = {
+  Instagram: "Instagram",
+  Facebook: "Facebook META",
+  TikTok: "TikTok",
+  YouTube: "YouTube",
+};
+export const platformLabel = (p: string): string => PLATFORM_LABEL[p] ?? p;
 
 export const CORE_PLATFORMS = ["YouTube", "TikTok", "Instagram", "Shopee"] as const;
 

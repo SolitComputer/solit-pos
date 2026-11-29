@@ -193,7 +193,7 @@ export default function CCLaporanPage() {
               {/*  Brand tujuan konten */}
               <div className="sm:w-44">
                 <label className="text-[11px] font-bold uppercase tracking-widest text-gray-400">
-                  Untuk Brand
+                  Brand Toko
                 </label>
                 <div className="relative mt-2">
                   <span
@@ -410,8 +410,10 @@ export default function CCLaporanPage() {
 
 function Dot({ done }: { done: boolean }) {
   return done ? (
-    <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-emerald-50 text-xs font-black text-emerald-600">
-
+    <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500 text-white shadow-sm ring-1 ring-emerald-600">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
+        <polyline points="20 6 9 17 4 12" />
+      </svg>
     </span>
   ) : (
     <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-gray-50 text-xs font-black text-gray-300">

@@ -53,8 +53,13 @@ export async function POST(
     .maybeSingle();
 
   const out = postUrl ? await syncPosting(postUrl, { force: true, brand: rep?.brand }) : null;
-    const gotMetrics = out?.status === "OK" || out?.status === "PARTIAL";
-  const manual = (v: unknown) => Number(v) || 0;
+  const gotMetrics = out?.status === "OK" || out?.status === "PARTIAL";
+  // null = belum diisi (beda dari 0). Angka 0 eksplisit tetap tersimpan 0.
+  const manual = (v: unknown): number | null => {
+    if (v === "" || v === null || v === undefined) return null;
+    const num = Number(v);
+    return Number.isFinite(num) ? num : null;
+  };
 
   const currentUser = await getCurrentUser();
 
@@ -70,6 +75,9 @@ export async function POST(
       views: gotMetrics && out!.views !== null ? out!.views : manual(body?.views),
       likes: gotMetrics && out!.likes !== null ? out!.likes : manual(body?.likes),
       comments: gotMetrics && out!.comments !== null ? out!.comments : manual(body?.comments),
+      reposts: manual(body?.reposts),
+      shares: manual(body?.shares),
+      saves: manual(body?.saves),
       sync_status: out?.status ?? "PENDING",
       sync_error: out?.error ?? null,
       last_synced_at: out ? new Date().toISOString() : null,
