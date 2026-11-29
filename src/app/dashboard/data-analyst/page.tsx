@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, BarChart3, RefreshCw, Calendar, Layers, Store, Globe, X } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import { todayWibDate } from "@/lib/marketing-report";
-import MarketingFunnel from "./MarketingFunnel";
+import MarketingFunnel, { type FunnelStage } from "./MarketingFunnel";
 import AwarenessTree from "./AwarenessTree";
 
 interface FunnelData {
@@ -32,7 +32,7 @@ export default function DataAnalystPage() {
   const [funnel, setFunnel] = useState<FunnelData>({
     awareness: 0, interest: 0, decision: 0, action: 0,
   });
-  const [showBreakdown, setShowBreakdown] = useState(false);
+  const [activeStage, setActiveStage] = useState<FunnelStage | null>(null);
   const [treeView, setTreeView] = useState<"brand" | "platform">("brand");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -178,39 +178,41 @@ export default function DataAnalystPage() {
               <div>
                 <h2 className="text-base font-bold text-gray-900">Marketing Funnel</h2>
                 <p className="text-xs text-gray-400 mt-0.5">
-                  Klik bagian <span className="text-indigo-600 font-semibold">Awareness</span> untuk lihat detail per toko/platform
+                  Klik bagian funnel untuk lihat detail per toko/platform
                 </p>
               </div>
 
               {/* Mode selector pills */}
-              {showBreakdown && (
+              {activeStage && (
                 <div className="flex items-center gap-2 animate-[fadeIn_0.25s_ease-out]">
-                  <div className="inline-flex items-center gap-1 bg-gray-100 rounded-full p-1 border border-gray-200">
-                    <button
-                      onClick={() => setTreeView("brand")}
-                      className={`inline-flex items-center gap-1.5 px-3.5 h-8 rounded-full text-xs font-semibold transition-all duration-300 ${
-                        treeView === "brand"
-                          ? "bg-gradient-to-br from-indigo-600 to-purple-600 text-white shadow-sm"
-                          : "text-gray-500 hover:text-gray-800 hover:bg-white"
-                      }`}
-                    >
-                      <Store className="w-3.5 h-3.5" />
-                      Berdasarkan Toko
-                    </button>
-                    <button
-                      onClick={() => setTreeView("platform")}
-                      className={`inline-flex items-center gap-1.5 px-3.5 h-8 rounded-full text-xs font-semibold transition-all duration-300 ${
-                        treeView === "platform"
-                          ? "bg-gradient-to-br from-indigo-600 to-purple-600 text-white shadow-sm"
-                          : "text-gray-500 hover:text-gray-800 hover:bg-white"
-                      }`}
-                    >
-                      <Globe className="w-3.5 h-3.5" />
-                      Berdasarkan Platform
-                    </button>
-                  </div>
+                  {(activeStage === "awareness" || activeStage === "interest") && (
+                    <div className="inline-flex items-center gap-1 bg-gray-100 rounded-full p-1 border border-gray-200">
+                      <button
+                        onClick={() => setTreeView("brand")}
+                        className={`inline-flex items-center gap-1.5 px-3.5 h-8 rounded-full text-xs font-semibold transition-all duration-300 ${
+                          treeView === "brand"
+                            ? "bg-gradient-to-br from-indigo-600 to-purple-600 text-white shadow-sm"
+                            : "text-gray-500 hover:text-gray-800 hover:bg-white"
+                        }`}
+                      >
+                        <Store className="w-3.5 h-3.5" />
+                        Berdasarkan Toko
+                      </button>
+                      <button
+                        onClick={() => setTreeView("platform")}
+                        className={`inline-flex items-center gap-1.5 px-3.5 h-8 rounded-full text-xs font-semibold transition-all duration-300 ${
+                          treeView === "platform"
+                            ? "bg-gradient-to-br from-indigo-600 to-purple-600 text-white shadow-sm"
+                            : "text-gray-500 hover:text-gray-800 hover:bg-white"
+                        }`}
+                      >
+                        <Globe className="w-3.5 h-3.5" />
+                        Berdasarkan Platform
+                      </button>
+                    </div>
+                  )}
                   <button
-                    onClick={() => setShowBreakdown(false)}
+                    onClick={() => setActiveStage(null)}
                     className="w-8 h-8 flex items-center justify-center rounded-full text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-colors"
                   >
                     <X className="w-4 h-4" />
@@ -220,25 +222,28 @@ export default function DataAnalystPage() {
             </div>
 
             {/* Content: funnel (left) + tree (right) */}
-            <div className={`flex flex-col ${showBreakdown ? "lg:flex-row" : ""}`}>
+            <div className={`flex flex-col ${activeStage ? "lg:flex-row" : ""}`}>
               {/* Funnel triangle */}
-              <div className={`p-4 sm:p-6 flex items-center justify-center ${showBreakdown ? "lg:w-[380px] lg:shrink-0 lg:border-r lg:border-gray-100" : ""}`}>
+              <div className={`p-4 sm:p-6 flex items-center justify-center ${activeStage ? "lg:w-[380px] lg:shrink-0 lg:border-r lg:border-gray-100" : ""}`}>
                 <MarketingFunnel
                   data={funnel}
                   loading={loading}
-                  onAwarenessClick={() => setShowBreakdown((v) => !v)}
-                  compact={showBreakdown}
+                  onStageClick={(stage) =>
+                    setActiveStage((prev) => (prev === stage ? null : stage))
+                  }
+                  activeStage={activeStage}
                 />
               </div>
 
-              {/* Tree area */}
-              {showBreakdown && (
+              {/* Detail area */}
+              {activeStage && (
                 <div className="flex-1 min-w-0 overflow-hidden bg-gradient-to-br from-gray-50 via-indigo-50/30 to-violet-50/20 animate-[fadeIn_0.35s_ease-out]">
                   <div className="p-4 sm:p-6 min-h-[360px]">
                     <AwarenessTree
                       from={customFrom}
                       to={customTo}
                       view={treeView}
+                      stage={activeStage}
                     />
                   </div>
                 </div>
@@ -250,7 +255,7 @@ export default function DataAnalystPage() {
         {/* Hint */}
         <p className="text-[11px] text-gray-400 text-center italic">
           Data funnel terhubung otomatis dengan tab Awareness di Laporan Marketing.
-          Interest akan aktif setelah engagement konten dipetakan ke sistem.
+          Klik tiap bagian funnel untuk lihat breakdown detail.
         </p>
       </div>
     </DashboardLayout>

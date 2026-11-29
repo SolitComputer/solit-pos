@@ -1,6 +1,6 @@
 "use client";
 
-import { Eye, Heart, Target, ShoppingCart } from "lucide-react";
+export type FunnelStage = "awareness" | "interest" | "decision" | "action";
 
 interface FunnelData {
   awareness: number;
@@ -12,8 +12,8 @@ interface FunnelData {
 interface Props {
   data: FunnelData;
   loading?: boolean;
-  onAwarenessClick?: () => void;
-  compact?: boolean;
+  onStageClick?: (stage: FunnelStage) => void;
+  activeStage?: FunnelStage | null;
 }
 
 function roundedPolygonPath(pts: [number, number][], r: number): string {
@@ -42,7 +42,7 @@ function roundedPolygonPath(pts: [number, number][], r: number): string {
 
 const BANDS: {
   pts: [number, number][];
-  stage: "awareness" | "interest" | "decision" | "action";
+  stage: FunnelStage;
   textY: number;
 }[] = [
   { pts: [[40, 40], [760, 40], [678, 147], [122, 147]], stage: "awareness", textY: 88 },
@@ -53,35 +53,11 @@ const BANDS: {
 
 const INSTANCE = `mf-${Math.random().toString(36).slice(2, 8)}`;
 
-const STAGE_META = {
-  awareness: {
-    label: "Awareness",
-    icon: Eye,
-    from: "#6366F1",
-    to: "#818CF8",
-    iconBg: "#4F46E5",
-  },
-  interest: {
-    label: "Interest",
-    icon: Heart,
-    from: "#EC4899",
-    to: "#F472B6",
-    iconBg: "#DB2777",
-  },
-  decision: {
-    label: "Decision",
-    icon: Target,
-    from: "#F59E0B",
-    to: "#FBBF24",
-    iconBg: "#D97706",
-  },
-  action: {
-    label: "Action",
-    icon: ShoppingCart,
-    from: "#10B981",
-    to: "#34D399",
-    iconBg: "#059669",
-  },
+const STAGE_META: Record<FunnelStage, { label: string; from: string; to: string; emoji: string }> = {
+  awareness: { label: "Awareness", from: "#6366F1", to: "#818CF8", emoji: "👁" },
+  interest:  { label: "Interest",  from: "#EC4899", to: "#F472B6", emoji: "💜" },
+  decision:  { label: "Decision",  from: "#F59E0B", to: "#FBBF24", emoji: "🎯" },
+  action:    { label: "Action",    from: "#10B981", to: "#34D399", emoji: "🛒" },
 };
 
 function pct(part: number, whole: number): string {
@@ -89,19 +65,124 @@ function pct(part: number, whole: number): string {
   return `${((part / whole) * 100).toFixed(1)}%`;
 }
 
-export default function MarketingFunnel({ data, loading, onAwarenessClick, compact }: Props) {
+const SOLO_TRI: [number, number][] = [[40, 30], [360, 30], [200, 320]];
+const SOLO_PATH = roundedPolygonPath(SOLO_TRI, 16);
+const SOLO_RING = roundedPolygonPath([[25, 18], [375, 18], [200, 335]], 20);
+
+function SoloTriangle({
+  stage,
+  value,
+  onClick,
+  loading,
+}: {
+  stage: FunnelStage;
+  value: number;
+  onClick?: () => void;
+  loading?: boolean;
+}) {
+  const meta = STAGE_META[stage];
+
+  return (
+    <>
+      <style>{`
+        @keyframes soloTriEnter {
+          0%   { opacity: 0; transform: scale(0.4) rotate(-6deg); }
+          60%  { opacity: 1; transform: scale(1.06) rotate(1deg); }
+          100% { opacity: 1; transform: scale(1) rotate(0deg); }
+        }
+        @keyframes soloGlow {
+          0%, 100% { opacity: 0.25; }
+          50%      { opacity: 0.5; }
+        }
+        @keyframes soloRing {
+          from { stroke-dashoffset: 0; }
+          to   { stroke-dashoffset: -40; }
+        }
+        @keyframes soloFloat {
+          0%, 100% { transform: translateY(0); }
+          50%      { transform: translateY(-4px); }
+        }
+        .solo-tri-wrap { animation: soloTriEnter 0.7s cubic-bezier(0.16,1,0.3,1) both; }
+        .solo-float    { animation: soloFloat 4s ease-in-out infinite; }
+        .solo-glow-pulse { animation: soloGlow 3s ease-in-out infinite; }
+        .solo-ring-spin  { animation: soloRing 4s linear infinite; }
+      `}</style>
+      <div className={`solo-tri-wrap flex flex-col items-center gap-3 ${loading ? "opacity-50" : ""}`}>
+        <div className="solo-float">
+          <svg
+            viewBox="0 0 400 360"
+            className="w-full h-auto max-w-[260px] cursor-pointer group"
+            onClick={onClick}
+            role="button"
+            aria-label={`${meta.label} — klik untuk kembali`}
+          >
+            <defs>
+              <linearGradient id={`${INSTANCE}-solo-g1`} x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor={meta.from} />
+                <stop offset="100%" stopColor={meta.to} />
+              </linearGradient>
+              <linearGradient id={`${INSTANCE}-solo-g2`} x1="100%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stopColor={meta.to} />
+                <stop offset="100%" stopColor={meta.from} />
+              </linearGradient>
+              <filter id={`${INSTANCE}-solo-sh`} x="-20%" y="-20%" width="140%" height="140%">
+                <feDropShadow dx="0" dy="4" stdDeviation="8" floodColor={meta.from} floodOpacity="0.3" />
+              </filter>
+              <filter id={`${INSTANCE}-solo-gl`} x="-30%" y="-30%" width="160%" height="160%">
+                <feGaussianBlur stdDeviation="18" result="blur" />
+                <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
+              </filter>
+            </defs>
+
+            <path d={SOLO_RING} fill="none" stroke={`url(#${INSTANCE}-solo-g2)`} strokeWidth="1.5" strokeDasharray="8 6" className="solo-ring-spin opacity-30 group-hover:opacity-60 transition-opacity duration-500" />
+            <path d={SOLO_PATH} fill={meta.from} className="solo-glow-pulse" filter={`url(#${INSTANCE}-solo-gl)`} />
+            <path d={SOLO_PATH} fill={`url(#${INSTANCE}-solo-g1)`} filter={`url(#${INSTANCE}-solo-sh)`} className="transition-all duration-300 group-hover:brightness-110" />
+            <path d={SOLO_PATH} fill="none" stroke="white" strokeWidth="2" strokeDasharray="6 4" className="opacity-0 group-hover:opacity-40 transition-opacity duration-300" />
+
+            <circle cx="200" cy="110" r="22" fill="rgba(255,255,255,0.15)" />
+            <text x="200" y="118" textAnchor="middle" fontSize="22" fill="white" style={{ pointerEvents: "none" }}>{meta.emoji}</text>
+
+            <text x="200" y="162" textAnchor="middle" fill="white" fontSize="13" fontWeight="700" letterSpacing="2.5" style={{ pointerEvents: "none" }}>
+              {meta.label.toUpperCase()}
+            </text>
+            <text x="200" y="200" textAnchor="middle" fill="white" fontSize="36" fontWeight="800" style={{ pointerEvents: "none" }}>
+              {Number(value).toLocaleString("id-ID")}
+            </text>
+            <text x="200" y="240" textAnchor="middle" fill="white" fontSize="10" fontWeight="500" className="opacity-0 group-hover:opacity-70 transition-opacity duration-300" style={{ pointerEvents: "none" }}>
+              Klik untuk kembali {"◂"}
+            </text>
+          </svg>
+        </div>
+      </div>
+    </>
+  );
+}
+
+export default function MarketingFunnel({ data, loading, onStageClick, activeStage }: Props) {
   const conv = pct(data.action, data.awareness);
+  const isOpen = !!activeStage;
+
+  if (activeStage) {
+    return (
+      <SoloTriangle
+        stage={activeStage}
+        value={data[activeStage]}
+        onClick={() => onStageClick?.(activeStage)}
+        loading={loading}
+      />
+    );
+  }
 
   return (
     <div className="flex flex-col items-center gap-3 w-full">
       <svg
         viewBox="0 0 800 540"
-        className={`w-full h-auto transition-all duration-500 ${compact ? "max-w-[300px]" : "max-w-md"} ${loading ? "opacity-50" : ""}`}
+        className={`w-full h-auto transition-all duration-500 ${isOpen ? "max-w-[300px]" : "max-w-md"} ${loading ? "opacity-50" : ""}`}
         role="img"
         aria-label="Marketing funnel visualization"
       >
         <defs>
-          {Object.entries(STAGE_META).map(([k, m]) => (
+          {(Object.entries(STAGE_META) as [FunnelStage, typeof STAGE_META.awareness][]).map(([k, m]) => (
             <linearGradient key={k} id={`${INSTANCE}-${k}`} x1="0%" y1="0%" x2="100%" y2="100%">
               <stop offset="0%" stopColor={m.from} />
               <stop offset="100%" stopColor={m.to} />
@@ -118,20 +199,20 @@ export default function MarketingFunnel({ data, loading, onAwarenessClick, compa
         {BANDS.map((band) => {
           const meta = STAGE_META[band.stage];
           const value = data[band.stage];
-          const clickable = band.stage === "awareness" && !!onAwarenessClick;
+          const clickable = !!onStageClick;
           const path = roundedPolygonPath(band.pts, 10);
 
           return (
             <g
               key={band.stage}
-              onClick={clickable ? onAwarenessClick : undefined}
+              onClick={clickable ? () => onStageClick(band.stage) : undefined}
               style={clickable ? { cursor: "pointer" } : undefined}
               className={clickable ? "group" : ""}
             >
               <path
                 d={path}
                 fill={`url(#${INSTANCE}-${band.stage})`}
-                filter={clickable ? `url(#${INSTANCE}-glow)` : `url(#${INSTANCE}-shadow)`}
+                filter={`url(#${INSTANCE}-shadow)`}
                 className={clickable ? "transition-all duration-300 group-hover:brightness-110" : ""}
               />
               {clickable && (
@@ -145,46 +226,15 @@ export default function MarketingFunnel({ data, loading, onAwarenessClick, compa
                 />
               )}
 
-              {/* Stage label */}
-              <text
-                x="400"
-                y={band.textY - 8}
-                textAnchor="middle"
-                fill="white"
-                fontSize="13"
-                fontWeight="700"
-                letterSpacing="1.5"
-                style={{ pointerEvents: "none" }}
-              >
+              <text x="400" y={band.textY - 8} textAnchor="middle" fill="white" fontSize="13" fontWeight="700" letterSpacing="1.5" style={{ pointerEvents: "none" }}>
                 {meta.label.toUpperCase()}
               </text>
-
-              {/* Value */}
-              <text
-                x="400"
-                y={band.textY + 20}
-                textAnchor="middle"
-                fill="white"
-                fontSize="26"
-                fontWeight="800"
-                style={{ pointerEvents: "none" }}
-              >
+              <text x="400" y={band.textY + 20} textAnchor="middle" fill="white" fontSize="26" fontWeight="800" style={{ pointerEvents: "none" }}>
                 {Number(value).toLocaleString("id-ID")}
               </text>
-
-              {/* Hover hint for clickable */}
               {clickable && (
-                <text
-                  x="400"
-                  y={band.textY + 42}
-                  textAnchor="middle"
-                  fill="white"
-                  fontSize="10"
-                  fontWeight="500"
-                  className="opacity-0 group-hover:opacity-70 transition-opacity duration-300"
-                  style={{ pointerEvents: "none" }}
-                >
-                  Klik untuk lihat detail ▸
+                <text x="400" y={band.textY + 42} textAnchor="middle" fill="white" fontSize="10" fontWeight="500" className="opacity-0 group-hover:opacity-70 transition-opacity duration-300" style={{ pointerEvents: "none" }}>
+                  Klik untuk lihat detail {"▸"}
                 </text>
               )}
             </g>
@@ -192,8 +242,7 @@ export default function MarketingFunnel({ data, loading, onAwarenessClick, compa
         })}
       </svg>
 
-      {/* Conversion badge */}
-      {!compact && (
+      {!isOpen && (
         <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-100 px-3 py-1.5 rounded-full">
           Overall Conversion {conv}
         </span>

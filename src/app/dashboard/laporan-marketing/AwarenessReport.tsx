@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle, Calendar, Eye,
   Plus, RefreshCw, Trash2, Image as ImageIcon, Settings, Pencil, History, X,
@@ -65,6 +65,17 @@ function getYesterday(): string {
   return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
 }
 
+function getWeekStart(): string {
+  const today = todayWibDate();
+  const [y, m, d] = today.split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  const day = dt.getDay();
+  const diff = day === 0 ? 6 : day - 1;
+  dt.setDate(dt.getDate() - diff);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
+}
+
 function useUserRoles(): string[] {
   const [roles, setRoles] = useState<string[]>([]);
   useEffect(() => {
@@ -87,15 +98,8 @@ interface JangkauanSummary {
 export default function AwarenessReport() {
   const today = todayWibDate();
   const yesterday = getYesterday();
+  const weekStart = getWeekStart();
   const monthStart = today.slice(0, 8) + "01";
-
-  const [activeTab, setActiveTab] = useState<"yesterday" | "today" | "month">("today");
-
-  const { customFrom, customTo } = useMemo(() => {
-    if (activeTab === "yesterday") return { customFrom: yesterday, customTo: yesterday };
-    if (activeTab === "today") return { customFrom: today, customTo: today };
-    return { customFrom: monthStart, customTo: today };
-  }, [activeTab, yesterday, today, monthStart]);
 
   const [rows, setRows] = useState<AwarenessRow[]>([]);
   const [summary, setSummary] = useState<JangkauanSummary>({ totalJangkauan: 0, totalReports: 0 });
@@ -112,7 +116,7 @@ export default function AwarenessReport() {
   const [showDeletedHistory, setShowDeletedHistory] = useState(false);
 
   const [summaryYesterday, setSummaryYesterday] = useState<JangkauanSummary>({ totalJangkauan: 0, totalReports: 0 });
-  const [summaryToday, setSummaryToday] = useState<JangkauanSummary>({ totalJangkauan: 0, totalReports: 0 });
+  const [summaryWeek, setSummaryWeek] = useState<JangkauanSummary>({ totalJangkauan: 0, totalReports: 0 });
   const [summaryMonth, setSummaryMonth] = useState<JangkauanSummary>({ totalJangkauan: 0, totalReports: 0 });
 
   const [deletedRows, setDeletedRows] = useState<AwarenessRow[]>([]);
@@ -133,24 +137,21 @@ export default function AwarenessReport() {
         return { totalJangkauan: 0, totalReports: 0 };
       }
     };
-    const [sy, st, sm] = await Promise.all([
+    const [sy, sw, sm] = await Promise.all([
       fetchOne(yesterday, yesterday),
-      fetchOne(today, today),
+      fetchOne(weekStart, today),
       fetchOne(monthStart, today),
     ]);
     setSummaryYesterday(sy);
-    setSummaryToday(st);
+    setSummaryWeek(sw);
     setSummaryMonth(sm);
-  }, [yesterday, today, monthStart]);
+  }, [yesterday, weekStart, today, monthStart]);
 
   const fetchData = useCallback(async () => {
     try {
       setLoading(true);
       setError("");
-      const params = new URLSearchParams();
-      if (customFrom) params.set("from", customFrom);
-      if (customTo) params.set("to", customTo);
-      const res = await fetch(`/api/marketing-awareness?${params.toString()}`, { cache: "no-store" });
+      const res = await fetch("/api/marketing-awareness", { cache: "no-store" });
       const json = await res.json();
       if (!res.ok || !json.success) throw new Error(json.message || "Gagal memuat laporan");
       setRows(json.data as AwarenessRow[]);
@@ -160,7 +161,7 @@ export default function AwarenessReport() {
     } finally {
       setLoading(false);
     }
-  }, [customFrom, customTo]);
+  }, []);
 
   const fetchDeletedHistory = useCallback(async () => {
     try {
@@ -203,12 +204,6 @@ export default function AwarenessReport() {
       setError(err.message);
     }
   };
-
-  const tabLabel = activeTab === "today"
-    ? `Jangkauan Hari Ini (${fmtTanggalShort(today)})`
-    : activeTab === "yesterday"
-      ? `Jangkauan Kemarin (${fmtTanggalShort(yesterday)})`
-      : `Jangkauan Bulan Ini`;
 
   return (
     <div className="space-y-4 sm:space-y-5">
@@ -254,7 +249,7 @@ export default function AwarenessReport() {
           <div className="flex items-center gap-2 flex-wrap">
             <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-violet-700 bg-violet-50 border border-violet-100 px-2.5 py-1 rounded-full">
               <Calendar className="w-3 h-3" />
-              {tabLabel}
+              Semua Data Awareness
             </span>
             <button
               onClick={refreshAll}
@@ -277,66 +272,42 @@ export default function AwarenessReport() {
         </div>
       </div>
 
-      {/* Jangkauan summary cards */}
+      {/* Jangkauan summary cards — display only */}
       <div className="grid grid-cols-3 gap-3">
-        <button
-          type="button"
-          onClick={() => setActiveTab("today")}
-          className={`text-left bg-white rounded-2xl border shadow-sm px-3 py-3 sm:px-4 sm:py-3.5 transition-all ${
-            activeTab === "today"
-              ? "border-violet-300 ring-2 ring-violet-200"
-              : "border-gray-100 hover:border-gray-200"
-          }`}
-        >
-          <p className="text-[10px] font-semibold tracking-wide text-gray-500 uppercase truncate">Jangkauan Hari Ini</p>
-          <p className="text-xl sm:text-2xl font-bold text-gray-900 mt-1 tabular-nums">
-            {summaryToday.totalJangkauan.toLocaleString("id-ID")}
-          </p>
-          <p className="text-[11px] text-gray-400 mt-1 truncate">
-            {summaryToday.totalReports} laporan · {fmtTanggalShort(today)}
-          </p>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab("yesterday")}
-          className={`text-left bg-white rounded-2xl border shadow-sm px-3 py-3 sm:px-4 sm:py-3.5 transition-all ${
-            activeTab === "yesterday"
-              ? "border-violet-300 ring-2 ring-violet-200"
-              : "border-gray-100 hover:border-gray-200"
-          }`}
-        >
-          <p className="text-[10px] font-semibold tracking-wide text-gray-500 uppercase truncate">Jangkauan Kemarin</p>
+        <div className="text-left bg-white rounded-2xl border border-gray-100 shadow-sm px-3 py-3 sm:px-4 sm:py-3.5">
+          <p className="text-[10px] font-semibold tracking-wide text-gray-500 uppercase truncate">Kemarin</p>
           <p className="text-xl sm:text-2xl font-bold text-gray-900 mt-1 tabular-nums">
             {summaryYesterday.totalJangkauan.toLocaleString("id-ID")}
           </p>
           <p className="text-[11px] text-gray-400 mt-1 truncate">
             {summaryYesterday.totalReports} laporan · {fmtTanggalShort(yesterday)}
           </p>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab("month")}
-          className={`text-left bg-white rounded-2xl border shadow-sm px-3 py-3 sm:px-4 sm:py-3.5 transition-all ${
-            activeTab === "month"
-              ? "border-violet-300 ring-2 ring-violet-200"
-              : "border-gray-100 hover:border-gray-200"
-          }`}
-        >
-          <p className="text-[10px] font-semibold tracking-wide text-gray-500 uppercase truncate">Jangkauan Bulan Ini</p>
+        </div>
+        <div className="text-left bg-white rounded-2xl border border-gray-100 shadow-sm px-3 py-3 sm:px-4 sm:py-3.5">
+          <p className="text-[10px] font-semibold tracking-wide text-gray-500 uppercase truncate">Minggu Ini</p>
+          <p className="text-xl sm:text-2xl font-bold text-gray-900 mt-1 tabular-nums">
+            {summaryWeek.totalJangkauan.toLocaleString("id-ID")}
+          </p>
+          <p className="text-[11px] text-gray-400 mt-1 truncate">
+            {summaryWeek.totalReports} laporan · {fmtTanggalShort(weekStart)} — {fmtTanggalShort(today)}
+          </p>
+        </div>
+        <div className="text-left bg-white rounded-2xl border border-gray-100 shadow-sm px-3 py-3 sm:px-4 sm:py-3.5">
+          <p className="text-[10px] font-semibold tracking-wide text-gray-500 uppercase truncate">Bulan Ini</p>
           <p className="text-xl sm:text-2xl font-bold text-gray-900 mt-1 tabular-nums">
             {summaryMonth.totalJangkauan.toLocaleString("id-ID")}
           </p>
           <p className="text-[11px] text-gray-400 mt-1 truncate">
             {summaryMonth.totalReports} laporan
           </p>
-        </button>
+        </div>
       </div>
 
       {/* Table */}
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm ring-1 ring-gray-50 overflow-hidden">
         <div className="px-4 sm:px-5 py-3.5 border-b border-gray-100">
           <h2 className="text-sm font-bold text-gray-900">Riwayat Laporan Awareness</h2>
-          <p className="text-[11px] text-gray-500 mt-0.5">Total jangkauan dari semua platform pada periode ini</p>
+          <p className="text-[11px] text-gray-500 mt-0.5">Total jangkauan dari semua platform — semua data</p>
         </div>
 
         {error && (
@@ -468,10 +439,16 @@ export default function AwarenessReport() {
                       <div>
                         <span className="text-[12px] text-gray-700">{row.account?.name ?? "—"}</span>
                         {row.edited_by_name && (
-                          <p className="mt-0.5 text-[9px] text-amber-600 flex items-center gap-0.5" title={`Alasan: ${row.edit_reason ?? "-"}`}>
-                            <Pencil className="w-2.5 h-2.5" />
-                            Diedit oleh <span className="font-bold">{row.edited_by_name}</span>
-                          </p>
+                          <div className="mt-1 text-[9px] text-amber-600 bg-amber-50 border border-amber-100 rounded-md px-1.5 py-1">
+                            <p className="flex items-center gap-0.5">
+                              <Pencil className="w-2.5 h-2.5 shrink-0" />
+                              Diedit oleh <span className="font-bold">{row.edited_by_name}</span>
+                              {row.edited_at && <span className="text-amber-400 ml-1">· {fmtDateTime(row.edited_at)}</span>}
+                            </p>
+                            {row.edit_reason && (
+                              <p className="mt-0.5 text-amber-700 italic">&quot;{row.edit_reason}&quot;</p>
+                            )}
+                          </div>
                         )}
                       </div>
                     </td>
@@ -568,19 +545,9 @@ export default function AwarenessReport() {
       {/* Modals */}
       {showFormModal && (
         <AwarenessFormModal
-          canManagePlatform={canManagePlatform}
           refreshKey={refreshKey}
           onClose={() => setShowFormModal(false)}
           onSuccess={refreshAll}
-          onRequestAddBrand={() => { setShowFormModal(false); setShowBrandModal(true); }}
-          onRequestAddPlatform={(brandId, brandName) => {
-            setShowFormModal(false);
-            setPlatformModalCtx({ brandId, brandName });
-          }}
-          onRequestAddAccount={(brandPlatformId, platformName, brandName) => {
-            setShowFormModal(false);
-            setAccountModalCtx({ brandPlatformId, platformName, brandName });
-          }}
         />
       )}
       {editRow && (

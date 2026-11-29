@@ -9,12 +9,8 @@ interface Platform { id: string; name: string; brand_id: string; }
 interface Account { id: string; name: string; brand_platform_id: string; }
 
 interface Props {
-  canManagePlatform: boolean;
   onClose: () => void;
   onSuccess: () => void;
-  onRequestAddBrand: () => void;
-  onRequestAddPlatform: (brandId: string, brandName: string) => void;
-  onRequestAddAccount: (brandPlatformId: string, platformName: string, brandName: string) => void;
   refreshKey: number;
 }
 
@@ -135,8 +131,7 @@ function SearchableSelect({
 }
 
 export default function AwarenessFormModal({
-  canManagePlatform, onClose, onSuccess,
-  onRequestAddBrand, onRequestAddPlatform, onRequestAddAccount, refreshKey,
+  onClose, onSuccess, refreshKey,
 }: Props) {
   const [brands, setBrands] = useState<Brand[]>([]);
   const [platforms, setPlatforms] = useState<Platform[]>([]);
@@ -145,7 +140,7 @@ export default function AwarenessFormModal({
   const [platformId, setPlatformId] = useState("");
   const [accountId, setAccountId] = useState("");
   const [jangkauan, setJangkauan] = useState(0);
-  const tanggal = getYesterday();
+  const [tanggal, setTanggal] = useState(getYesterday());
   const [fotoFiles, setFotoFiles] = useState<File[]>([]);
   const [fotoPreviews, setFotoPreviews] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
@@ -171,9 +166,6 @@ export default function AwarenessFormModal({
       if (j.success) setAccounts(j.data);
     });
   }, [platformId, refreshKey]);
-
-  const selectedBrand = useMemo(() => brands.find((b) => b.id === brandId), [brands, brandId]);
-  const selectedPlatform = useMemo(() => platforms.find((p) => p.id === platformId), [platforms, platformId]);
 
   const addFiles = async (files: File[]) => {
     const remaining = MAX_PHOTOS - fotoFiles.length;
@@ -237,7 +229,7 @@ export default function AwarenessFormModal({
     e.preventDefault();
     setError("");
     if (!accountId) return setError("Pilih toko, platform, dan akun dulu");
-    if (jangkauan <= 0) return setError("Jangkauan harus > 0");
+    if (jangkauan < 0) return setError("Jangkauan harus >= 0");
     if (fotoFiles.length === 0) return setError("Minimal 1 foto bukti wajib diupload");
 
     try {
@@ -287,21 +279,21 @@ export default function AwarenessFormModal({
           <SearchableSelect label="Toko" value={brandId} options={brands}
             onChange={(v) => { setBrandId(v?.id || ""); setPlatformId(""); setAccountId(""); }}
             placeholder="Pilih toko..."
-            canAdd={canManagePlatform}
-            onAdd={onRequestAddBrand} />
+            canAdd={false}
+            onAdd={() => {}} />
 
           <SearchableSelect label="Platform" value={platformId} options={platforms}
             onChange={(v) => { setPlatformId(v?.id || ""); setAccountId(""); }}
             placeholder={brandId ? "Pilih platform..." : "Pilih toko dulu"}
-            canAdd={canManagePlatform && !!brandId}
-            onAdd={() => selectedBrand && onRequestAddPlatform(selectedBrand.id, selectedBrand.name)}
+            canAdd={false}
+            onAdd={() => {}}
             disabled={!brandId} />
 
           <SearchableSelect label="Daftar Akun" value={accountId} options={accounts}
             onChange={(v) => setAccountId(v?.id || "")}
             placeholder={platformId ? "Pilih akun..." : "Pilih platform dulu"}
-            canAdd={canManagePlatform && !!platformId}
-            onAdd={() => selectedPlatform && selectedBrand && onRequestAddAccount(selectedPlatform.id, selectedPlatform.name, selectedBrand.name)}
+            canAdd={false}
+            onAdd={() => {}}
             disabled={!platformId} />
 
           <div>
@@ -313,10 +305,13 @@ export default function AwarenessFormModal({
 
           <div>
             <label className="block text-xs font-semibold text-gray-700 mb-1.5">Tanggal</label>
-            <div className="w-full h-10 px-3 text-sm bg-gray-100 border border-gray-200 rounded-xl flex items-center text-gray-700 cursor-not-allowed">
-              {formatTanggal(tanggal)}
-            </div>
-            <p className="mt-1 text-[11px] text-gray-400">Otomatis tanggal kemarin — tidak bisa diubah</p>
+            <input
+              type="date"
+              value={tanggal}
+              onChange={(e) => setTanggal(e.target.value)}
+              className="w-full h-10 px-3 text-sm bg-gray-50 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-violet-500/20 focus:bg-white"
+            />
+            <p className="mt-1 text-[11px] text-gray-400">Default: kemarin — bisa diubah sesuai kebutuhan</p>
           </div>
 
           <div>
