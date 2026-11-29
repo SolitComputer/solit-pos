@@ -6,7 +6,7 @@ import {
   type CashflowType, type PaymentMethod,
   type PersonalCategory, type PersonalTransaction, type PersonalSummary,
 } from "@/lib/cashflowPribadi";
-import { useOverlay } from "@/contexts/OverlayContext";
+
 
 // ─────────────────────────────────────────────────────────────────────────────
 // HELPER: periode bulanan (format "YYYY-MM")
@@ -47,7 +47,6 @@ export default function CashflowPribadiClient() {
   const [showForm, setShowForm] = useState(false);
   const [editTx, setEditTx] = useState<PersonalTransaction | null>(null);
   const [showCategoryMgr, setShowCategoryMgr] = useState(false);
-  const { isOverlayOpen } = useOverlay();
 
   // ── Fetchers ───────────────────────────────────────────────────────────────
   const fetchCategories = useCallback(async () => {
@@ -133,8 +132,8 @@ export default function CashflowPribadiClient() {
   const availableBalance = Number(summary?.available_balance ?? 0) || 0;
 
   return (
-    <div className="bg-slate-50 pb-44 sm:pb-20 lg:pb-8">
-      <div className="max-w-6xl mx-auto px-4 py-4 lg:py-8 space-y-4 lg:space-y-6">
+    <div className="bg-slate-50 pb-[calc(90px+env(safe-area-inset-bottom))] sm:pb-24 lg:pb-8">
+      <div className="max-w-6xl mx-auto px-4 py-4 lg:py-8 space-y-3 sm:space-y-4 lg:space-y-6">
 
         {/* ── Header ──────────────────────────────────────────────────── */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -158,9 +157,25 @@ export default function CashflowPribadiClient() {
         </div>
 
         {/* ── Summary Cards ────────────────────────────────────────────── */}
+        {/* Aksi (mobile) — di atas ringkasan, pengganti bar bawah */}
+        <div className="flex gap-2 sm:hidden">
+          <button
+            onClick={() => setShowCategoryMgr(true)}
+            className="flex-1 px-3 py-2.5 text-sm font-medium bg-white border border-slate-200 text-slate-700 rounded-lg active:bg-slate-50 transition"
+          >
+            Kelola Kategori
+          </button>
+          <button
+            onClick={openCreate}
+            className="flex-[1.4] px-4 py-2.5 text-sm font-semibold bg-indigo-600 text-white rounded-lg active:bg-indigo-700 transition shadow-sm shadow-indigo-500/20"
+          >
+            + Tambah Transaksi
+          </button>
+        </div>
+
         <div className="grid grid-cols-2 md:grid-cols-3 gap-3 md:gap-4">
-          <div className="col-span-2 md:col-span-1 relative overflow-hidden rounded-2xl bg-gradient-to-br from-indigo-600 via-indigo-700 to-purple-700 text-white p-4 sm:p-5 shadow-lg shadow-indigo-500/20">            <div className="absolute -right-6 -top-6 w-24 h-24 bg-white/10 rounded-full blur-xl" />
-            <p className="text-xs uppercase tracking-wider text-indigo-100/80 font-semibold">Saldo</p>
+          <div className="col-span-2 md:col-span-1 relative overflow-hidden rounded-2xl bg-gradient-to-br from-indigo-600 via-indigo-700 to-purple-700 text-white p-4 sm:p-5 shadow-lg shadow-indigo-500/20">
+            <div className="absolute -right-6 -top-6 w-24 h-24 bg-white/10 rounded-full blur-xl" />            <p className="text-xs uppercase tracking-wider text-indigo-100/80 font-semibold">Saldo</p>
             <p className={`text-2xl sm:text-3xl font-bold mt-2 break-words ${balance < 0 ? "text-rose-200" : "text-white"}`}>
               {formatIDR(balance)}
             </p>
@@ -178,7 +193,7 @@ export default function CashflowPribadiClient() {
               </div>
               <p className="text-xs uppercase tracking-wider text-slate-500 font-semibold">Pemasukan</p>
             </div>
-            <p className="text-lg md:text-2xl font-bold text-emerald-600 truncate">{formatIDR(income)}</p>
+            <p className="text-base sm:text-xl md:text-2xl font-bold text-emerald-600 truncate">{formatIDR(income)}</p>
           </div>
 
           <div className="bg-white rounded-2xl p-4 md:p-5 shadow-sm border border-slate-100">
@@ -190,7 +205,7 @@ export default function CashflowPribadiClient() {
               </div>
               <p className="text-xs uppercase tracking-wider text-slate-500 font-semibold">Pengeluaran</p>
             </div>
-            <p className="text-lg md:text-2xl font-bold text-rose-600 truncate">{formatIDR(expense)}</p>
+            <p className="text-base sm:text-xl md:text-2xl font-bold text-rose-600 truncate">{formatIDR(expense)}</p>
           </div>
         </div>
 
@@ -314,28 +329,7 @@ export default function CashflowPribadiClient() {
           )}
         </div>
       </div>
-
-      {/* ── Mobile Bottom Action Bar (khusus HP < 640px) ────────────────── */}
-      {/* Posisi di atas BottomNavBar (tinggi ±74px + safe-area). Hilang saat modal/overlay terbuka. */}
-      {!showForm && !showCategoryMgr && !isOverlayOpen && (
-        <div className="sm:hidden fixed inset-x-0 z-20 bottom-[calc(74px+env(safe-area-inset-bottom))] px-3 pb-2">
-          <div className="flex gap-2 bg-white/95 backdrop-blur border border-slate-200 rounded-2xl p-2 shadow-lg shadow-slate-900/10">
-            <button
-              onClick={() => setShowCategoryMgr(true)}
-              className="flex-1 py-2.5 text-sm font-medium bg-white border border-slate-200 text-slate-700 rounded-lg active:bg-slate-50 transition"
-            >
-              Kelola Kategori
-            </button>
-            <button
-              onClick={openCreate}
-              className="flex-[1.4] py-2.5 text-sm font-semibold bg-indigo-600 text-white rounded-lg active:bg-indigo-700 transition shadow-sm shadow-indigo-500/20"
-            >
-              + Tambah Transaksi
-            </button>
-          </div>
-        </div>
-      )}
-
+      
       {/* ── MODALS ──────────────────────────────────────────────────────── */}
       {showForm && (
         <TransactionFormModal
