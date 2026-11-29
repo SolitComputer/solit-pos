@@ -1,8 +1,11 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { X, Eye, Store, Layers, Loader2, AlertTriangle } from "lucide-react";
+import { X, Eye, Store, Layers, Loader2, AlertTriangle, Megaphone, Clapperboard } from "lucide-react";
+
+type Source = "marketing" | "konten";
 
 interface BreakdownRow {
+  source: Source;
   brand: string;
   platform: string;
   account: string;
@@ -14,6 +17,38 @@ interface Props {
   to: string;
   periodLabel: string;
   onClose: () => void;
+}
+
+const SOURCE_META: Record<Source, { label: string; icon: typeof Megaphone; cls: string }> = {
+  marketing: { label: "Dari Marketing", icon: Megaphone, cls: "bg-violet-50 text-violet-700 border-violet-100" },
+  konten: { label: "Dari Konten", icon: Clapperboard, cls: "bg-rose-50 text-rose-700 border-rose-100" },
+};
+
+// root → source → child → { total, accounts }
+type Grouped = Map<string, Map<Source, Map<string, { total: number; accounts: { name: string; total: number }[] }>>>;
+
+function groupRows(rows: BreakdownRow[], rootKey: "brand" | "platform", childKey: "brand" | "platform"): Grouped {
+  const map: Grouped = new Map();
+  for (const r of rows) {
+    const root = r[rootKey];
+    const child = r[childKey];
+    if (!map.has(root)) map.set(root, new Map());
+    const sm = map.get(root)!;
+    if (!sm.has(r.source)) sm.set(r.source, new Map());
+    const cm = sm.get(r.source)!;
+    if (!cm.has(child)) cm.set(child, { total: 0, accounts: [] });
+    const e = cm.get(child)!;
+    e.total += r.total;
+    e.accounts.push({ name: r.account, total: r.total });
+  }
+  return map;
+}
+
+function sumRoot(sources: Map<Source, Map<string, { total: number }>>): number {
+  let s = 0;
+  for (const children of sources.values())
+    for (const v of children.values()) s += v.total;
+  return s;
 }
 
 export default function AwarenessBreakdownModal({ from, to, periodLabel, onClose }: Props) {
@@ -39,36 +74,10 @@ export default function AwarenessBreakdownModal({ from, to, periodLabel, onClose
     })();
   }, [from, to]);
 
-  // Group by brand → platform → accounts
-  const byBrand = useMemo(() => {
-    const map = new Map<string, Map<string, { total: number; accounts: { name: string; total: number }[] }>>();
-    for (const r of rows) {
-      if (!map.has(r.brand)) map.set(r.brand, new Map());
-      const pm = map.get(r.brand)!;
-      if (!pm.has(r.platform)) pm.set(r.platform, { total: 0, accounts: [] });
-      const entry = pm.get(r.platform)!;
-      entry.total += r.total;
-      entry.accounts.push({ name: r.account, total: r.total });
-    }
-    return map;
-  }, [rows]);
-
-  // Group by platform → brand → accounts
-  const byPlatform = useMemo(() => {
-    const map = new Map<string, Map<string, { total: number; accounts: { name: string; total: number }[] }>>();
-    for (const r of rows) {
-      if (!map.has(r.platform)) map.set(r.platform, new Map());
-      const bm = map.get(r.platform)!;
-      if (!bm.has(r.brand)) bm.set(r.brand, { total: 0, accounts: [] });
-      const entry = bm.get(r.brand)!;
-      entry.total += r.total;
-      entry.accounts.push({ name: r.account, total: r.total });
-    }
-    return map;
-  }, [rows]);
+  const byBrand = useMemo(() => groupRows(rows, "brand", "platform"), [rows]);
+  const byPlatform = useMemo(() => groupRows(rows, "platform", "brand"), [rows]);
 
   const activeGroup = view === "brand" ? byBrand : byPlatform;
-  const rootLabel = view === "brand" ? "Toko" : "Platform";
   const childLabel = view === "brand" ? "Platform" : "Toko";
   const RootIcon = view === "brand" ? Store : Layers;
 
@@ -105,6 +114,12 @@ export default function AwarenessBreakdownModal({ from, to, periodLabel, onClose
           </div>
         </div>
 
+        {/* Legend pembeda sumber */}
+        <div className="px-5 pt-2 flex items-center gap-3 flex-shrink-0 text-[10px] text-gray-400">
+          <span className="inline-flex items-center gap-1"><Megaphone className="w-3 h-3 text-violet-500" /> Marketing (jangkauan)</span>
+          <span className="inline-flex items-center gap-1"><Clapperboard className="w-3 h-3 text-rose-500" /> Konten (views)</span>
+        </div>
+
         <div className="overflow-y-auto flex-1 p-5">
           {error && (
             <p className="flex items-center gap-1.5 text-xs text-red-600 bg-red-50 border border-red-100 rounded-xl px-3 py-2 mb-3">
@@ -120,16 +135,13 @@ export default function AwarenessBreakdownModal({ from, to, periodLabel, onClose
           ) : (
             <div className="space-y-3">
               {Array.from(activeGroup.entries())
-                .sort((a, b) => {
-                  const sumA = Array.from(a[1].values()).reduce((s, v) => s + v.total, 0);
-                  const sumB = Array.from(b[1].values()).reduce((s, v) => s + v.total, 0);
-                  return sumB - sumA;
-                })
-                .map(([rootName, children]) => {
-                  const rootTotal = Array.from(children.values()).reduce((s, v) => s + v.total, 0);
+                .map(([rootName, sources]) => ({ rootName, sources, rootTotal: sumRoot(sources) }))
+                .sort((a, b) => b.rootTotal - a.rootTotal)
+                .map(({ rootName, sources, rootTotal }) => {
                   const pct = total > 0 ? ((rootTotal / total) * 100).toFixed(1) : "0.0";
                   return (
                     <div key={rootName} className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
+                      {/* Root header */}
                       <div className="px-4 py-3 bg-gradient-to-r from-violet-50 to-fuchsia-50 flex items-center justify-between border-b border-violet-100">
                         <div className="flex items-center gap-2 min-w-0">
                           <RootIcon className="w-4 h-4 text-violet-600 flex-shrink-0" />
@@ -140,26 +152,46 @@ export default function AwarenessBreakdownModal({ from, to, periodLabel, onClose
                           <span className="text-sm font-bold text-violet-800 tabular-nums">{rootTotal.toLocaleString("id-ID")}</span>
                         </div>
                       </div>
-                      <div className="divide-y divide-gray-100">
-                        {Array.from(children.entries())
-                          .sort((a, b) => b[1].total - a[1].total)
-                          .map(([childName, { total: childTotal, accounts }]) => (
-                            <div key={childName} className="px-4 py-2.5">
-                              <div className="flex items-center justify-between mb-1">
-                                <span className="text-xs font-semibold text-gray-700">{childLabel}: {childName}</span>
-                                <span className="text-xs font-bold text-gray-900 tabular-nums">{childTotal.toLocaleString("id-ID")}</span>
+
+                      {/* Section per sumber: Marketing dulu, lalu Konten */}
+                      {(["marketing", "konten"] as Source[])
+                        .filter((src) => sources.has(src))
+                        .map((src) => {
+                          const children = sources.get(src)!;
+                          const srcTotal = Array.from(children.values()).reduce((s, v) => s + v.total, 0);
+                          const sm = SOURCE_META[src];
+                          const SrcIcon = sm.icon;
+                          return (
+                            <div key={src}>
+                              <div className={`flex items-center justify-between px-4 py-1.5 border-b ${sm.cls}`}>
+                                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold">
+                                  <SrcIcon className="w-3.5 h-3.5" /> {sm.label}
+                                </span>
+                                <span className="text-[11px] font-bold tabular-nums">{srcTotal.toLocaleString("id-ID")}</span>
                               </div>
-                              <ul className="pl-3 space-y-0.5">
-                                {accounts.sort((a, b) => b.total - a.total).map((a, i) => (
-                                  <li key={i} className="flex items-center justify-between text-[11px] text-gray-500">
-                                    <span className="truncate"><span className="text-gray-300 mr-1">└</span>{a.name}</span>
-                                    <span className="tabular-nums font-semibold text-gray-600">{a.total.toLocaleString("id-ID")}</span>
-                                  </li>
-                                ))}
-                              </ul>
+                              <div className="divide-y divide-gray-100">
+                                {Array.from(children.entries())
+                                  .sort((a, b) => b[1].total - a[1].total)
+                                  .map(([childName, { total: childTotal, accounts }]) => (
+                                    <div key={childName} className="px-4 py-2.5">
+                                      <div className="flex items-center justify-between mb-1">
+                                        <span className="text-xs font-semibold text-gray-700">{childLabel}: {childName}</span>
+                                        <span className="text-xs font-bold text-gray-900 tabular-nums">{childTotal.toLocaleString("id-ID")}</span>
+                                      </div>
+                                      <ul className="pl-3 space-y-0.5">
+                                        {accounts.sort((a, b) => b.total - a.total).map((a, i) => (
+                                          <li key={i} className="flex items-center justify-between text-[11px] text-gray-500">
+                                            <span className="truncate"><span className="text-gray-300 mr-1">└</span>{a.name}</span>
+                                            <span className="tabular-nums font-semibold text-gray-600">{a.total.toLocaleString("id-ID")}</span>
+                                          </li>
+                                        ))}
+                                      </ul>
+                                    </div>
+                                  ))}
+                              </div>
                             </div>
-                          ))}
-                      </div>
+                          );
+                        })}
                     </div>
                   );
                 })}

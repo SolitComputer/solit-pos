@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/services/supabaseAdmin";
 import { withAuth, AuthUser } from "@/lib/auth";
 import { hasAnyRole, DATA_ANALYST_VIEW_ROLES } from "@/lib/permissions";
+import { BRAND_META, platformLabel } from "@/lib/ccReports";
 
 export const dynamic = "force-dynamic";
 
@@ -60,11 +61,42 @@ async function getHandler(req: NextRequest, _ctx: any, user: AuthUser) {
     byAccount.set(key, existing);
   }
 
+  // ── Data KONTEN (cc_postings.views) → ikut jadi awareness ─────────────────
+  let ccQuery = supabaseAdmin
+    .from("cc_postings")
+    .select("views, platform, posted_at, report:report_id ( brand, title )");
+  if (from) ccQuery = ccQuery.gte("posted_at", from + "T00:00:00Z");
+  if (to) ccQuery = ccQuery.lte("posted_at", to + "T23:59:59Z");
+  const { data: ccData, error: ccErr } = await ccQuery;
+
+  // relasi/kolom belum ada / error → jangan fail, anggap kosong.
+  const ccRows = ccErr ? [] : ((ccData ?? []) as any[]);
+  const ccByAccount = new Map<string, { source: "konten"; brand: string; platform: string; account: string; total: number }>();
+  for (const r of ccRows) {
+    const rep = r.report;
+    if (!rep?.brand) continue;
+    const v = Number(r.views ?? 0);
+    if (!v) continue; // skip view 0/null biar breakdown nggak kotor
+    const brandLabel = BRAND_META[rep.brand as keyof typeof BRAND_META]?.label ?? rep.brand;
+    const platformName = platformLabel(r.platform);
+    const account = rep.title || "(tanpa judul)";
+    const key = `${brandLabel}|${platformName}|${account}`;
+    const existing = ccByAccount.get(key) ?? {
+      source: "konten" as const, brand: brandLabel, platform: platformName, account, total: 0,
+    };
+    existing.total += v;
+    ccByAccount.set(key, existing);
+  }
+  const ccTotal = Array.from(ccByAccount.values()).reduce((s, v) => s + v.total, 0);
+
   return NextResponse.json({
     success: true,
     data: {
-      total,
-      breakdown: Array.from(byAccount.values()),
+      total: total + ccTotal,
+      breakdown: [
+        ...Array.from(byAccount.values()).map((v) => ({ ...v, source: "marketing" as const })),
+        ...Array.from(ccByAccount.values()),
+      ],
     },
   });
 }
