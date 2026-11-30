@@ -20,6 +20,11 @@ function isPKLRole(role?: string): boolean {
   if (!role) return false;
   return role === "PKL" || role.startsWith("PKL_") || role.startsWith("PKL-");
 }
+// Karyawan sungguhan = punya role beneran DAN bukan PKL. Role kosong ("") =
+// belum di-assign → diperlakukan seperti PKL, jadi TIDAK masuk tab ini.
+function isKaryawanRole(role?: string): boolean {
+  return !!role && !isPKLRole(role);
+}
 
 // GET: Dana Pensiun per KARYAWAN utk 1 tahun penuh (Jan..Des + total)
 export async function GET(request: Request) {
@@ -39,7 +44,7 @@ export async function GET(request: Request) {
       .eq("is_active", true)
       .order("name", { ascending: true });
     if (uErr) return NextResponse.json({ success: false, message: uErr.message }, { status: 500 });
-    const users = (usersRaw ?? []).filter((u: any) => !isPKLRole(u.role));
+    const users = (usersRaw ?? []).filter((u: any) => isKaryawanRole(u.role));
 
     // Semua potongan dana pensiun di tahun ini
     const { data: allowRows } = await supabase

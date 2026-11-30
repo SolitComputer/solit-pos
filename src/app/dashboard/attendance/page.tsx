@@ -7083,11 +7083,11 @@ export default function AttendanceDashboardPage() {
                                             ? (pklFilterMode
                                                 ? userSummary.filter(u => {
                                                     const uInfo = allUsers.find(au => au.id === u.userId);
-                                                    return uInfo ? isPKLRole(uInfo.role) : false;
+                                                    return uInfo ? isGajiPKL(uInfo.role) : false;
                                                 })
                                                 : userSummary.filter(u => {
                                                     const uInfo = allUsers.find(au => au.id === u.userId);
-                                                    return uInfo ? !isPKLRole(uInfo.role) : true;
+                                                    return uInfo ? isGajiKaryawan(uInfo.role) : true;
                                                 })
                                             )
                                             : canManage
@@ -8224,7 +8224,7 @@ export default function AttendanceDashboardPage() {
                                             </thead>
                                             <tbody className="divide-y divide-gray-50">
                                                 {leaveData
-                                                    .filter(ld => !isPKLRole(ld.user.role))
+                                                    .filter(ld => isGajiKaryawan(ld.user.role))
                                                     .map(ld => (
                                                         <tr key={ld.user.id} className="hover:bg-gray-50/60 transition-colors duration-200">
                                                             <td className="px-6 py-4">
@@ -8287,7 +8287,7 @@ export default function AttendanceDashboardPage() {
                                 ) : (
                                     (() => {
                                         // ✅ Filter PKL out — konsisten dengan tab "Cuti Bulan Ini"
-                                        const filteredLeaveHistory = leaveHistory.filter(u => !isPKLRole(u.user.role));
+                                        const filteredLeaveHistory = leaveHistory.filter(u => isGajiKaryawan(u.user.role));
                                         return (
                                             <div className="overflow-x-auto">
                                                 <div className="px-6 py-3 bg-cyan-50/50 border-b border-cyan-100 text-xs font-bold text-cyan-700 flex items-center gap-3 flex-wrap">

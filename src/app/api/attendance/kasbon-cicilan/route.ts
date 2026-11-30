@@ -32,6 +32,11 @@ function isPKLRole(role?: string): boolean {
   if (!role) return false;
   return role === "PKL" || role.startsWith("PKL_") || role.startsWith("PKL-");
 }
+// Karyawan sungguhan = punya role beneran DAN bukan PKL. Role kosong ("") =
+// belum di-assign → diperlakukan seperti PKL, jadi TIDAK masuk tab ini.
+function isKaryawanRole(role?: string): boolean {
+  return !!role && !isPKLRole(role);
+}
 // ⬅️ REVISI — "akses penuh" = admin (lihat semua + kelola). Dipakai utk canViewAll & POST.
 function isAdminUser(user: any): boolean {
   return getRoles(user).some((r) => FULL_ACCESS_ROLES.includes(r));
@@ -77,7 +82,7 @@ export async function GET(request: Request) {
     // di-exclude untuk full-access; untuk user sendiri, baris dirinya tetap
     // ditampilkan walau dia PKL (biar dia tetap bisa lihat kasbon/cicilannya).
     const users = canViewAll
-      ? (usersRaw ?? []).filter((u: any) => !isPKLRole(u.role))
+      ? (usersRaw ?? []).filter((u: any) => isKaryawanRole(u.role))
       // ⬅️ FIX — bandingkan sebagai string biar aman dari beda tipe (number vs
       // string) antara id DB dan id JWT. Tanpa ini, baris sendiri bisa kosong.
       : (usersRaw ?? []).filter((u: any) => String(u.id) === String(user.id));
