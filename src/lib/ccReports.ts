@@ -31,6 +31,21 @@ export function normalizeBrand(v: unknown): CCBrand {
   return isCCBrand(v) ? v : DEFAULT_BRAND;
 }
 
+/* ── Type Konten ─────────────────────────────────────────────────────────── */
+
+export const CC_CONTENT_TYPES = [
+  "Hardsell", "Berita", "Poster", "Foto Produk", "Trend", "Lainnya",
+] as const;
+export type CCContentType = (typeof CC_CONTENT_TYPES)[number];
+export const DEFAULT_CONTENT_TYPE: CCContentType = "Hardsell";
+
+export function isContentType(v: unknown): v is CCContentType {
+  return typeof v === "string" && (CC_CONTENT_TYPES as readonly string[]).includes(v);
+}
+export function normalizeContentType(v: unknown): CCContentType {
+  return isContentType(v) ? v : DEFAULT_CONTENT_TYPE;
+}
+
 /* ── Status ──────────────────────────────────────────────────────────────── */
 
 export type CCStatus =
@@ -71,8 +86,8 @@ export interface CCReport {
   id: string;
   title: string;
   brand: CCBrand;
+  content_type: string | null;
   posting_count?: number;
-
   take_done: boolean;
   videographer: string | null;
   videographer_user_id: string | null;

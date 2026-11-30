@@ -2,7 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/services/supabaseAdmin";
 import {
-  computeStatus, normalizeBrand, isCCBrand,
+  computeStatus, normalizeBrand, normalizeContentType, isCCBrand,
   type CCReport, type CCStatus,
 } from "@/lib/ccReports";
 
@@ -115,10 +115,11 @@ export async function POST(req: NextRequest) {
   }
 
   const brand = normalizeBrand(body?.brand);
+  const contentType = normalizeContentType(body?.content_type);
 
   const { data, error } = await supabaseAdmin
     .from("cc_reports")
-    .insert({ title, brand, created_by: userId, created_by_name: userName })
+    .insert({ title, brand, content_type: contentType, created_by: userId, created_by_name: userName })
     .select(SELECT)
     .single();
 

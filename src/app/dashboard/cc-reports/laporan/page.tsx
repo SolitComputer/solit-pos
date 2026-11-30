@@ -4,10 +4,11 @@
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import {
   type CCReport, type CCStatus, type CCBrand, type BrandFilter, type CCReportListResponse,
+  type CCContentType,
   CC_STATUS_META, CC_BRANDS, BRAND_META, BRAND_TABS, DEFAULT_BRAND,
+  CC_CONTENT_TYPES, DEFAULT_CONTENT_TYPE,
   computeStatus, fmtDateTime,
-} from "@/lib/ccReports";
-import { hasAnyRole, CC_REPORT_MANAGE_ROLES, CC_REPORT_DELETE_ROLES } from "@/lib/permissions";
+} from "@/lib/ccReports";import { hasAnyRole, CC_REPORT_MANAGE_ROLES, CC_REPORT_DELETE_ROLES } from "@/lib/permissions";
 import type { UserRole } from "@/lib/auth";
 import CCReportModal from "@/components/cc/CCReportModal";
 import DashboardLayout from "@/components/layout/DashboardLayout";
@@ -37,6 +38,7 @@ export default function CCLaporanPage() {
   const [loading, setLoading] = useState(true);
   const [title, setTitle] = useState("");
   const [newBrand, setNewBrand] = useState<CCBrand>(DEFAULT_BRAND);
+  const [newType, setNewType] = useState<CCContentType>(DEFAULT_CONTENT_TYPE);
   const [creating, setCreating] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [canManage, setCanManage] = useState(false);
@@ -112,7 +114,7 @@ export default function CCLaporanPage() {
       const res = await fetch("/api/cc-reports", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: t, brand: newBrand }),
+        body: JSON.stringify({ title: t, brand: newBrand, content_type: newType }),
       });
       const json = await res.json();
       if (json.success) {
@@ -188,6 +190,30 @@ export default function CCLaporanPage() {
                   placeholder="cth: Review ThinkPad X1 Carbon Gen 9"
                   className="mt-2 w-full rounded-xl border border-gray-200 px-4 py-2.5 text-sm outline-none transition focus:ring-4 focus:ring-gray-900/5"
                 />
+              </div>
+
+              {/* Type konten */}
+              <div className="sm:w-44">
+                <label className="text-[11px] font-bold uppercase tracking-widest text-gray-400">
+                  Type Konten
+                </label>
+                <div className="relative mt-2">
+                  <select
+                    value={newType}
+                    onChange={(e) => setNewType(e.target.value as CCContentType)}
+                    className="w-full appearance-none rounded-xl border border-gray-200 bg-white py-2.5 pl-3 pr-8 text-sm font-bold text-gray-800 outline-none transition focus:ring-4 focus:ring-gray-900/5"
+                  >
+                    {CC_CONTENT_TYPES.map((t) => (
+                      <option key={t} value={t}>{t}</option>
+                    ))}
+                  </select>
+                  <svg
+                    className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-gray-400"
+                    width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"
+                  >
+                    <polyline points="6 9 12 15 18 9" />
+                  </svg>
+                </div>
               </div>
 
               {/*  Brand tujuan konten */}
