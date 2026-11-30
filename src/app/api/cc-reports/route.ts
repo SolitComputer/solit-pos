@@ -2,10 +2,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/services/supabaseAdmin";
 import {
-  computeStatus, normalizeBrand, normalizeContentType, isCCBrand,
+  computeStatus, normalizeBrand, normalizeBrands, normalizeContentType, isCCBrand,
   type CCReport, type CCStatus,
 } from "@/lib/ccReports";
-
 export const dynamic = "force-dynamic";
 
 const DEFAULT_LIMIT = 20;
@@ -65,7 +64,7 @@ export async function GET(req: NextRequest) {
     .select(SELECT, { count: "exact" })
     .order("created_at", { ascending: false });
 
-  if (isCCBrand(brand)) q = q.eq("brand", brand);
+  if (isCCBrand(brand)) q = q.contains("brands", [brand]);
 
   if (statusRaw && STATUSES.includes(statusRaw as CCStatus)) {
     q = applyStatusFilter(q, statusRaw as CCStatus);
@@ -114,12 +113,13 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: false, error: "Judul konten wajib diisi" }, { status: 400 });
   }
 
-  const brand = normalizeBrand(body?.brand);
+  const brands = normalizeBrands(body?.brands ?? body?.brand);
+  const brand = brands[0]; // toko utama = toko pertama yang dipilih
   const contentType = normalizeContentType(body?.content_type);
 
   const { data, error } = await supabaseAdmin
     .from("cc_reports")
-    .insert({ title, brand, content_type: contentType, created_by: userId, created_by_name: userName })
+    .insert({ title, brand, brands, content_type: contentType, created_by: userId, created_by_name: userName })
     .select(SELECT)
     .single();
 

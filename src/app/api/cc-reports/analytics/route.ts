@@ -46,8 +46,8 @@ let query = supabaseAdmin
   )
   .order("created_at", { ascending: false });
 
-// ✅ brand difilter di DB, bukan di memori
-if (brand !== "ALL") query = query.eq("brand", brand);
+// ✅ brand difilter di DB. Multi-toko: konten muncul di SEMUA toko yang ada di brands[].
+if (brand !== "ALL") query = query.contains("brands", [brand]);
 
 const { data, error } = await query;
 
@@ -89,6 +89,10 @@ const problems: CCSyncIssue[] = [];
 for (const r of rows) {
   const all = r.postings ?? [];
 
+  // toko tiap posting (fallback ke brand utama report). Dipakai buat atribusi per-toko + filter.
+  const pBrand = (p: CCPosting): string => (p.brand as string) || r.brand;
+  const brandMatch = (p: CCPosting): boolean => brand === "ALL" || pBrand(p) === brand;
+
   // ── kesehatan sync (tidak terikat rentang waktu) ──
   for (const p of all) {
     if (p.last_synced_at && (!lastSyncedAt || p.last_synced_at > lastSyncedAt)) {
@@ -119,6 +123,7 @@ for (const r of rows) {
   // ── periode pembanding (buat delta %) ──
   for (const p of all) {
     if (!inWindow(p, r.created_at, rr.startPrev, rr.endPrev)) continue;
+    if (!brandMatch(p)) continue; // periode pembanding ikut filter toko
     const t = (prevByPlatform[p.platform] ??= emptyTotals());
     t.views += p.views || 0;
     t.likes += p.likes || 0;
@@ -146,12 +151,11 @@ for (const r of rows) {
   }
 
   // ── performa per konten × platform ──
-  const current = all.filter((p) => inWindow(p, r.created_at, rr.startCur, rr.endCur));
+  const current = all.filter((p) => inWindow(p, r.created_at, rr.startCur, rr.endCur) && brandMatch(p));
   if (current.length === 0) continue;
 
   const perPlatform: Record<string, CCPlatformStat> = {};
   const totals = emptyTotals();
-  const brandTotals = (byBrand[r.brand] ??= emptyTotals());
 
   for (const p of current) {
     const stat = (perPlatform[p.platform] ??= {
@@ -175,16 +179,22 @@ for (const r of rows) {
     totals.comments += p.comments || 0;
     totals.postCount += 1;
 
-    brandTotals.views += p.views || 0;
-    brandTotals.likes += p.likes || 0;
-    brandTotals.comments += p.comments || 0;
-    brandTotals.postCount += 1;
+    // ── atribusi per TOKO pakai posting.brand (bukan report.brand) ──
+    const bt = (byBrand[pBrand(p)] ??= emptyTotals());
+    bt.views += p.views || 0;
+    bt.likes += p.likes || 0;
+    bt.comments += p.comments || 0;
+    bt.reposts += p.reposts || 0;
+    bt.shares += p.shares || 0;
+    bt.saves += p.saves || 0;
+    bt.postCount += 1;
   }
-
+  
     contents.push({
       report_id: r.id,
       title: r.title,
-      brand: r.brand,
+      // kalau difilter per toko, tampilkan toko itu; kalau ALL, pakai toko utama.
+      brand: (brand !== "ALL" ? brand : r.brand) as CCBrand,
       created_at: r.created_at,
       perPlatform,
       platforms: Object.keys(perPlatform),

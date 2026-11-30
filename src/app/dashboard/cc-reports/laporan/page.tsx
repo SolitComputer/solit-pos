@@ -37,7 +37,7 @@ export default function CCLaporanPage() {
 
   const [loading, setLoading] = useState(true);
   const [title, setTitle] = useState("");
-  const [newBrand, setNewBrand] = useState<CCBrand>(DEFAULT_BRAND);
+  const [newBrands, setNewBrands] = useState<CCBrand[]>([DEFAULT_BRAND]);
   const [newType, setNewType] = useState<CCContentType>(DEFAULT_CONTENT_TYPE);
   const [creating, setCreating] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -105,16 +105,25 @@ export default function CCLaporanPage() {
       }
     })();
   }, []);
+  // toggle pilih/batal toko di form multi-select
+  const toggleNewBrand = (b: CCBrand) =>
+    setNewBrands((prev) =>
+      prev.includes(b) ? prev.filter((x) => x !== b) : [...prev, b]
+    );
 
   const handleCreate = async () => {
     const t = title.trim();
     if (!t || creating) return;
+    if (newBrands.length === 0) {
+      alert("Pilih minimal 1 toko");
+      return;
+    }
     setCreating(true);
     try {
       const res = await fetch("/api/cc-reports", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: t, brand: newBrand, content_type: newType }),
+        body: JSON.stringify({ title: t, brands: newBrands, content_type: newType }),
       });
       const json = await res.json();
       if (json.success) {
@@ -216,37 +225,17 @@ export default function CCLaporanPage() {
                 </div>
               </div>
 
-              {/*  Brand tujuan konten */}
-              <div className="sm:w-44">
+              {/* Brand tujuan konten — bisa pilih > 1 toko */}
+              <div className="sm:w-52">
                 <label className="text-[11px] font-bold uppercase tracking-widest text-gray-400">
                   Brand Toko
                 </label>
-                <div className="relative mt-2">
-                  <span
-                    className="pointer-events-none absolute left-3 top-1/2 h-2.5 w-2.5 -translate-y-1/2 rounded-full"
-                    style={{ background: BRAND_META[newBrand].color }}
-                  />
-                  <select
-                    value={newBrand}
-                    onChange={(e) => setNewBrand(e.target.value as CCBrand)}
-                    className="w-full appearance-none rounded-xl border border-gray-200 bg-white py-2.5 pl-8 pr-8 text-sm font-bold text-gray-800 outline-none transition focus:ring-4 focus:ring-gray-900/5"
-                  >
-                    {CC_BRANDS.map((b) => (
-                      <option key={b} value={b}>{BRAND_META[b].label}</option>
-                    ))}
-                  </select>
-                  <svg
-                    className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-gray-400"
-                    width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"
-                  >
-                    <polyline points="6 9 12 15 18 9" />
-                  </svg>
-                </div>
+                <BrandMultiSelect selected={newBrands} onToggle={toggleNewBrand} />
               </div>
 
               <button
                 onClick={handleCreate}
-                disabled={!title.trim() || creating}
+                disabled={!title.trim() || newBrands.length === 0 || creating}
                 className="rounded-xl bg-gray-900 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-gray-800 disabled:opacity-40 sm:flex-shrink-0"
               >
                 {creating ? "Menyimpan…" : "+ Tambah"}
@@ -459,5 +448,97 @@ function TrashIcon() {
       <line x1="10" y1="11" x2="10" y2="17" />
       <line x1="14" y1="11" x2="14" y2="17" />
     </svg>
+  );
+}
+
+function BrandMultiSelect({
+  selected,
+  onToggle,
+}: {
+  selected: CCBrand[];
+  onToggle: (b: CCBrand) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  // klik di luar → tutup panel
+  useEffect(() => {
+    if (!open) return;
+    const onClick = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", onClick);
+    return () => document.removeEventListener("mousedown", onClick);
+  }, [open]);
+
+  const label =
+    selected.length === 0
+      ? "Pilih toko…"
+      : selected.length === 1
+        ? BRAND_META[selected[0]].label
+        : `${selected.length} toko dipilih`;
+
+  return (
+    <div className="relative mt-2" ref={ref}>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="flex w-full items-center justify-between rounded-xl border border-gray-200 bg-white py-2.5 pl-3 pr-3 text-sm font-bold text-gray-800 outline-none transition focus:ring-4 focus:ring-gray-900/5"
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          {selected.length > 0 && (
+            <span className="flex flex-shrink-0 -space-x-1">
+              {selected.slice(0, 3).map((b) => (
+                <span
+                  key={b}
+                  className="h-2.5 w-2.5 rounded-full ring-1 ring-white"
+                  style={{ background: BRAND_META[b].color }}
+                />
+              ))}
+            </span>
+          )}
+          <span className="truncate">{label}</span>
+        </span>
+        <svg
+          className="flex-shrink-0 text-gray-400"
+          width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"
+        >
+          <polyline points="6 9 12 15 18 9" />
+        </svg>
+      </button>
+
+      {open && (
+        <div className="absolute z-20 mt-1 w-full overflow-hidden rounded-xl border border-gray-200 bg-white shadow-lg">
+          {CC_BRANDS.map((b) => {
+            const checked = selected.includes(b);
+            return (
+              <button
+                key={b}
+                type="button"
+                onClick={() => onToggle(b)}
+                className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm transition hover:bg-gray-50"
+              >
+                <span
+                  className={`flex h-4 w-4 flex-shrink-0 items-center justify-center rounded border transition ${
+                    checked ? "border-gray-900 bg-gray-900 text-white" : "border-gray-300 bg-white"
+                  }`}
+                >
+                  {checked && (
+                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round">
+                      <polyline points="20 6 9 17 4 12" />
+                    </svg>
+                  )}
+                </span>
+                <span
+                  className="h-2.5 w-2.5 flex-shrink-0 rounded-full"
+                  style={{ background: BRAND_META[b].color }}
+                />
+                <span className="font-bold text-gray-700">{BRAND_META[b].label}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 }
