@@ -524,7 +524,7 @@ function ManualAttendanceModal({ users, prefillDate, prefillUserId, editData, on
     const filteredUsers = useMemo(() => {
         if (pklMode === undefined) return users;
         return users.filter(u =>
-            pklMode ? isPKLRole(u.role) : !isPKLRole(u.role)
+            pklMode ? isGajiPKL(u.role) : isGajiKaryawan(u.role)
         );
     }, [users, pklMode]);
 
@@ -4879,8 +4879,8 @@ export default function AttendanceDashboardPage() {
         if (isAdminRole(currentUser?.role) && filterUser === "Semua" && calendarPklFilter !== "all") {
             filtered = filtered.filter(a => {
                 const uInfo = allUsers.find(u => u.name === a.user_name);
-                if (calendarPklFilter === "pkl") return uInfo ? isPKLRole(uInfo.role) : false;
-                return uInfo ? !isPKLRole(uInfo.role) : true;
+                if (calendarPklFilter === "pkl") return uInfo ? isGajiPKL(uInfo.role) : false;
+                return uInfo ? isGajiKaryawan(uInfo.role) : true;
             });
         }
 
@@ -5580,11 +5580,11 @@ export default function AttendanceDashboardPage() {
     }, [selectedDate, allUsers, mergedAttendances, manualMap, isDayOffForUser, leaveData, calYear, calMonth, effectiveShiftFor]);
 
     const selectedAbsentKaryawan = useMemo(
-        () => selectedAbsentUsers.filter(u => !isPKLRole(u.role)),
+        () => selectedAbsentUsers.filter(u => isGajiKaryawan(u.role)),
         [selectedAbsentUsers]
     );
     const selectedAbsentPKL = useMemo(
-        () => selectedAbsentUsers.filter(u => isPKLRole(u.role)),
+        () => selectedAbsentUsers.filter(u => isGajiPKL(u.role)),
         [selectedAbsentUsers]
     );
 
@@ -6439,8 +6439,8 @@ export default function AttendanceDashboardPage() {
                                 .filter(n => {
                                     if (!isAdmin || calendarPklFilter === "all") return true;
                                     const uInfo = allUsers.find(u => u.name === n);
-                                    if (calendarPklFilter === "pkl") return uInfo ? isPKLRole(uInfo.role) : false;
-                                    return uInfo ? !isPKLRole(uInfo.role) : true; // "karyawan"
+                                    if (calendarPklFilter === "pkl") return uInfo ? isGajiPKL(uInfo.role) : false;
+                                    return uInfo ? isGajiKaryawan(uInfo.role) : true; // "karyawan" (role kosong dikecualikan → ikut PKL)
                                 })
                                 .map(n => (
                                     <button
