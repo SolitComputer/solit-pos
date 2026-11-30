@@ -17,6 +17,7 @@ interface ReportRow {
 id: string;
 title: string;
 brand: CCBrand;
+content_type: string | null;
 created_at: string;
 take_done: boolean;
 edit_done: boolean;
@@ -42,7 +43,7 @@ const brand: BrandFilter = isCCBrand(brandRaw) ? brandRaw : "ALL";
 let query = supabaseAdmin
   .from("cc_reports")
   .select(
-    "id, title, brand, created_at, take_done, edit_done, take_start, take_end, take_received_editor, edit_start, edit_end, postings:cc_postings(*)"
+    "id, title, brand, content_type, created_at, take_done, edit_done, take_start, take_end, take_received_editor, edit_start, edit_end, postings:cc_postings(*)"
   )
   .order("created_at", { ascending: false });
 
@@ -185,6 +186,7 @@ for (const r of rows) {
       report_id: r.id,
       title: r.title,
       brand: r.brand,
+      content_type: r.content_type ?? "Lainnya",
       created_at: r.created_at,
       perPlatform,
       platforms: Object.keys(perPlatform),

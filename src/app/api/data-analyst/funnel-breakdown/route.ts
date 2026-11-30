@@ -14,7 +14,20 @@ function getUserRoles(user: AuthUser): string[] {
     : [anyUser?.role].filter(Boolean);
 }
 
-type BreakdownRow = { brand: string; platform: string; account: string; total: number; source?: string };
+type BreakdownRow = {
+  brand: string;
+  platform: string;
+  account: string;
+  total: number;
+  source?: string;
+  content_type?: string;
+  likes?: number;
+  comments?: number;
+  reposts?: number;
+  shares?: number;
+  saves?: number;
+  views?: number;
+};
 
 async function awarenessBreakdown(from: string | null, to: string | null): Promise<{ total: number; breakdown: BreakdownRow[] }> {
   let query = supabaseAdmin
@@ -41,7 +54,7 @@ async function awarenessBreakdown(from: string | null, to: string | null): Promi
 
   let ccQuery = supabaseAdmin
     .from("cc_postings")
-    .select("views, platform, posted_at, report:report_id ( brand, title )");
+    .select("views, likes, comments, reposts, shares, saves, platform, posted_at, report:report_id ( brand, title, content_type )");
   if (from) ccQuery = ccQuery.gte("posted_at", from + "T00:00:00Z");
   if (to) ccQuery = ccQuery.lte("posted_at", to + "T23:59:59Z");
   const { data: ccData, error: ccErr } = await ccQuery;
@@ -55,9 +68,17 @@ async function awarenessBreakdown(from: string | null, to: string | null): Promi
     const brandLabel = (BRAND_META as Record<string, { label: string }>)[rep.brand as string]?.label ?? (rep.brand as string);
     const platName = platformLabel(r.platform as string);
     const account = (rep.title as string) || "(tanpa judul)";
+    const contentType = (rep.content_type as string) || "Lainnya";
     const key = `${brandLabel}|${platName}|${account}`;
-    const existing = ccByAcc.get(key) ?? { brand: brandLabel, platform: platName, account, total: 0, source: "konten" };
+    const num = (val: unknown) => Number(val) || 0;
+    const existing = ccByAcc.get(key) ?? { brand: brandLabel, platform: platName, account, total: 0, source: "konten", content_type: contentType, views: 0, likes: 0, comments: 0, reposts: 0, shares: 0, saves: 0 };
     existing.total += v;
+    existing.views = (existing.views ?? 0) + v;
+    existing.likes = (existing.likes ?? 0) + num(r.likes);
+    existing.comments = (existing.comments ?? 0) + num(r.comments);
+    existing.reposts = (existing.reposts ?? 0) + num(r.reposts);
+    existing.shares = (existing.shares ?? 0) + num(r.shares);
+    existing.saves = (existing.saves ?? 0) + num(r.saves);
     ccByAcc.set(key, existing);
   }
 
@@ -69,7 +90,7 @@ async function awarenessBreakdown(from: string | null, to: string | null): Promi
 async function interestBreakdown(from: string | null, to: string | null): Promise<{ total: number; breakdown: BreakdownRow[] }> {
   let ccQuery = supabaseAdmin
     .from("cc_postings")
-    .select("likes, comments, reposts, shares, saves, platform, posted_at, report:report_id ( brand, title )");
+    .select("views, likes, comments, reposts, shares, saves, platform, posted_at, report:report_id ( brand, title, content_type )");
   if (from) ccQuery = ccQuery.gte("posted_at", from + "T00:00:00Z");
   if (to) ccQuery = ccQuery.lte("posted_at", to + "T23:59:59Z");
   const { data, error } = await ccQuery;
@@ -85,9 +106,16 @@ async function interestBreakdown(from: string | null, to: string | null): Promis
     const brandLabel = (BRAND_META as Record<string, { label: string }>)[rep.brand as string]?.label ?? (rep.brand as string);
     const platName = platformLabel(r.platform as string);
     const account = (rep.title as string) || "(tanpa judul)";
+    const contentType = (rep.content_type as string) || "Lainnya";
     const key = `${brandLabel}|${platName}|${account}`;
-    const existing = byAccount.get(key) ?? { brand: brandLabel, platform: platName, account, total: 0, source: "konten" };
+    const existing = byAccount.get(key) ?? { brand: brandLabel, platform: platName, account, total: 0, source: "konten", content_type: contentType, views: 0, likes: 0, comments: 0, reposts: 0, shares: 0, saves: 0 };
     existing.total += engagement;
+    existing.views = (existing.views ?? 0) + num(r.views);
+    existing.likes = (existing.likes ?? 0) + num(r.likes);
+    existing.comments = (existing.comments ?? 0) + num(r.comments);
+    existing.reposts = (existing.reposts ?? 0) + num(r.reposts);
+    existing.shares = (existing.shares ?? 0) + num(r.shares);
+    existing.saves = (existing.saves ?? 0) + num(r.saves);
     byAccount.set(key, existing);
   }
 

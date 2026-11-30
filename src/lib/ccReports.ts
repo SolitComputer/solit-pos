@@ -405,6 +405,7 @@ export interface CCContentRow {
   report_id: string;
   title: string;
   brand: CCBrand;
+  content_type: string;
   created_at: string;
   perPlatform: Record<string, CCPlatformStat>;
   platforms: string[];
