@@ -481,13 +481,20 @@ export default function CCAnalisaPage() {
                 <div className="space-y-3">
                   {detailRows.slice(0, visible).map((c) => {
                     const stats = Object.values(c.perPlatform).filter((s) => matchFilter(s.platform, filter));
-                    const bm = BRAND_META[c.brand] ?? BRAND_META[DEFAULT_BRAND];
+                    const brandList = (c.brands?.length ? c.brands : [c.brand]).filter(Boolean);
                     return (
                       <div key={c.report_id} className="rounded-2xl border border-gray-100 p-3.5">
                         <div className="mb-2.5 flex items-start justify-between gap-2">
                           <div className="flex min-w-0 items-center gap-2">
-                            <span className={`flex-shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-bold ${bm.className}`}>
-                              {bm.label}
+                            <span className="flex flex-shrink-0 flex-wrap gap-1">
+                              {brandList.map((b) => {
+                                const bm = BRAND_META[b] ?? BRAND_META[DEFAULT_BRAND];
+                                return (
+                                  <span key={b} className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${bm.className}`}>
+                                    {bm.label}
+                                  </span>
+                                );
+                              })}
                             </span>
                             <p className="truncate text-sm font-black text-gray-900">{c.title}</p>
                           </div>

@@ -17,6 +17,7 @@ interface ReportRow {
 id: string;
 title: string;
 brand: CCBrand;
+brands: CCBrand[] | null;
 created_at: string;
 take_done: boolean;
 edit_done: boolean;
@@ -42,7 +43,7 @@ const brand: BrandFilter = isCCBrand(brandRaw) ? brandRaw : "ALL";
 let query = supabaseAdmin
   .from("cc_reports")
   .select(
-    "id, title, brand, created_at, take_done, edit_done, take_start, take_end, take_received_editor, edit_start, edit_end, postings:cc_postings(*)"
+    "id, title, brand, brands, created_at, take_done, edit_done, take_start, take_end, take_received_editor, edit_start, edit_end, postings:cc_postings(*)"
   )
   .order("created_at", { ascending: false });
 
@@ -189,12 +190,14 @@ for (const r of rows) {
     bt.saves += p.saves || 0;
     bt.postCount += 1;
   }
-  
+
     contents.push({
       report_id: r.id,
       title: r.title,
       // kalau difilter per toko, tampilkan toko itu; kalau ALL, pakai toko utama.
       brand: (brand !== "ALL" ? brand : r.brand) as CCBrand,
+      // daftar toko buat badge: difilter → [toko itu]; ALL → semua toko konten.
+      brands: (brand !== "ALL" ? [brand] : (r.brands?.length ? r.brands : [r.brand])) as CCBrand[],
       created_at: r.created_at,
       perPlatform,
       platforms: Object.keys(perPlatform),

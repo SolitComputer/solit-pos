@@ -332,7 +332,7 @@ export default function CCLaporanPage() {
                   ) : (
                     withStatus.map((r) => {
                       const meta = CC_STATUS_META[r.status as CCStatus];
-                      const bm = BRAND_META[r.brand] ?? BRAND_META[DEFAULT_BRAND];
+                      const brandList = (r.brands?.length ? r.brands : [r.brand]).filter(Boolean) as CCBrand[];
                       return (
                         <tr
                           key={r.id}
@@ -341,8 +341,15 @@ export default function CCLaporanPage() {
                         >
                           <td className="px-5 py-3.5 font-bold text-gray-800">{r.title}</td>
                           <td className="px-4 py-3.5">
-                            <span className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-bold ${bm.className}`}>
-                              {bm.label}
+                            <span className="flex flex-wrap gap-1">
+                              {brandList.map((b) => {
+                                const bm = BRAND_META[b] ?? BRAND_META[DEFAULT_BRAND];
+                                return (
+                                  <span key={b} className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-bold ${bm.className}`}>
+                                    {bm.label}
+                                  </span>
+                                );
+                              })}
                             </span>
                           </td>
                           <td className="px-4 py-3.5">

@@ -414,6 +414,7 @@ export interface CCContentRow {
   report_id: string;
   title: string;
   brand: CCBrand;
+  brands: CCBrand[]; // semua toko konten (multi-toko). pas difilter per toko = [toko itu].
   created_at: string;
   perPlatform: Record<string, CCPlatformStat>;
   platforms: string[];
