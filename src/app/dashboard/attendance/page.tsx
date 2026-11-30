@@ -27,6 +27,21 @@ function isPKLRole(role?: string): boolean {
     return role === "PKL" || role.startsWith("PKL_") || role.startsWith("PKL-");
 }
 
+// Karyawan untuk Rekap Gaji = punya role beneran DAN bukan PKL.
+// Role kosong ("") sengaja dikecualikan — belum di-assign role, jadi tidak
+// boleh ikut Rekap Gaji Karyawan. (isPKLRole("") = false, makanya tanpa cek
+// ini role kosong keliru dihitung sebagai karyawan.)
+function isGajiKaryawan(role?: string): boolean {
+    return !!role && !isPKLRole(role);
+}
+
+// Gaji PKL: role PKL ATAU role kosong ("") — role kosong ikut ditampilkan di
+// sini (dianggap PKL sampai di-assign role beneran, sama seperti tab PKL di
+// Management User).
+function isGajiPKL(role?: string): boolean {
+    return !role || isPKLRole(role);
+}
+
 function renderStatusEmoji(emojiName: string, className = "w-3.5 h-3.5") {
     if (emojiName === "check") return <Check className={className} />;
     if (emojiName === "clock") return <Clock className={className} />;
@@ -5717,7 +5732,7 @@ export default function AttendanceDashboardPage() {
     const exportSalaryRecapToExcel = useCallback(async () => {
         const filtered = userSummary.filter(u => {
             const uInfo = allUsers.find(au => au.id === u.userId);
-            return uInfo ? !isPKLRole(uInfo.role) : true;
+            return uInfo ? isGajiKaryawan(uInfo.role) : true;
         });
 
         if (filtered.length === 0) {
@@ -7474,7 +7489,7 @@ export default function AttendanceDashboardPage() {
                                         {userSummary
                                             .filter(u => {
                                                 const uInfo = allUsers.find(au => au.id === u.userId);
-                                                return uInfo ? !isPKLRole(uInfo.role) : true;
+                                                return uInfo ? isGajiKaryawan(uInfo.role) : true;
                                             })
                                             .map(u => {
                                                 const sal = salaryMap[u.userId];
@@ -7711,7 +7726,7 @@ export default function AttendanceDashboardPage() {
                                                 <span className="font-mono font-black text-emerald-600 text-xs block">
                                                     {formatRupiah(
                                                         userSummary
-                                                            .filter(u => { const i = allUsers.find(au => au.id === u.userId); return i ? !isPKLRole(i.role) : true; })
+                                                            .filter(u => { const i = allUsers.find(au => au.id === u.userId);return i ? isGajiKaryawan(i.role) : true; })
                                                             .reduce((sum, u) => sum + computeMonthlySalary(salaryMap[u.userId], allowanceMap[u.userId], overtimeTotal[u.userId] || 0, u).salaryIncome, 0)
                                                     )}
                                                 </span>
@@ -7721,7 +7736,7 @@ export default function AttendanceDashboardPage() {
                                                 <span className="font-mono font-black text-emerald-600 text-xs block">
                                                     {formatRupiah(
                                                         userSummary
-                                                            .filter(u => { const i = allUsers.find(au => au.id === u.userId); return i ? !isPKLRole(i.role) : true; })
+                                                            .filter(u => { const i = allUsers.find(au => au.id === u.userId); return i ? isGajiKaryawan(i.role) : true; })
                                                             .reduce((sum, u) => sum + computeMonthlySalary(salaryMap[u.userId], allowanceMap[u.userId], 0, u).allowanceWife, 0)
                                                     )}
                                                 </span>
@@ -7731,7 +7746,7 @@ export default function AttendanceDashboardPage() {
                                                 <span className="font-mono font-black text-emerald-600 text-xs block">
                                                     {formatRupiah(
                                                         userSummary
-                                                            .filter(u => { const i = allUsers.find(au => au.id === u.userId); return i ? !isPKLRole(i.role) : true; })
+                                                            .filter(u => { const i = allUsers.find(au => au.id === u.userId);return i ? isGajiKaryawan(i.role) : true; })
                                                             .reduce((sum, u) => sum + computeMonthlySalary(salaryMap[u.userId], allowanceMap[u.userId], 0, u).allowanceChild, 0)
                                                     )}
                                                 </span>
@@ -7741,7 +7756,7 @@ export default function AttendanceDashboardPage() {
                                                 <span className="font-mono font-black text-orange-600 text-xs block">
                                                     {formatRupiah(
                                                         userSummary
-                                                            .filter(u => { const i = allUsers.find(au => au.id === u.userId); return i ? !isPKLRole(i.role) : true; })
+                                                            .filter(u => { const i = allUsers.find(au => au.id === u.userId); return i ? isGajiKaryawan(i.role) : true; })
                                                             .reduce((sum, u) => sum + (overtimeTotal[u.userId] || 0), 0)
                                                     )}
                                                 </span>
@@ -7754,7 +7769,7 @@ export default function AttendanceDashboardPage() {
                                                 <span className="font-mono font-black text-red-600 text-xs block">
                                                     -{formatRupiah(
                                                         userSummary
-                                                            .filter(u => { const i = allUsers.find(au => au.id === u.userId); return i ? !isPKLRole(i.role) : true; })
+                                                            .filter(u => { const i = allUsers.find(au => au.id === u.userId); return i ? isGajiKaryawan(i.role) : true;})
                                                             .reduce((sum, u) => sum + (allowanceMap[u.userId]?.deduction_loan || 0), 0)
                                                     )}
                                                 </span>
@@ -7766,7 +7781,7 @@ export default function AttendanceDashboardPage() {
                                                 <span className="font-mono font-black text-red-600 text-xs block">
                                                     -{formatRupiah(
                                                         userSummary
-                                                            .filter(u => { const i = allUsers.find(au => au.id === u.userId); return i ? !isPKLRole(i.role) : true; })
+                                                            .filter(u => { const i = allUsers.find(au => au.id === u.userId); return i ? isGajiKaryawan(i.role) : true; })
                                                             .reduce((sum, u) => sum + (allowanceMap[u.userId]?.deduction_cicilan || 0), 0)
                                                     )}
                                                 </span>
@@ -7778,7 +7793,7 @@ export default function AttendanceDashboardPage() {
                                                 <span className="font-mono font-black text-red-600 text-xs block">
                                                     -{formatRupiah(
                                                         userSummary
-                                                            .filter(u => { const i = allUsers.find(au => au.id === u.userId); return i ? !isPKLRole(i.role) : true; })
+                                                            .filter(u => { const i = allUsers.find(au => au.id === u.userId); return i ? isGajiKaryawan(i.role) : true; })
                                                             .reduce((sum, u) => sum + (allowanceMap[u.userId]?.deduction_pension || 0), 0)
                                                     )}
                                                 </span>
@@ -7791,7 +7806,7 @@ export default function AttendanceDashboardPage() {
                                                 <span className="font-mono font-black text-blue-600 text-xs block">
                                                     {formatRupiah(
                                                         userSummary
-                                                            .filter(u => { const i = allUsers.find(au => au.id === u.userId); return i ? !isPKLRole(i.role) : true; })
+                                                            .filter(u => { const i = allUsers.find(au => au.id === u.userId); return i ? isGajiKaryawan(i.role) : true; })
                                                             .reduce((sum, u) => sum + computeMonthlySalary(salaryMap[u.userId], allowanceMap[u.userId], overtimeTotal[u.userId] || 0, u).grossIncome, 0)
                                                     )}
                                                 </span>
@@ -7801,7 +7816,7 @@ export default function AttendanceDashboardPage() {
                                                 <span className="font-mono font-black text-emerald-700 text-sm block bg-gradient-to-br from-emerald-100 to-green-100 px-2 py-1 rounded-lg border border-emerald-200">
                                                     {formatRupiah(
                                                         userSummary
-                                                            .filter(u => { const i = allUsers.find(au => au.id === u.userId); return i ? !isPKLRole(i.role) : true; })
+                                                            .filter(u => { const i = allUsers.find(au => au.id === u.userId);return i ? isGajiKaryawan(i.role) : true;})
                                                             .reduce((sum, u) => sum + computeMonthlySalary(salaryMap[u.userId], allowanceMap[u.userId], overtimeTotal[u.userId] || 0, u).netSalary, 0)
                                                     )}
                                                 </span>
@@ -7853,7 +7868,7 @@ export default function AttendanceDashboardPage() {
                             // Hanya user PKL
                             const pklSummary = userSummary.filter(u => {
                                 const uInfo = allUsers.find(au => au.id === u.userId);
-                                return uInfo ? isPKLRole(uInfo.role) : false;
+                                return uInfo ? isGajiPKL(uInfo.role) : false;
                             });
 
                             if (pklSummary.length === 0) {
