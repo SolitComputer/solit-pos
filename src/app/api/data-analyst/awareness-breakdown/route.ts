@@ -64,7 +64,7 @@ async function getHandler(req: NextRequest, _ctx: any, user: AuthUser) {
   // ── Data KONTEN (cc_postings.views) → ikut jadi awareness ─────────────────
   let ccQuery = supabaseAdmin
     .from("cc_postings")
-    .select("views, platform, posted_at, report:report_id ( brand, title )");
+    .select("brand, views, platform, posted_at, report:report_id ( brand, title )");
   if (from) ccQuery = ccQuery.gte("posted_at", from + "T00:00:00Z");
   if (to) ccQuery = ccQuery.lte("posted_at", to + "T23:59:59Z");
   const { data: ccData, error: ccErr } = await ccQuery;
@@ -77,7 +77,9 @@ async function getHandler(req: NextRequest, _ctx: any, user: AuthUser) {
     if (!rep?.brand) continue;
     const v = Number(r.views ?? 0);
     if (!v) continue; // skip view 0/null biar breakdown nggak kotor
-    const brandLabel = BRAND_META[rep.brand as keyof typeof BRAND_META]?.label ?? rep.brand;
+    // toko posting (multi-toko) → fallback ke brand report kalau null (posting lama)
+    const brandKey = (r.brand as string) || rep.brand;
+    const brandLabel = BRAND_META[brandKey as keyof typeof BRAND_META]?.label ?? brandKey;
     const platformName = platformLabel(r.platform);
     const account = rep.title || "(tanpa judul)";
     const key = `${brandLabel}|${platformName}|${account}`;

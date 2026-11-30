@@ -560,6 +560,13 @@ function PostingSection({
   onChanged: () => void;
 }) {
   const [postings, setPostings] = useState<CCPosting[]>(report.postings ?? []);
+
+  // toko tujuan konten ini (multi-toko). fallback ke [brand utama] kalau brands kosong.
+  const reportBrands = (
+    report.brands?.length ? report.brands : [report.brand]
+  ).filter(Boolean) as CCBrand[];
+  const [postBrand, setPostBrand] = useState<CCBrand>(reportBrands[0] ?? report.brand);
+
   const [platform, setPlatform] = useState<string>("Instagram");
   const [url, setUrl] = useState("");
   const [adding, setAdding] = useState(false);
@@ -591,6 +598,7 @@ function PostingSection({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          brand: postBrand,
           platform,
           post_url: url.trim() || null,
           posted_at: new Date().toISOString(),
@@ -710,6 +718,18 @@ function PostingSection({
             onChange={(e) => onUrlChange(e.target.value)}
           />
           <div className="flex gap-2">
+            {reportBrands.length > 1 && (
+              <select
+                value={postBrand}
+                onChange={(e) => setPostBrand(e.target.value as CCBrand)}
+                className={input + " flex-1"}
+                title="Toko tujuan posting ini"
+              >
+                {reportBrands.map((b) => (
+                  <option key={b} value={b}>{BRAND_META[b].label}</option>
+                ))}
+              </select>
+            )}
             <select value={platform} onChange={(e) => setPlatform(e.target.value)} className={input + " flex-1"}>
               {CC_PLATFORMS.map((p) => (
                 <option key={p} value={p}>{platformLabel(p)}</option>
@@ -738,6 +758,7 @@ function PostingSection({
           const sm = SYNC_STATUS_META[st];
           const busy = syncingId === p.id;
           const rowDisabled = finished || locked;
+          const bMeta = (p.brand && BRAND_META[p.brand as CCBrand]) || null; // badge toko posting
 
           return (
             <div key={p.id} className="space-y-2 rounded-2xl bg-white p-3 ring-1 ring-gray-100">
@@ -748,6 +769,11 @@ function PostingSection({
                     style={{ background: PLATFORM_COLOR[p.platform] ?? "#6b7280" }}
                   />
                   {platformLabel(p.platform)}
+                  {reportBrands.length > 1 && bMeta && (
+                    <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${bMeta.className}`}>
+                      {bMeta.label}
+                    </span>
+                  )}
                   <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${sm.className}`}>
                     {sm.label}
                   </span>

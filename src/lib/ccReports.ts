@@ -31,6 +31,13 @@ export function normalizeBrand(v: unknown): CCBrand {
   return isCCBrand(v) ? v : DEFAULT_BRAND;
 }
 
+/** Normalisasi daftar brand (multi-toko): buang invalid, dedupe, minimal 1 (fallback DEFAULT_BRAND). */
+export function normalizeBrands(v: unknown): CCBrand[] {
+  const arr = Array.isArray(v) ? v : [v];
+  const unique = Array.from(new Set(arr.filter(isCCBrand) as CCBrand[]));
+  return unique.length > 0 ? unique : [DEFAULT_BRAND];
+}
+
 /* ── Type Konten ─────────────────────────────────────────────────────────── */
 
 export const CC_CONTENT_TYPES = [
@@ -60,6 +67,7 @@ export type CCStatus =
 export interface CCPosting {
   id: string;
   report_id: string;
+  brand: string | null; // toko tujuan posting ini (multi-toko). null = ikut brand utama report
   platform: string;
   post_url: string | null;
   posted_at: string | null;
@@ -85,7 +93,8 @@ export interface CCPosting {
 export interface CCReport {
   id: string;
   title: string;
-  brand: CCBrand;
+  brand: CCBrand;            // toko utama (badge, backward-compat, CHECK constraint)
+  brands: CCBrand[] | null;  // semua toko tujuan konten ini (multi-toko)
   content_type: string | null;
   posting_count?: number;
   take_done: boolean;
@@ -406,6 +415,7 @@ export interface CCContentRow {
   title: string;
   brand: CCBrand;
   content_type: string;
+  brands: CCBrand[];
   created_at: string;
   perPlatform: Record<string, CCPlatformStat>;
   platforms: string[];

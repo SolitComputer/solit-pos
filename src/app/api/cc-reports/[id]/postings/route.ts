@@ -48,9 +48,18 @@ export async function POST(
   // brand konten → gate auto-sync IG/TikTok per-brand (ambil dari DB, bukan dari client, biar tidak bisa di-spoof)
   const { data: rep } = await supabaseAdmin
     .from("cc_reports")
-    .select("brand")
+    .select("brand, brands")
     .eq("id", id)
     .maybeSingle();
+
+  // toko tujuan posting ini: wajib salah satu toko milik konten. fallback ke toko utama.
+  const allowedBrands: string[] = [
+    ...(((rep?.brands as string[] | null) ?? [])),
+    ...(rep?.brand ? [rep.brand as string] : []),
+  ];
+  const reqBrand = typeof body?.brand === "string" ? body.brand : null;
+  const postingBrand =
+    reqBrand && allowedBrands.includes(reqBrand) ? reqBrand : (rep?.brand ?? null);
 
   const out = postUrl ? await syncPosting(postUrl, { force: true, brand: rep?.brand }) : null;
   const gotMetrics = out?.status === "OK" || out?.status === "PARTIAL";
@@ -67,6 +76,7 @@ export async function POST(
     .from("cc_postings")
     .insert({
       report_id: id,
+      brand: postingBrand,
       platform,
       post_url: postUrl,
       posted_at: body?.posted_at || null,
