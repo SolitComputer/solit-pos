@@ -309,6 +309,7 @@ export default function CCLaporanPage() {
                     <th className="px-4 py-3 text-center">Platform</th>
                     <th className="px-4 py-3 text-center">Selesai</th>
                     <th className="px-5 py-3">Dibuat</th>
+                    <th className="px-5 py-3">Tgl Posting</th>
                     {canDelete && <th className="px-4 py-3 text-center">Aksi</th>}
                   </tr>
                 </thead>
@@ -316,14 +317,14 @@ export default function CCLaporanPage() {
                   {loading ? (
                     [...Array(5)].map((_, i) => (
                       <tr key={i} className="border-b border-gray-50">
-                        <td colSpan={canDelete ? 10 : 9} className="px-5 py-4">
+                        <td colSpan={canDelete ? 11 : 10} className="px-5 py-4">
                           <div className="h-4 animate-pulse rounded bg-gray-100" />
                         </td>
                       </tr>
                     ))
                   ) : withStatus.length === 0 ? (
                     <tr>
-                      <td colSpan={canDelete ? 10 : 9} className="px-5 py-16 text-center text-sm text-gray-400">
+                      <td colSpan={canDelete ? 11 : 10} className="px-5 py-16 text-center text-sm text-gray-400">
                         {debouncedQ || filter !== "ALL" || brand !== "ALL"
                           ? "Tidak ada konten yang cocok dengan filter."
                           : "Belum ada konten. Tambah judul di atas untuk mulai."}
@@ -333,6 +334,12 @@ export default function CCLaporanPage() {
                     withStatus.map((r) => {
                       const meta = CC_STATUS_META[r.status as CCStatus];
                       const brandList = (r.brands?.length ? r.brands : [r.brand]).filter(Boolean) as CCBrand[];
+                      // tanggal posting = posting PALING AKHIR yang punya posted_at (null kalau belum posting)
+                      const lastPosted = (r.postings ?? [])
+                        .map((p) => p.posted_at)
+                        .filter((d): d is string => !!d)
+                        .sort()
+                        .at(-1) ?? null;
                       return (
                         <tr
                           key={r.id}
@@ -367,6 +374,9 @@ export default function CCLaporanPage() {
                           </td>
                           <td className="px-4 py-3.5 text-center"><Dot done={Boolean(r.posting_done)} /></td>
                           <td className="whitespace-nowrap px-5 py-3.5 text-gray-400">{fmtDateTime(r.created_at)}</td>
+                          <td className="whitespace-nowrap px-5 py-3.5 text-gray-600">
+                            {lastPosted ? fmtDateTime(lastPosted) : <span className="text-gray-300">—</span>}
+                          </td>
                           {canDelete && (
                             <td className="px-4 py-3.5 text-center">
                               <button
