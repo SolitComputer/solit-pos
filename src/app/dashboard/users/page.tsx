@@ -183,6 +183,11 @@ const PKL_ROLE_SET = new Set([
 ]);
 function isPKLRole(role: string) { return PKL_ROLE_SET.has(role); }
 
+// Role kosong ("") diperlakukan seperti PKL KHUSUS untuk pembagian tab
+// Karyawan/PKL — user yang belum di-assign role tampil di daftar PKL.
+// Sengaja terpisah dari isPKLRole biar label arsip (Ex PKL/Ex Karyawan) tidak ikut berubah.
+function isPklTab(role: string | null | undefined) { return !role || isPKLRole(role); }
+
 function getInitials(name: string) {
   return name.split(" ").slice(0, 2).map(w => w[0]).join("").toUpperCase();
 }
@@ -1271,7 +1276,7 @@ export default function UsersPage() {
         || u.name.toLowerCase().includes(search.toLowerCase())
         || (u.phone_number ?? "").includes(search);
       const matchRole = filterRole === "Semua" || u.role === filterRole;
-      const matchTab = activeTab === "pkl" ? isPKLRole(u.role) : !isPKLRole(u.role);
+      const matchTab = activeTab === "pkl" ? isPklTab(u.role) : !isPklTab(u.role);
       return matchSearch && matchRole && matchTab;
     });
     result.sort((a, b) => {
@@ -1290,7 +1295,7 @@ export default function UsersPage() {
   }, [activeTab, customRoles]);
 
   const totalInTab = useMemo(
-    () => users.filter(u => activeTab === "pkl" ? isPKLRole(u.role) : !isPKLRole(u.role)).length,
+    () => users.filter(u => activeTab === "pkl" ? isPklTab(u.role) : !isPklTab(u.role)).length,
     [users, activeTab]
   );
 
@@ -1298,7 +1303,7 @@ export default function UsersPage() {
   // (Karyawan atau PKL), tidak terpengaruh search & filter role.
   const genderInTab = useMemo(() => {
     const inTab = users.filter(u =>
-      activeTab === "pkl" ? isPKLRole(u.role) : !isPKLRole(u.role)
+      activeTab === "pkl" ? isPklTab(u.role) : !isPklTab(u.role)
     );
     return {
       male: inTab.filter(u => u.gender === "L").length,
@@ -1315,8 +1320,8 @@ export default function UsersPage() {
   const pwNotSet = users.filter(u => !u.password_set).length;
   const fullAccess = users.filter(u => FULL_ACCESS_ROLES.has(u.role)).length;
   const inactiveCount = users.filter(u => u.is_active === false).length;
-  const totalKaryawan = users.filter(u => !isPKLRole(u.role)).length;
-  const totalPKL = users.filter(u => isPKLRole(u.role)).length;
+  const totalKaryawan = users.filter(u => !isPklTab(u.role)).length;
+  const totalPKL = users.filter(u => isPklTab(u.role)).length;
   // Hapus akun dikunci khusus 1 ID akun, terpisah dari status isAdmin.
   const canDeleteUsers = currentUserInfo?.id === DELETE_USER_ALLOWED_ID;
   const showOnlinePanel = isAdmin || isKepala;
