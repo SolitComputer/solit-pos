@@ -46,7 +46,9 @@ const DIVISION_HEAD_MAP: Record<string, string[]> = {
   KEPALA_SOTECH: ["SOTECH", "KEPALA_SOTECH", "PKL_SOTECH", "PKL"],
   KEPALA_PENGELOLA_BARANG: ["PENGELOLA_BARANG", "TEKNISI", "CUSTOMER_SERVICE", "KEPALA_PENGELOLA_BARANG", "PKL_PENGELOLA_BARANG", "PKL_TEKNISI", "PKL_CUSTOMER_SERVICE", "PKL"],
   // ✅ NEW — Kepala Admin Barang disamakan dgn kepala divisi lain
-  KEPALA_ADMIN_BARANG: ["ADMIN_BARANG", "KEPALA_ADMIN_BARANG"],
+  // FIX: tambah PKL_ADMIN_BARANG — sebelumnya tombol ACC tidak muncul untuk
+  // lembur anak PKL Admin Barang karena role ini tidak ada di sini.
+  KEPALA_ADMIN_BARANG: ["ADMIN_BARANG", "PKL_ADMIN_BARANG", "KEPALA_ADMIN_BARANG"],
 };
 
 function canViewPay(roles?: string | string[]): boolean {

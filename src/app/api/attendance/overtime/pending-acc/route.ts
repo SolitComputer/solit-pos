@@ -15,6 +15,11 @@ const DIVISION_HEAD_MAP: Record<string, string[]> = {
   KEPALA_PENYEDIA_BARANG: ["PENYEDIA_BARANG", "PENGELOLA_BARANG", "PKL_PENYEDIA_BARANG", "PKL"],
   KEPALA_SOTECH: ["SOTECH", "PKL_SOTECH", "PKL"],
   KEPALA_PENGELOLA_BARANG: ["PENGELOLA_BARANG", "PKL_PENGELOLA_BARANG", "PKL"],
+  // ✅ FIX — Kepala Admin Barang sebelumnya tidak terdaftar di sini, jadi badge
+  // & popup "lembur menunggu ACC" tidak pernah muncul untuk role ini.
+  // Self-role (KEPALA_ADMIN_BARANG) sengaja TIDAK dimasukkan — lembur kepala
+  // divisi di-ACC Admin, bukan dirinya sendiri (pola sama seperti entri lain).
+  KEPALA_ADMIN_BARANG: ["ADMIN_BARANG", "PKL_ADMIN_BARANG"],
 };
 
 // Poin 9: dipanggil berkala oleh hooks/useOvertimeNotify.ts untuk badge + suara

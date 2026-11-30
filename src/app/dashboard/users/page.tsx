@@ -46,7 +46,7 @@ interface User {
   contract_valid_until?: string | null;
   is_active: boolean;
   deactivated_at?: string | null;
-    deactivated_by?: string | null;
+  deactivated_by?: string | null;
   deactivated_by_name?: string | null;
 }
 
@@ -89,7 +89,7 @@ const ROLE_LABEL: Record<string, string> = {
   TEKNISI: "Teknisi", PENGANTARAN: "Pengantaran",
   MARKETING: "Marketing", KEBERSIHAN: "Kebersihan",
   PENYEDIA_BARANG: "Penyedia Barang", KEPALA_PENYEDIA_BARANG: "Kepala Penyedia Barang",
-   KONTEN: "Konten", KEPALA_CC: "Kepala CC", KEPALA_ONPOINT: "Kepala Onpoint", ONPOINT: "Onpoint",
+  KONTEN: "Konten", KEPALA_CC: "Kepala CC", KEPALA_ONPOINT: "Kepala Onpoint", ONPOINT: "Onpoint",
   KEPALA_SOTECH: "Kepala Sotech",
   PKL: "PKL", PKL_MARKETING: "PKL Marketing", PKL_SALES: "PKL Sales",
   PKL_PENYEDIA_BARANG: "PKL Penyedia Barang", PKL_SOTECH: "PKL Sotech",
@@ -108,7 +108,7 @@ const ROLE_ICON: Record<string, React.ReactNode> = {
   CREW_SALES: <Briefcase className={RI} />, SOTECH: <Wrench className={RI} />, ACCOUNTING: <DollarSign className={RI} />,
   PENGELOLA_BARANG: <Package className={RI} />, KEPALA_PENGELOLA_BARANG: <Package className={RI} />, KEPALA_ADMIN_BARANG: <Package className={RI} />, ADMIN_BARANG: <Package className={RI} />, PKL_ADMIN_BARANG: <Package className={RI} />, TEKNISI: <Wrench className={RI} />, PENGANTARAN: <Truck className={RI} />,
   MARKETING: <Smartphone className={RI} />, KEBERSIHAN: <Sparkles className={RI} />,
-     PENYEDIA_BARANG: <Factory className={RI} />, KEPALA_PENYEDIA_BARANG: <Building2 className={RI} />, KONTEN: <FileText className={RI} />, KEPALA_CC: <Megaphone className={RI} />,
+  PENYEDIA_BARANG: <Factory className={RI} />, KEPALA_PENYEDIA_BARANG: <Building2 className={RI} />, KONTEN: <FileText className={RI} />, KEPALA_CC: <Megaphone className={RI} />,
   KEPALA_ONPOINT: <Target className={RI} />, ONPOINT: <MapPin className={RI} />, KEPALA_SOTECH: <Settings className={RI} />,
   PKL: <GraduationCap className={RI} />, PKL_MARKETING: <GraduationCap className={RI} />, PKL_SALES: <GraduationCap className={RI} />,
   PKL_PENYEDIA_BARANG: <GraduationCap className={RI} />, PKL_SOTECH: <GraduationCap className={RI} />,
@@ -341,7 +341,7 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [birthDate, setBirthDate] = useState("");
-  const [roles, setRoles] = useState<string[]>(["CREW_SALES"]);
+  const [roles, setRoles] = useState<string[]>([]); // default kosong — role opsional, di-assign nanti
   const [shift, setShift] = useState<"PAGI" | "SORE">("PAGI");
   const [gender, setGender] = useState<"L" | "P" | "">("");
   const [saving, setSaving] = useState(false);
@@ -507,7 +507,7 @@ function MultiRoleSelect({
           "PKL", "PKL_MARKETING", "PKL_SALES", "PKL_PENYEDIA_BARANG",
           "PKL_SOTECH", "PKL_ONPOINT", "PKL_TEKNISI", "PKL_KONTEN",
           "PKL_PENGANTARAN", "PKL_CUSTOMER_SERVICE", "PKL_PENGELOLA_BARANG",
-          "PKL_ACCOUNTING", "PKL_ADMIN_BARANG", 
+          "PKL_ACCOUNTING", "PKL_ADMIN_BARANG",
         ]
       },
     ];
@@ -538,7 +538,7 @@ function MultiRoleSelect({
 
   const toggle = (role: string) => {
     if (values.includes(role)) {
-      if (values.length === 1) return;
+      // Role boleh dikosongkan total (0 role) — tidak dipaksa minimal 1 lagi.
       onChange(values.filter(r => r !== role));
     } else {
       onChange([...values, role]);
@@ -678,7 +678,7 @@ function EditUserModal({ user, onClose, onSaved, onResetFace }: {
   const [roles, setRoles] = useState<string[]>(
     Array.isArray(user.roles) && user.roles.length > 0
       ? user.roles
-      : [user.role]
+      : [user.role].filter(Boolean) // "" (belum ada role) → [] bukan [""]
   );
   const [shift, setShift] = useState<"PAGI" | "SORE">(user.shift ?? "PAGI");
   const [saving, setSaving] = useState(false);
@@ -1010,7 +1010,7 @@ function ConfirmToggleActiveModal({ user, onClose, onConfirm, loading }: {
               ? <div className="w-4 h-4 border-2 rounded-full animate-spin" style={{ borderColor: "rgba(255,255,255,0.3)", borderTopColor: "#fff" }} />
               : isDeactivating
                 ? <><UserX className="w-4 h-4" /> Ya, Nonaktifkan</>
-              : <><UserCheck className="w-4 h-4" /> Ya, Aktifkan</>}
+                : <><UserCheck className="w-4 h-4" /> Ya, Aktifkan</>}
           </button>
         </div>
       </div>
@@ -1439,7 +1439,7 @@ export default function UsersPage() {
           </div>
 
           {/* ── Hero banner: Ringkasan Tim (pola sama seperti "Distribusi Penjualan" di Dashboard) ── */}
-           {isAdmin && (
+          {isAdmin && (
             <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-blue-100/90 via-indigo-100/80 to-purple-100/90 p-5 sm:p-7 border border-indigo-100/60 shadow-sm">
               <div className="absolute inset-0 pointer-events-none opacity-40 overflow-hidden">
                 <svg className="absolute -right-10 -bottom-10 w-[500px] h-[300px]" viewBox="0 0 500 300" fill="none">
@@ -1732,19 +1732,32 @@ export default function UsersPage() {
                                       {user.name}
                                       <GenderIcon gender={user.gender} />
                                     </span>
-                                    {(user.roles?.length > 0 ? user.roles : [user.role]).map((r, i) => {
-                                      const bs = getRoleBadge(r);
-                                      return (
-                                        <span key={r}
-                                          className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full font-bold flex-shrink-0"
-                                          style={{ background: bs.bg, color: bs.text, border: `1px solid ${bs.border}` }}>
-                                          {i === 0 && user.roles?.length > 1 && (
-                                            <span className="text-[8px] font-black opacity-60">★</span>
-                                          )}
-                                          {getRoleIcon(r)} {getRoleLabel(r)}
-                                        </span>
-                                      );
-                                    })}
+                                    {(() => {
+                                      // Buang nilai kosong ("") supaya user tanpa role tidak
+                                      // menampilkan badge kosong — ganti dengan penanda jelas.
+                                      const roleList = (user.roles?.length > 0 ? user.roles : [user.role]).filter(Boolean);
+                                      if (roleList.length === 0) {
+                                        return (
+                                          <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full font-bold flex-shrink-0"
+                                            style={{ background: "#fff7ed", color: "#c2410c", border: "1px solid #fed7aa" }}>
+                                            <AlertTriangle className="w-2.5 h-2.5" /> Belum ada role
+                                          </span>
+                                        );
+                                      }
+                                      return roleList.map((r, i) => {
+                                        const bs = getRoleBadge(r);
+                                        return (
+                                          <span key={r}
+                                            className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full font-bold flex-shrink-0"
+                                            style={{ background: bs.bg, color: bs.text, border: `1px solid ${bs.border}` }}>
+                                            {i === 0 && roleList.length > 1 && (
+                                              <span className="text-[8px] font-black opacity-60">★</span>
+                                            )}
+                                            {getRoleIcon(r)} {getRoleLabel(r)}
+                                          </span>
+                                        );
+                                      });
+                                    })()}
                                     {isAdmin && isInactive && (
                                       <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full font-bold flex-shrink-0"
                                         style={{ background: "rgb(var(--surface-2))", color: "rgb(var(--fg-muted))", border: "1px solid rgb(var(--border))" }}>
@@ -1792,7 +1805,7 @@ export default function UsersPage() {
                                   {isAdmin && isInactive && (
                                     <p className="text-[10.5px] mt-0.5 inline-flex items-center gap-1 flex-wrap" style={{ color: "rgb(var(--fg-muted))" }}>
                                       <UserX className="w-3 h-3 flex-shrink-0" />
-                                                                            {/* 3 kondisi beda: nama ketemu / admin-nya dihapus / memang tidak pernah tercatat */}
+                                      {/* 3 kondisi beda: nama ketemu / admin-nya dihapus / memang tidak pernah tercatat */}
                                       Dinonaktifkan oleh{" "}
                                       <span className="font-bold">
                                         {user.deactivated_by_name

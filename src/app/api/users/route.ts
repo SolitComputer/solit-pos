@@ -169,9 +169,11 @@ async function postHandler(req: NextRequest, ctx: any, user: AuthUser) {
       ? [inputRole]
       : [];
 
-  if (!name || !phone_number || rolesArray.length === 0) {
+  // Role boleh KOSONG saat buat akun — di-assign nanti lewat Edit User.
+  // Yang tetap wajib hanya nama & nomor WA.
+  if (!name || !phone_number) {
     return NextResponse.json(
-      { success: false, message: "Nama, nomor WA, dan minimal 1 role wajib diisi" },
+      { success: false, message: "Nama dan nomor WA wajib diisi" },
       { status: 400 }
     );
   }
@@ -186,7 +188,7 @@ async function postHandler(req: NextRequest, ctx: any, user: AuthUser) {
     );
   }
 
-  const primaryRole = rolesArray[0];
+  const primaryRole = rolesArray[0] ?? ""; // "" kalau belum ada role — kolom role NOT NULL, tidak boleh null
   const normalizedPhone = normalizePhone(String(phone_number));
 
   const { data: existing } = await supabaseAdmin
