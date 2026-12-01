@@ -117,7 +117,7 @@ export default function ProfileView({ userId }: { userId: string }) {
     const [currentUser, setCurrentUser] = useState<{ id: string; role: string; roles?: string[] } | null>(null);
     const [profile, setProfile] = useState<ProfileData | null>(null);
     const [achievements, setAchievements] = useState<AchievementsData | null>(null);
-    const [qualityRank, setQualityRank] = useState<{ level: number; isPermanent: boolean; isTemporary: boolean; streakMonths: number; isOngoingMonth: boolean } | null>(null);
+    const [qualityRank, setQualityRank] = useState<{ level: number; isPermanent: boolean; isTemporary: boolean; streakMonths: number; isOngoingMonth: boolean; rankThisMonth: number | null; totalRanked: number } | null>(null);
     const [kerjaRank, setKerjaRank] = useState<{ level: number; isPermanent: boolean; isTemporary: boolean; streakMonths: number; isOngoingMonth: boolean } | null>(null);
     const [lemburanRank, setLemburanRank] = useState<{ level: number; isPermanent: boolean; isTemporary: boolean; streakMonths: number; isOngoingMonth: boolean } | null>(null);
     const [pengelolaBarangRank, setPengelolaBarangRank] = useState<{ level: number; isPermanent: boolean; isTemporary: boolean; streakMonths: number; isOngoingMonth: boolean } | null>(null);
@@ -1572,7 +1572,7 @@ function RankBadge({ rank }: { rank: number }) {
 
 function AchievementTitles({ achievements, qualityRank, kerjaRank, deliveryBadge, providerBadge, salesBadge, teknisiBadge, kontenBadge, lemburanRank, pengelolaBarangRank, auditMarketingBadge, customAwards }: {
     achievements: AchievementsData;
-    qualityRank?: { level: number; isPermanent: boolean; isTemporary: boolean; streakMonths: number; isOngoingMonth: boolean } | null;
+    qualityRank?: { level: number; isPermanent: boolean; isTemporary: boolean; streakMonths: number; isOngoingMonth: boolean; rankThisMonth: number | null; totalRanked: number } | null;
     kerjaRank?: { level: number; isPermanent: boolean; isTemporary: boolean; streakMonths: number; isOngoingMonth: boolean } | null;
     deliveryBadge?: { total: number; rank: number; totalRanked: number; milestone: number; hasBadge: boolean } | null;
     providerBadge?: { total: number; rank: number; totalRanked: number; milestone: number; hasBadge: boolean } | null;
@@ -1585,8 +1585,8 @@ function AchievementTitles({ achievements, qualityRank, kerjaRank, deliveryBadge
     customAwards?: CustomAward[];
 }) {
     const titles: { rank: number; label: string }[] = [];
-    if (achievements.attendance.rankThisMonth !== null && achievements.attendance.rankThisMonth <= 10) {
-        titles.push({ rank: achievements.attendance.rankThisMonth, label: "Kehadiran" });
+    if (qualityRank?.rankThisMonth != null && qualityRank.rankThisMonth <= 10) {
+        titles.push({ rank: qualityRank.rankThisMonth, label: "Kehadiran" });
     }
     if (achievements.overtime.rankThisMonth !== null && achievements.overtime.rankThisMonth <= 10) {
         titles.push({ rank: achievements.overtime.rankThisMonth, label: "Lembur" });
