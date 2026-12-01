@@ -24,6 +24,7 @@ async function handler(req: NextRequest, ctx: any, user: AuthUser) {
           serial_number,
           grade,
           status,
+          qc_status,
           selling_price,
           official_price,
           purchase_price,
@@ -74,6 +75,7 @@ async function handler(req: NextRequest, ctx: any, user: AuthUser) {
             serial_number: u.serial_number,
             grade: u.grade,
             status: u.status,
+            qc_status: u.qc_status ?? null, // ⬅️ BARU: dipakai untuk badge "Sedang di QC" di Data Barang
             selling_price: u.selling_price,
             official_price: u.official_price,
             is_price_complete: u.is_price_complete,

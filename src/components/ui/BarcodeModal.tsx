@@ -26,6 +26,15 @@ interface BarcodeModalProps {
 
 const fmt = (n: number) => "Rp " + (n || 0).toLocaleString("id-ID");
 
+// ⬅️ FIX Point 3 (2026-12-01): Barcode bisa di-print untuk SEMUA unit yang
+// masih di stok aktif, bukan cuma yang SIAP_JUAL/TERSEDIA. Fisik unit yang
+// BELUM_SIAP, MINUS_SIAP_JUAL, SERVICE, DALAM_PENYIAPAN masih ada di
+// gudang — SN-nya tetap butuh barcode untuk scan/inventaris.
+// OUT_STATUSES = unit yang sudah TIDAK di stok (dibuang dari list barcode).
+const OUT_STATUSES = new Set([
+  "SOLD", "TERJUAL", "KELUAR", "RETURNED", "RESERVED", "HELD", "PACKING", "PENDING",
+]);
+
 const GRADE_COLOR = {
   A: { bg: "#d1fae5", text: "#065f46", border: "#6ee7b7" },
   B: { bg: "#fef3c7", text: "#78350f", border: "#fcd34d" },
@@ -42,18 +51,21 @@ export default function BarcodeModal({ laptopId, laptopName, itemType = "LAPTOP"
     if (presetUnit) { setUnits([presetUnit]); setLoading(false); return; }
     const fetchUnits = async () => {
       try {
-        // Endpoint & status "siap jual" beda antara 2 tipe:
-        //  laptop    : GET /api/laptops/{id}/units          → status SIAP_JUAL
-        //  aksesoris : GET /api/accessory-units?accessory_id={id} → status TERSEDIA
+        // Endpoint beda antara 2 tipe:
+        //  laptop    : GET /api/laptops/{id}/units
+        //  aksesoris : GET /api/accessory-units?accessory_id={id}
         const url = isAccessory
           ? `/api/accessory-units?accessory_id=${laptopId}`
           : `/api/laptops/${laptopId}/units`;
-        const availableStatus = isAccessory ? "TERSEDIA" : "SIAP_JUAL";
 
         const res = await fetch(url);
         const data = await res.json();
+        // ⬅️ FIX Point 3 (2026-12-01): Ambil SEMUA unit yang masih di stok aktif
+        // (exclude OUT_STATUSES), bukan cuma yang SIAP_JUAL/TERSEDIA.
+        // Unit BELUM_SIAP, MINUS_SIAP_JUAL, SERVICE, DALAM_PENYIAPAN fisiknya
+        // masih ada di gudang → SN-nya butuh barcode.
         const available: UnitBarcode[] = (data.data || []).filter(
-          (u: UnitBarcode) => u.status === availableStatus
+          (u: UnitBarcode) => !OUT_STATUSES.has(u.status)
         );
         setUnits(available);
       } catch {
@@ -121,10 +133,10 @@ export default function BarcodeModal({ laptopId, laptopName, itemType = "LAPTOP"
                 <svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M16.5 9.4 7.55 4.24"/><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.29 7 12 12 20.71 7"/><line x1="12" x2="12" y1="22" y2="12"/></svg>
               </div>
               <p style={{ color: "#374151", fontSize: 14, fontWeight: 600, margin: 0 }}>
-                Tidak ada unit tersedia
+                Belum ada unit di stok
               </p>
               <p style={{ color: "#9ca3af", fontSize: 12, marginTop: 6 }}>
-                Belum ada unit dengan status <strong>{isAccessory ? "Tersedia" : "Siap Jual"}</strong>
+                Folder ini belum punya SN di gudang. Tambah unit dulu lewat tombol <strong>+ Unit/SN</strong>.
               </p>
             </div>
           ) : (

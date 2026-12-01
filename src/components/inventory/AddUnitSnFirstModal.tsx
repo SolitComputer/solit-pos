@@ -534,16 +534,8 @@ export default function AddUnitSnFirstModal({ categories, onClose, onCreated }: 
             setError("Cabang WAJIB dipilih (Utama atau Jogja)");
             return;
         }
-        if (isCase_B) {
-            if (!bulkForm.identity_name.trim()) {
-                setError("Folder kosong — wajib isi 'Nama' di section Identitas Folder");
-                return;
-            }
-            if (tipe === "LAPTOP" && (!bulkForm.identity_cpu.trim() || !bulkForm.identity_ram.trim() || !bulkForm.identity_storage.trim())) {
-                setError("Folder laptop kosong — CPU, RAM, dan Storage wajib diisi");
-                return;
-            }
-        }
+        // ⬅️ Point 6 (2026-12-01): Validasi Case B dihapus — folder kosong
+        // tidak bisa lagi jadi target BULK (sudah di-filter di foldersForBulk).
 
         const units = buildBulkUnits();
         if (units.length === 0) {
@@ -557,40 +549,9 @@ export default function AddUnitSnFirstModal({ categories, onClose, onCreated }: 
 
         setLoading(true);
         try {
-            if (isCase_B) {
-                const identityBody = tipe === "LAPTOP" ? {
-                    laptop_name: bulkForm.identity_name.trim(),
-                    brand: bulkForm.identity_brand.trim() || null,
-                    cpu: bulkForm.identity_cpu.trim() || null,
-                    ram: bulkForm.identity_ram.trim() || null,
-                    storage: bulkForm.identity_storage.trim() || null,
-                    gpu: bulkForm.identity_gpu.trim() || null,
-                    display: bulkForm.identity_display.trim() || null,
-                    grade: bulkForm.grade,
-                    selling_price: Number(bulkForm.selling_price) || 0,
-                } : {
-                    name: bulkForm.identity_name.trim(),
-                    brand: bulkForm.identity_brand.trim() || null,
-                    spec: bulkForm.identity_spec.trim() || null,
-                    grade: bulkForm.grade,
-                    sell_price: Number(bulkForm.selling_price) || 0,
-                };
-                const patchUrl = tipe === "LAPTOP"
-                    ? `/api/laptops/${targetFolderId}`
-                    : `/api/accessories/${targetFolderId}`;
-                const patchMethod = tipe === "LAPTOP" ? "PUT" : "PATCH";
-                const patchRes = await fetch(patchUrl, {
-                    method: patchMethod,
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify(identityBody),
-                });
-                const patchJson = await patchRes.json().catch(() => null);
-                if (!patchRes.ok || !patchJson?.success) {
-                    setError(patchJson?.message || "Gagal update identitas folder — bulk insert dibatalkan");
-                    setLoading(false);
-                    return;
-                }
-            }
+            // ⬅️ Point 6 (2026-12-01): PATCH identity folder DIHAPUS — folder kosong
+            // tidak bisa lagi jadi target, jadi tidak ada case di mana identitas
+            // perlu di-adopt dari form sebelum bulk insert.
 
             if (tipe === "LAPTOP") {
                 const res = await fetch(`/api/laptops/${targetFolderId}/units/bulk`, {
@@ -632,7 +593,13 @@ export default function AddUnitSnFirstModal({ categories, onClose, onCreated }: 
     };
 
     const lockedField = isCase_A;
-    const foldersForBulk = folders;
+    // ⬅️ Point 6 (2026-12-01): BULK mode cuma bisa pilih folder BERISI.
+    // Folder kosong harus di-isi dulu identitasnya lewat flow "Tambah 1 Unit"
+    // (SINGLE mode) sebelum bisa jadi target bulk insert.
+    const foldersForBulk = useMemo(
+        () => folders.filter(f => !f.is_empty),
+        [folders]
+    );
 
     // ─── RENDER ──────────────────────────────────────────────────────────────
     return (
@@ -1315,9 +1282,9 @@ export default function AddUnitSnFirstModal({ categories, onClose, onCreated }: 
                                     </div>
                                 )}
 
-                                {/* ⬅️ REVISI 2026-11-24: Step 5 Target Folder DIPINDAH ke paling bawah.
-                                    User isi data unit (SN, default values) dulu, baru pilih folder tujuan.
-                                    Alur insert ke backend tidak berubah — validasi di submit tetap sama. */}
+                                {/* ⬅️ REVISI 2026-11-24: Step 5 Target Folder DIPINDAH ke paling bawah. */}
+                                {/* ⬅️ Point 6 (2026-12-01): Folder kosong tidak lagi jadi target BULK —
+                                    identitas harus di-isi dulu lewat flow "Tambah 1 Unit". */}
                                 <Field label="5. Target Folder" required>
                                     <SearchableFolderSelect
                                         folders={foldersForBulk}
@@ -1325,85 +1292,17 @@ export default function AddUnitSnFirstModal({ categories, onClose, onCreated }: 
                                         onChange={setTargetFolderId}
                                         loading={loadingFolders}
                                         placeholder="Ketik nama folder untuk cari..."
-                                        emptyText="Belum ada folder yang bisa jadi target"
+                                        emptyText="Belum ada folder berisi untuk kategori ini"
                                     />
                                     <p className="text-[10px] text-gray-400 mt-1.5 leading-relaxed">
-                                        💡 <b>Boleh pilih folder berisi ATAU folder kosong</b> (asal kategori sama).
-                                        SN Lepas tidak didukung di mode ini. Kalau pilih folder kosong, isi identitas folder di section bawah.
+                                        💡 <b>Hanya folder yang sudah berisi</b> yang bisa jadi target bulk. SN Lepas & folder kosong tidak didukung di mode ini.
+                                        Kalau target yang kamu cari adalah folder kosong, isi 1 SN dulu lewat <b>Tambah 1 Unit</b> untuk set identitas folder.
                                     </p>
                                 </Field>
 
-                                {/* Identity Case B — muncul setelah folder dipilih & folder-nya kosong */}
-                                {targetFolderId && isCase_B && (
-                                    <div className="bg-sky-50 border border-sky-200 rounded-xl p-3 space-y-3">
-                                        <p className="text-[11px] text-sky-800 leading-relaxed">
-                                            📦 <b>Folder kosong</b> — isi identitas folder di bawah. Semua SN di batch akan pakai identitas ini,
-                                            dan folder akan di-update sekali sebelum bulk insert.
-                                        </p>
-
-                                        {tipe === "LAPTOP" ? (
-                                            <>
-                                                <Field label="Nama Laptop" required>
-                                                    <input value={bulkForm.identity_name}
-                                                        onChange={e => setBulkForm(p => ({ ...p, identity_name: e.target.value }))}
-                                                        placeholder="Contoh: Acer Aspire 3 A314" className={inputCls} />
-                                                </Field>
-                                                <div className="grid grid-cols-2 gap-3">
-                                                    <Field label="Brand">
-                                                        <input value={bulkForm.identity_brand}
-                                                            onChange={e => setBulkForm(p => ({ ...p, identity_brand: e.target.value }))}
-                                                            placeholder="Acer, Lenovo..." className={inputCls} />
-                                                    </Field>
-                                                    <Field label="CPU" required>
-                                                        <input value={bulkForm.identity_cpu}
-                                                            onChange={e => setBulkForm(p => ({ ...p, identity_cpu: e.target.value }))}
-                                                            placeholder="i5-1135G7" className={inputCls} />
-                                                    </Field>
-                                                    <Field label="RAM" required>
-                                                        <input value={bulkForm.identity_ram}
-                                                            onChange={e => setBulkForm(p => ({ ...p, identity_ram: e.target.value }))}
-                                                            placeholder="8GB DDR4" className={inputCls} />
-                                                    </Field>
-                                                    <Field label="Storage" required>
-                                                        <input value={bulkForm.identity_storage}
-                                                            onChange={e => setBulkForm(p => ({ ...p, identity_storage: e.target.value }))}
-                                                            placeholder="512GB SSD" className={inputCls} />
-                                                    </Field>
-                                                    <Field label="GPU">
-                                                        <input value={bulkForm.identity_gpu}
-                                                            onChange={e => setBulkForm(p => ({ ...p, identity_gpu: e.target.value }))}
-                                                            placeholder="Iris Xe / MX450" className={inputCls} />
-                                                    </Field>
-                                                    <Field label="Display">
-                                                        <input value={bulkForm.identity_display}
-                                                            onChange={e => setBulkForm(p => ({ ...p, identity_display: e.target.value }))}
-                                                            placeholder='14" FHD IPS' className={inputCls} />
-                                                    </Field>
-                                                </div>
-                                            </>
-                                        ) : (
-                                            <>
-                                                <Field label="Nama Aksesoris" required>
-                                                    <input value={bulkForm.identity_name}
-                                                        onChange={e => setBulkForm(p => ({ ...p, identity_name: e.target.value }))}
-                                                        placeholder="Contoh: Charger Acer 65W" className={inputCls} />
-                                                </Field>
-                                                <div className="grid grid-cols-2 gap-3">
-                                                    <Field label="Brand">
-                                                        <input value={bulkForm.identity_brand}
-                                                            onChange={e => setBulkForm(p => ({ ...p, identity_brand: e.target.value }))}
-                                                            placeholder="Acer, Lenovo..." className={inputCls} />
-                                                    </Field>
-                                                    <Field label="Spesifikasi">
-                                                        <input value={bulkForm.identity_spec}
-                                                            onChange={e => setBulkForm(p => ({ ...p, identity_spec: e.target.value }))}
-                                                            placeholder="65W 19V 3.42A" className={inputCls} />
-                                                    </Field>
-                                                </div>
-                                            </>
-                                        )}
-                                    </div>
-                                )}
+                                {/* ⬅️ Point 6 (2026-12-01): Section Identity Case B DIHAPUS.
+                                    BULK mode tidak lagi support folder kosong — folder kosong harus
+                                    di-isi dulu lewat flow "Tambah 1 Unit" (SINGLE mode). */}
                             </>
                         )}
 

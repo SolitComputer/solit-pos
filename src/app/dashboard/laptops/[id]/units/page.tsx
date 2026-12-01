@@ -8,7 +8,7 @@ import { UserRole, PERMISSIONS, hasAnyRole, BARANG_FULL_ACCESS_ROLES, BARANG_PRI
 import UnitDetailModal, { UnitDetailData } from "@/components/inventory/UnitDetailModal";
 import InventoryTable, { InventoryRow } from "@/components/inventory/InventoryTable";
 import ConditionChecklist from "@/components/inventory/ConditionChecklist";
-import { ConditionChecks, sanitizeConditionChecks } from "@/lib/conditionChecks";
+import { ConditionChecks, sanitizeConditionChecks, isConditionCheckCategory } from "@/lib/conditionChecks";
 import { Trash2, Package, CheckCircle2, Wrench, Wallet } from "lucide-react";
 import EditablePriceCell from "@/components/inventory/EditablePriceCell";
 import { exportInventoryExcel } from "@/lib/inventoryExport";
@@ -1433,10 +1433,16 @@ if (laptopData.data) {
                                                     Barcode
                                                 </button>
                                             )}
-                                            {/* Tombol "Tes Kondisi" per-row dihapus — condition_checks
-                                                termasuk data QC. Edit checklist sekarang HANYA lewat
-                                                Team QC: pencet "Perlu di QC" dulu, lalu edit di
-                                                halaman Team QC. */}
+                                            {/* Point 4 (2026-12-01): Tombol "Riwayat Tes Kondisi" per-SN.
+                                                Edit tes kondisi HANYA lewat Team QC, tombol ini READ-ONLY —
+                                                nampilin hasil checklist terakhir untuk SN ini. */}
+                                            {canEditChecklist && isConditionCheckCategory(laptop?.category_name ?? null) && (
+                                                <button onClick={() => openCondition(u)}
+                                                    className="h-8 px-2 rounded-lg text-[11px] font-semibold text-sky-700 bg-sky-50 hover:bg-sky-100 transition flex items-center justify-center whitespace-nowrap"
+                                                    title="Lihat riwayat tes kondisi SN ini">
+                                                    Riwayat Tes Kondisi
+                                                </button>
+                                            )}
                                             {canDelete && (
                                                 <button onClick={() => handleDelete(u)}
                                                     className="h-8 w-8 rounded-lg text-red-500 hover:bg-red-50 transition flex items-center justify-center" title="Hapus Unit">
@@ -1518,14 +1524,12 @@ if (laptopData.data) {
                 />
             )}
 
+            {/* Point 4 (2026-12-01): Modal "Riwayat Tes Kondisi" per SN — READ-ONLY. */}
             {conditionTarget && (
                 <ConditionChecksModal
                     label={`SN: ${conditionTarget.serial_number}`}
                     value={conditionDraft}
-                    onChange={setConditionDraft}
-                    loading={conditionSaving}
-                    onClose={() => { if (!conditionSaving) setConditionTarget(null); }}
-                    onConfirm={saveCondition}
+                    onClose={() => setConditionTarget(null)}
                 />
             )}
 
@@ -2270,44 +2274,39 @@ function AuditHistoryModal({ unitId, unitLabel, onClose }: {
     );
 }
 
-//  Modal "Tes Kondisi" per unit — checklist kondisi per SN, edit langsung dari
-//  kolom Aksi tabel tanpa buka pop-up Detail → mode Edit. Simpan ke
-//  PUT /api/units/[id] (lihat saveCondition di UnitsPage).
-function ConditionChecksModal({ label, value, onChange, loading, onClose, onConfirm }: {
+// Point 4 (2026-12-01): Modal "Riwayat Tes Kondisi" per unit — READ-ONLY.
+// Edit tes kondisi HANYA lewat halaman Team QC. Modal ini cuma nampilin
+// hasil checklist terakhir untuk 1 SN, tidak bisa diubah dari sini.
+function ConditionChecksModal({ label, value, onClose }: {
     label: string;
     value: ConditionChecks;
-    onChange: (v: ConditionChecks) => void;
-    loading: boolean;
     onClose: () => void;
-    onConfirm: () => void;
 }) {
     useEffect(() => {
-        const h = (e: KeyboardEvent) => { if (e.key === "Escape" && !loading) onClose(); };
+        const h = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
         window.addEventListener("keydown", h);
         return () => window.removeEventListener("keydown", h);
-    }, [onClose, loading]);
+    }, [onClose]);
 
     return (
         <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
-            <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => !loading && onClose()} />
+            <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose} />
             <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden max-h-[85vh] flex flex-col animate-popIn">
                 <div className="h-1 w-full bg-gradient-to-r from-sky-400 via-sky-600 to-sky-800 flex-shrink-0" />
                 <div className="px-5 py-4 bg-sky-600 flex-shrink-0">
-                    <p className="font-bold text-white text-sm">Tes Kondisi Unit</p>
+                    <p className="font-bold text-white text-sm">Riwayat Tes Kondisi</p>
                     <p className="text-xs text-white/70 mt-0.5 truncate">{label}</p>
                 </div>
                 <div className="overflow-y-auto flex-1 px-5 py-4">
-                    <ConditionChecklist value={value} onChange={onChange} readOnly={false} />
+                    <ConditionChecklist value={value} onChange={() => {}} readOnly={true} />
+                    <p className="text-[11px] text-gray-400 mt-3 bg-gray-50 border border-gray-100 rounded-xl px-3 py-2 leading-relaxed">
+                        Tes kondisi sekarang diisi di <b>Team QC</b>. Ini hanya menampilkan hasil checklist terakhir untuk SN ini.
+                    </p>
                 </div>
                 <div className="flex gap-3 px-5 py-4 border-t border-gray-100 flex-shrink-0">
-                    <button onClick={onClose} disabled={loading}
-                        className="flex-1 h-10 bg-gray-100 text-gray-600 rounded-xl text-sm font-semibold hover:bg-gray-200 transition disabled:opacity-50">
-                        Batal
-                    </button>
-                    <button onClick={onConfirm} disabled={loading}
-                        className="flex-1 h-10 bg-sky-600 text-white rounded-xl text-sm font-semibold hover:bg-sky-700 transition disabled:opacity-50 flex items-center justify-center gap-2">
-                        {loading && <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />}
-                        Simpan
+                    <button onClick={onClose}
+                        className="flex-1 h-10 bg-gray-100 text-gray-600 rounded-xl text-sm font-semibold hover:bg-gray-200 transition">
+                        Tutup
                     </button>
                 </div>
             </div>

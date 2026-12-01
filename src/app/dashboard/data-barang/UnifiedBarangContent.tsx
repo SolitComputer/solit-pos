@@ -31,6 +31,7 @@ type ItemType = "LAPTOP" | "AKSESORIS";
 
 interface LaptopUnitLite {
     id: string; serial_number: string; status: string;
+    qc_status?: string | null; // ⬅️ BARU: "NEEDS_QC" = unit sedang di antrian Team QC
     purchase_price?: number; sparepart_cost?: number;
     source?: string | null; created_at?: string;
     is_pedagang_listed?: boolean;
@@ -90,6 +91,7 @@ interface UnifiedRow {
     branch: "UTAMA" | "JOGJA" | "CAMPURAN" | null; // ⬅️ BARU: ringkasan cabang dari unit aktif
     is_empty_folder?: boolean; // ⬅️ BARU (Step 3): folder kosong (identitas detail NULL)
     is_sn_lepas?: boolean;     // ⬅️ BARU (Step 3): pseudo-row untuk SN Lepas (laptop_id/accessory_id=NULL)
+    qc_pending: number;        // ⬅️ BARU (Point 5): jumlah unit aktif yang qc_status === "NEEDS_QC"
     raw: LaptopRaw | AccessoryRaw;
 }
 
@@ -257,6 +259,8 @@ function normalizeLaptop(l: LaptopRaw): UnifiedRow {
     // Progress X/Y: hitung unit aktif yang SO / Audit-nya masih aktif.
     const soDone = aktif.filter(u => isUnitSoActive(u.so_at)).length;
     const auditDone = aktif.filter(u => isUnitAuditActiveLaptop(u)).length;
+    // ⬅️ BARU (Point 5): hitung unit yang sedang di antrian Team QC
+    const qcPending = aktif.filter(u => u.qc_status === "NEEDS_QC").length;
     const stokTersedia = siapJual + stokMinus + dalamPenyiapan + minusSiapJual;
     const one = aktif.length === 1 ? aktif[0] : null;
     const modals = aktif.map(u => u.purchase_price).filter((n): n is number => n != null && n > 0);
@@ -288,6 +292,7 @@ function normalizeLaptop(l: LaptopRaw): UnifiedRow {
         is_pedagang_listed: aktif.some(u => u.is_pedagang_listed === true),
         branch: deriveBranch(aktif), // ⬅️ BARU
         is_empty_folder: isEmptyFolder, // ⬅️ BARU (Step 3)
+        qc_pending: qcPending, // ⬅️ BARU (Point 5)
         raw: l,
     };
 }
@@ -343,6 +348,7 @@ function normalizeAccessory(a: AccessoryRaw): UnifiedRow {
         unit_id: one ? one.id : undefined, unit_count: aktif.length,
         branch: deriveBranch(aktif), // ⬅️ BARU
         is_empty_folder: isEmptyFolderAcc, // ⬅️ BARU (Step 3)
+        qc_pending: 0, // ⬅️ Aksesoris tidak pakai QC flow — selalu 0
         raw: a,
     };
 }
@@ -380,6 +386,7 @@ function normalizeSnLepas(u: any, tipe: ItemType): UnifiedRow {
         unit_id: u.id, unit_count: isOut ? 0 : 1,
         is_pedagang_listed: false,
         branch: (u.branch === "UTAMA" || u.branch === "JOGJA") ? u.branch : null,
+        qc_pending: (tipe === "LAPTOP" && u.qc_status === "NEEDS_QC" && !isOut) ? 1 : 0, // ⬅️ BARU (Point 5)
         is_sn_lepas: true, // ⬅️ Flag penting: tag ini sebagai SN Lepas
         raw: {
             id: u.id, laptop_name: u.name ?? null, category_id: null, category_name: u.category ?? null,
@@ -1074,9 +1081,13 @@ export default function UnifiedBarangContent() {
 
     const canAuditAccessory = hasAnyRole(userRoles, ACCESSORY_AUDIT_ROLES);
     const canToggleAudit = (row: UnifiedRow) => row.tipe === "LAPTOP" ? canSeePrivate : canAuditAccessory;
-
+    // ⬅️ Point 4 (2026-12-01): Tombol "Riwayat Tes Kondisi" HANYA muncul di row
+    // Data Barang kalau folder cuma punya ≤1 unit aktif (langsung representasi
+    // SN itu). Folder >1 unit → tombol pindah ke halaman Kelola Unit per-SN.
+    // Folder kosong → tidak ada unit, jadi tombol di-hide.
     const canShowConditionChecks = (row: UnifiedRow) =>
-        row.tipe === "LAPTOP" && isConditionCheckCategory(row.kategori) && canEditChecklist;
+        row.tipe === "LAPTOP" && isConditionCheckCategory(row.kategori) && canEditChecklist
+        && row.unit_count <= 1 && !row.is_empty_folder;
 
     const fetchAll = useCallback(async (opts?: { silent?: boolean }) => {
         if (!opts?.silent) setLoading(true);
@@ -1878,7 +1889,8 @@ export default function UnifiedBarangContent() {
             return;
         }
         if (row.tipe === "LAPTOP") {
-            if (row.unit_count === 0 && canAddUnit) {
+            // Point 2 (2026-12-01): row Folder Kosong tidak clickable — user lewat "+ Unit/SN" primary.
+            if (row.unit_count === 0 && canAddUnit && !row.is_empty_folder) {
                 setAddUnitTarget(row);
                 return;
             }
@@ -2437,7 +2449,7 @@ export default function UnifiedBarangContent() {
                                         const canDeleteThis = row.tipe === "LAPTOP" ? canDeleteLaptop : canDeleteAcc;
                                         const accAction = getAccessoryUnitAction(row);
                                         const isRowClickable = canOnlyViewBasic ? false : (row.tipe === "LAPTOP"
-                                            ? ((row.unit_count === 0 && canAddUnit) || (row.unit_count === 1 && canViewUnits))
+                                            ? ((row.unit_count === 0 && canAddUnit && !row.is_empty_folder) || (row.unit_count === 1 && canViewUnits))
                                             : row.tipe === "AKSESORIS"
                                                 ? ((accAction === "add" && canAddUnit) || (accAction === "detail" && canViewUnits))
                                                 : false);
@@ -2591,7 +2603,9 @@ export default function UnifiedBarangContent() {
                                                                     {pedagangSavingId === row.id ? "..." : row.is_pedagang_listed ? "✓ Pedagang" : "+ Pedagang"}
                                                                 </button>
                                                             )}
-                                                            {row.tipe === "LAPTOP" && row.unit_count === 0 && canAddUnit && (
+                                                            {/* Point 2 (2026-12-01): tombol "Tambah Unit" hilang untuk Folder Kosong.
+                                                                User harus lewat tombol primary "+ Unit/SN" di header. */}
+                                                            {row.tipe === "LAPTOP" && row.unit_count === 0 && canAddUnit && !row.is_empty_folder && (
                                                                 <button onClick={() => setAddUnitTarget(row)}
                                                                     className={`${cardActionCls} text-white bg-zinc-800 hover:bg-zinc-900`}>
                                                                     Tambah Unit
@@ -2627,13 +2641,7 @@ export default function UnifiedBarangContent() {
                                                                     Barcode
                                                                 </button>
                                                             )}
-                                                            {row.tipe === "LAPTOP" && canFullAccessBarang && row.unit_count <= 1 && (
-                                                                <button onClick={() => setConvertTarget(row)}
-                                                                    title="Pindahkan ke Aksesoris dengan kategori yang benar"
-                                                                    className={`${cardActionCls} text-amber-700 bg-amber-50 hover:bg-amber-100`}>
-                                                                    Perbaiki Tipe
-                                                                </button>
-                                                            )}
+                                                            {/* Point 1 (2026-12-01): tombol "Perbaiki Tipe" dihapus. */}
                                                             {canFullAccessBarang && isStockEmpty(row) && (
                                                                 <button onClick={() => archiveRow(row)} disabled={archivingId === row.id}
                                                                     title="Pindahkan barang ini ke Arsip"
@@ -2652,12 +2660,21 @@ export default function UnifiedBarangContent() {
                                                                 hanya lewat Team QC. AKSESORIS: Edit tetap flow lama. */}
                                                             {/* Stok > 1: tombol disembunyikan, user masuk Kelola Unit dan
                                                                 pilih unit via checklist — bulk action "Perlu di QC X Unit". */}
+                                                          {/* Point 5 (2026-12-01): Kalau unit sudah di antrian QC, tombol jadi label "Sedang di QC" (disable). */}
                                                           {row.tipe === "LAPTOP" && canFullAccessBarang && row.unit_count === 1 && (
-                                                                <button onClick={() => setPerluQcTarget(row)}
-                                                                    title="Kirim unit ini ke antrian Team QC"
-                                                                    className={`${cardActionCls} text-indigo-700 bg-indigo-50 hover:bg-indigo-100`}>
-                                                                    Perlu di QC
-                                                                </button>
+                                                                row.qc_pending >= row.unit_count ? (
+                                                                    <span
+                                                                        title="Unit sedang di antrian Team QC — tunggu QC selesai"
+                                                                        className={`${cardActionCls} text-indigo-800 bg-indigo-100 border border-indigo-200 cursor-not-allowed`}>
+                                                                        Sedang di QC
+                                                                    </span>
+                                                                ) : (
+                                                                    <button onClick={() => setPerluQcTarget(row)}
+                                                                        title="Kirim unit ini ke antrian Team QC"
+                                                                        className={`${cardActionCls} text-indigo-700 bg-indigo-50 hover:bg-indigo-100`}>
+                                                                        Perlu di QC
+                                                                    </button>
+                                                                )
                                                             )}
                                                             {/* ✅ FIX: tombol Edit aksesoris HANYA tampil untuk SN Lepas (unit tunggal).
                                                                 Aksesoris yg sudah masuk folder → edit per-unit via "Kelola Unit",
@@ -2716,7 +2733,7 @@ export default function UnifiedBarangContent() {
                                                     const rowBg = zebra ? "bg-zinc-50" : "bg-white";
                                                     const accAction = getAccessoryUnitAction(row);
                                                     const isRowClickable = canOnlyViewBasic ? false : (row.tipe === "LAPTOP"
-                                                        ? ((row.unit_count === 0 && canAddUnit) || (row.unit_count === 1 && canViewUnits))
+                                                        ? ((row.unit_count === 0 && canAddUnit && !row.is_empty_folder) || (row.unit_count === 1 && canViewUnits))
                                                         : row.tipe === "AKSESORIS"
                                                             ? ((accAction === "add" && canAddUnit) || (accAction === "detail" && canViewUnits))
                                                             : false);
@@ -2833,7 +2850,8 @@ export default function UnifiedBarangContent() {
                                                                                 {pedagangSavingId === row.id ? "..." : row.is_pedagang_listed ? "✓ Pedagang" : "+ Pedagang"}
                                                                             </button>
                                                                         )}
-                                                                        {row.tipe === "LAPTOP" && row.unit_count === 0 && canAddUnit && (
+                                                                        {/* Point 2 (2026-12-01): tombol "Tambah Unit" hilang untuk Folder Kosong. */}
+                                                                        {row.tipe === "LAPTOP" && row.unit_count === 0 && canAddUnit && !row.is_empty_folder && (
                                                                             <button onClick={() => setAddUnitTarget(row)}
                                                                                 className="h-7 px-2 text-[11px] font-semibold text-white bg-zinc-800 rounded-lg hover:bg-zinc-900 transition">
                                                                                 Tambah Unit
@@ -2861,13 +2879,7 @@ export default function UnifiedBarangContent() {
                                                                         {row.tipe === "AKSESORIS" && canViewBarcode && accAction !== "add" && (
                                                                             <button onClick={() => setBarcodeTarget({ id: row.id, name: row.nama, type: "AKSESORIS" })} className="h-7 px-2 text-[11px] font-semibold text-zinc-600 bg-zinc-100 rounded-lg hover:bg-zinc-200 transition">Barcode</button>
                                                                         )}
-                                                                        {row.tipe === "LAPTOP" && canFullAccessBarang && row.unit_count <= 1 && (
-                                                                            <button onClick={() => setConvertTarget(row)}
-                                                                                title="Pindahkan ke Aksesoris dengan kategori yang benar"
-                                                                                className="h-7 px-2 text-[11px] font-semibold text-amber-700 bg-amber-50 rounded-lg hover:bg-amber-100 transition">
-                                                                                Perbaiki Tipe
-                                                                            </button>
-                                                                        )}
+                                                                        {/* Point 1 (2026-12-01): tombol "Perbaiki Tipe" dihapus. */}
                                                                         {canFullAccessBarang && isStockEmpty(row) && (
                                                                             <button onClick={() => archiveRow(row)} disabled={archivingId === row.id}
                                                                                 title="Pindahkan barang ini ke Arsip"
@@ -2884,10 +2896,19 @@ export default function UnifiedBarangContent() {
                                                                             hanya lewat Team QC. AKSESORIS: Edit tetap flow lama. */}
                                                                         {/* Stok > 1: tombol disembunyikan, user masuk Kelola Unit dan
                                                                             pilih unit via checklist — bulk action "Perlu di QC X Unit". */}
+                                                                      {/* Point 5 (2026-12-01): Kalau unit sudah di antrian QC, tombol jadi label "Sedang di QC" (disable). */}
                                                                       {row.tipe === "LAPTOP" && canFullAccessBarang && row.unit_count === 1 && (
-                                                                            <button onClick={() => setPerluQcTarget(row)}
-                                                                                title="Kirim unit ini ke antrian Team QC"
-                                                                                className="h-7 px-2 text-[11px] font-semibold text-indigo-700 bg-indigo-50 rounded-lg hover:bg-indigo-100 transition">Perlu di QC</button>
+                                                                            row.qc_pending >= row.unit_count ? (
+                                                                                <span
+                                                                                    title="Unit sedang di antrian Team QC — tunggu QC selesai"
+                                                                                    className="h-7 px-2 inline-flex items-center text-[11px] font-semibold text-indigo-800 bg-indigo-100 border border-indigo-200 rounded-lg cursor-not-allowed">
+                                                                                    Sedang di QC
+                                                                                </span>
+                                                                            ) : (
+                                                                                <button onClick={() => setPerluQcTarget(row)}
+                                                                                    title="Kirim unit ini ke antrian Team QC"
+                                                                                    className="h-7 px-2 text-[11px] font-semibold text-indigo-700 bg-indigo-50 rounded-lg hover:bg-indigo-100 transition">Perlu di QC</button>
+                                                                            )
                                                                         )}
                                                                         {/* ✅ FIX: tombol Edit aksesoris HANYA tampil untuk SN Lepas (unit tunggal).
                                                                             Aksesoris folder → edit per-unit di Kelola Unit, bukan dari sini. */}
