@@ -168,14 +168,8 @@ const EMPTY_BULK_FORM = {
     branch: "UTAMA" as "" | "UTAMA" | "JOGJA",
     condition_note: "",
     received_at: "",
-    identity_name: "",
-    identity_brand: "",
-    identity_cpu: "",
-    identity_ram: "",
-    identity_storage: "",
-    identity_gpu: "",
-    identity_display: "",
-    identity_spec: "",
+    // ⬅️ Point 6 (2026-12-01): identity_* fields DIHAPUS karena
+    // BULK mode tidak lagi support folder kosong (no identity adoption).
 };
 
 const fmt = (n?: number | null) => n == null ? "—" : "Rp " + n.toLocaleString("id-ID");
