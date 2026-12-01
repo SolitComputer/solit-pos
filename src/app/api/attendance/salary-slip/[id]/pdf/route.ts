@@ -280,6 +280,7 @@ export async function GET(
         <table>
           <tbody>
             ${row("Cicilan Pinjaman", slip.deduction_loan)}
+            ${row("Cicilan", slip.deduction_cicilan)}
             ${row("Dana Pensiun", slip.deduction_pension)}
             <tr style="visibility:hidden"><td>&nbsp;</td><td></td><td></td></tr>
             <tr style="visibility:hidden"><td>&nbsp;</td><td></td><td></td></tr>
