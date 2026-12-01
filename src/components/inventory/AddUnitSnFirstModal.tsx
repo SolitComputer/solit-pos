@@ -693,51 +693,37 @@ export default function AddUnitSnFirstModal({ categories, onClose, onCreated }: 
                             <div className="grid grid-cols-2 gap-2">
                                 <button type="button" onClick={() => handleTipeChange("LAPTOP")}
                                     className={`h-10 rounded-xl text-sm font-semibold transition ${tipe === "LAPTOP" ? "bg-indigo-600 text-white shadow-md shadow-indigo-900/20" : "bg-gray-100 text-gray-600 hover:bg-gray-200"}`}>
-                                    💻 Laptop / PC
+                                    Laptop
                                 </button>
                                 <button type="button" onClick={() => handleTipeChange("AKSESORIS")}
                                     className={`h-10 rounded-xl text-sm font-semibold transition ${tipe === "AKSESORIS" ? "bg-indigo-600 text-white shadow-md shadow-indigo-900/20" : "bg-gray-100 text-gray-600 hover:bg-gray-200"}`}>
-                                    🔧 Aksesoris
+                                    Aksesoris
                                 </button>
                             </div>
                         </Field>
 
                         {/* Step 2: Kategori */}
                         <Field label="2. Kategori" required>
-                            <select className={inputCls} value={categoryId} onChange={e => { setCategoryId(e.target.value); setTargetFolderId(""); }}>
-                                <option value="">-- Pilih Kategori --</option>
-                                {filteredCategories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                            </select>
+                            <SearchableCategorySelect
+                                categories={filteredCategories}
+                                value={categoryId}
+                                onChange={(id) => { setCategoryId(id); setTargetFolderId(""); }}
+                            />
                         </Field>
 
                         {/* ═══════════════════ FORM LAPTOP ═══════════════════ */}
                         {tipe === "LAPTOP" && categoryId && (
                             <>
                                 <Field label="Nama Laptop" required>
-                                    <input value={laptopForm.name} disabled={lockedField}
-                                        onChange={e => setLaptopForm(p => ({ ...p, name: e.target.value }))}
-                                        placeholder="Contoh: Acer Aspire 3 A314"
-                                        className={`${inputCls} ${lockedField ? "bg-gray-100 text-gray-500" : ""}`} />
+                                    <SpecAutoInput acField="laptop_name" value={laptopForm.name} locked={lockedField} placeholder="Contoh: Acer Aspire 3 A314" onChange={v => setLaptopForm(p => ({ ...p, name: v }))} />
                                 </Field>
                                 <div className="grid grid-cols-2 gap-3">
-                                    <Field label="Brand"><input disabled={lockedField} value={laptopForm.brand}
-                                        onChange={e => setLaptopForm(p => ({ ...p, brand: e.target.value }))}
-                                        placeholder="Acer, Lenovo..." className={`${inputCls} ${lockedField ? "bg-gray-100 text-gray-500" : ""}`} /></Field>
-                                    <Field label="CPU"><input disabled={lockedField} value={laptopForm.cpu}
-                                        onChange={e => setLaptopForm(p => ({ ...p, cpu: e.target.value }))}
-                                        placeholder="i5-1135G7" className={`${inputCls} ${lockedField ? "bg-gray-100 text-gray-500" : ""}`} /></Field>
-                                    <Field label="RAM"><input disabled={lockedField} value={laptopForm.ram}
-                                        onChange={e => setLaptopForm(p => ({ ...p, ram: e.target.value }))}
-                                        placeholder="8GB DDR4" className={`${inputCls} ${lockedField ? "bg-gray-100 text-gray-500" : ""}`} /></Field>
-                                    <Field label="Storage"><input disabled={lockedField} value={laptopForm.storage}
-                                        onChange={e => setLaptopForm(p => ({ ...p, storage: e.target.value }))}
-                                        placeholder="512GB SSD" className={`${inputCls} ${lockedField ? "bg-gray-100 text-gray-500" : ""}`} /></Field>
-                                    <Field label="GPU"><input disabled={lockedField} value={laptopForm.gpu}
-                                        onChange={e => setLaptopForm(p => ({ ...p, gpu: e.target.value }))}
-                                        placeholder="Iris Xe / MX450" className={`${inputCls} ${lockedField ? "bg-gray-100 text-gray-500" : ""}`} /></Field>
-                                    <Field label="Display"><input disabled={lockedField} value={laptopForm.display}
-                                        onChange={e => setLaptopForm(p => ({ ...p, display: e.target.value }))}
-                                        placeholder='14&quot; FHD IPS' className={`${inputCls} ${lockedField ? "bg-gray-100 text-gray-500" : ""}`} /></Field>
+                                    <Field label="Brand"><SpecAutoInput acField="brand" value={laptopForm.brand} locked={lockedField} placeholder="Acer, Lenovo..." onChange={v => setLaptopForm(p => ({ ...p, brand: v }))} /></Field>
+                                    <Field label="CPU"><SpecAutoInput acField="cpu" value={laptopForm.cpu} locked={lockedField} placeholder="i5-1135G7" onChange={v => setLaptopForm(p => ({ ...p, cpu: v }))} /></Field>
+                                    <Field label="RAM"><SpecAutoInput acField="ram" value={laptopForm.ram} locked={lockedField} placeholder="8GB DDR4" onChange={v => setLaptopForm(p => ({ ...p, ram: v }))} /></Field>
+                                    <Field label="Storage"><SpecAutoInput acField="storage" value={laptopForm.storage} locked={lockedField} placeholder="512GB SSD" onChange={v => setLaptopForm(p => ({ ...p, storage: v }))} /></Field>
+                                    <Field label="GPU"><SpecAutoInput acField="gpu" value={laptopForm.gpu} locked={lockedField} placeholder="Iris Xe / MX450" onChange={v => setLaptopForm(p => ({ ...p, gpu: v }))} /></Field>
+                                    <Field label="Display"><SpecAutoInput acField="display" value={laptopForm.display} locked={lockedField} placeholder='14&quot; FHD IPS' onChange={v => setLaptopForm(p => ({ ...p, display: v }))} /></Field>
                                 </div>
 
                                 <Field label="Grade">
@@ -751,7 +737,10 @@ export default function AddUnitSnFirstModal({ categories, onClose, onCreated }: 
                                 <Field label="Serial Number" required>
                                     <input value={laptopForm.serial_number}
                                         onChange={e => setLaptopForm(p => ({ ...p, serial_number: e.target.value }))}
-                                        placeholder="Contoh: NXKN3SN00123" className={`${inputCls} font-mono`} />
+                                        placeholder="Contoh: 0007468" className={`${inputCls} font-mono`} />
+                                    {laptopForm.serial_number.trim() !== "" && laptopForm.serial_number.replace(/\D/g, "").length !== 7 && (
+                                        <p className="text-[10px] text-amber-600 mt-1">⚠️ SN laptop biasanya 7 digit angka — cek lagi ya, tapi tetap bisa lanjut.</p>
+                                    )}
                                 </Field>
 
                                 <Field label="Sumber">
@@ -787,15 +776,17 @@ export default function AddUnitSnFirstModal({ categories, onClose, onCreated }: 
                                         className={`${inputCls} ${lockedField ? "bg-gray-100 text-gray-500" : ""}`} />
                                 </Field>
 
-                                <Field label="Kondisi Umum">
-                                    <input value={laptopForm.condition_note}
-                                        onChange={e => setLaptopForm(p => ({ ...p, condition_note: e.target.value }))}
-                                        className={inputCls} />
+                                <Field label="Harga Official">
+                                    <CurrencyInput value={(Number(laptopForm.selling_price) || 0) + 300000} onChange={() => { }} disabled
+                                        className={`${inputCls} bg-gray-100 text-gray-500 cursor-not-allowed`} />
+                                    <p className="text-[10px] text-gray-400 mt-1">Otomatis: Harga Jual + Rp 300.000</p>
                                 </Field>
 
-                                <Field label="Catatan">
-                                    <textarea rows={2} value={laptopForm.notes}
-                                        onChange={e => setLaptopForm(p => ({ ...p, notes: e.target.value }))} className={inputCls} />
+                                <Field label="Kondisi & Catatan">
+                                    <textarea rows={2} value={laptopForm.condition_note}
+                                        onChange={e => setLaptopForm(p => ({ ...p, condition_note: e.target.value }))}
+                                        placeholder="Kondisi barang, catatan tambahan, dll"
+                                        className={inputCls} />
                                 </Field>
 
                                 <div className="bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 text-[11px] text-amber-800 leading-snug">
@@ -854,11 +845,10 @@ export default function AddUnitSnFirstModal({ categories, onClose, onCreated }: 
                                         ] as const).map(o => (
                                             <button key={o.v} type="button"
                                                 onClick={() => setAccForm(p => ({ ...p, status: o.v }))}
-                                                className={`h-10 rounded-xl text-xs font-semibold border transition ${
-                                                    accForm.status === o.v
+                                                className={`h-10 rounded-xl text-xs font-semibold border transition ${accForm.status === o.v
                                                         ? o.activeCls
                                                         : "bg-white text-gray-500 border-gray-200 hover:bg-gray-50"
-                                                }`}>
+                                                    }`}>
                                                 {o.label}
                                             </button>
                                         ))}
@@ -989,23 +979,23 @@ export default function AddUnitSnFirstModal({ categories, onClose, onCreated }: 
                             <div className="grid grid-cols-2 gap-2">
                                 <button type="button" onClick={() => handleTipeChange("LAPTOP")}
                                     className={`h-10 rounded-xl text-sm font-semibold transition ${tipe === "LAPTOP" ? "bg-indigo-600 text-white shadow-md shadow-indigo-900/20" : "bg-gray-100 text-gray-600 hover:bg-gray-200"}`}>
-                                    💻 Laptop / PC
+                                    Laptop
                                 </button>
                                 <button type="button" onClick={() => handleTipeChange("AKSESORIS")}
                                     className={`h-10 rounded-xl text-sm font-semibold transition ${tipe === "AKSESORIS" ? "bg-indigo-600 text-white shadow-md shadow-indigo-900/20" : "bg-gray-100 text-gray-600 hover:bg-gray-200"}`}>
-                                    🔧 Aksesoris
+                                    Aksesoris
                                 </button>
                             </div>
                         </Field>
 
                         {/* Step 2: Kategori */}
                         <Field label="2. Kategori" required>
-                            <select className={inputCls} value={categoryId} onChange={e => { setCategoryId(e.target.value); setTargetFolderId(""); }}>
-                                <option value="">-- Pilih Kategori --</option>
-                                {filteredCategories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                            </select>
+                            <SearchableCategorySelect
+                                categories={filteredCategories}
+                                value={categoryId}
+                                onChange={(id) => { setCategoryId(id); setTargetFolderId(""); }}
+                            />
                         </Field>
-
                         {/* ⬅️ REVISI 2026-11-24: Dependency Step Cara Input SN & Nilai Default
                             diubah dari `targetFolderId` ke `categoryId`, karena Target Folder
                             sekarang dipindah ke paling bawah. User isi data unit dulu, baru
@@ -1342,6 +1332,19 @@ function Field({ label, children, required }: { label: string; children: React.R
     );
 }
 
+// Spec input: autocomplete (saran kata yang pernah ditulis) saat field bisa diedit;
+// kalau folder terkunci (Case A — identitas ikut folder), tampil disabled seperti sebelumnya.
+function SpecAutoInput({ acField, value, onChange, placeholder, locked }: {
+    acField: string; value: string; onChange: (v: string) => void; placeholder?: string; locked: boolean;
+}) {
+    if (locked) {
+        return <input disabled value={value} placeholder={placeholder}
+            className={`${inputCls} bg-gray-100 text-gray-500`} />;
+    }
+    return <AutocompleteInput field={acField} name={acField} value={value} onChange={onChange}
+        placeholder={placeholder} className={inputCls} />;
+}
+
 // Searchable dropdown untuk folder — ketik untuk filter, klik untuk pilih.
 function SearchableFolderSelect({
     folders, value, onChange, loading, placeholder, emptyText,
@@ -1409,6 +1412,72 @@ function SearchableFolderSelect({
                                     onClick={() => handleSelect(f.id)}
                                     className={`w-full text-left px-3 py-2 text-xs hover:bg-indigo-50 transition border-b border-gray-50 last:border-0 ${f.id === value ? "bg-indigo-50 font-semibold text-indigo-700" : "text-gray-700"}`}>
                                     {labelFolder(f)}
+                                </button>
+                            ))
+                        )}
+                    </div>
+                </>
+            )}
+        </div>
+    );
+}
+
+
+// Searchable dropdown untuk kategori — ketik untuk filter, klik untuk pilih.
+// Mirror SearchableFolderSelect, tapi untuk list Category (id + name).
+function SearchableCategorySelect({
+    categories, value, onChange, placeholder,
+}: {
+    categories: Category[];
+    value: string;
+    onChange: (id: string) => void;
+    placeholder?: string;
+}) {
+    const [query, setQuery] = useState("");
+    const [open, setOpen] = useState(false);
+
+    const selected = categories.find(c => c.id === value);
+    const filtered = query.trim() === ""
+        ? categories
+        : categories.filter(c => c.name.toLowerCase().includes(query.trim().toLowerCase()));
+
+    const handleSelect = (id: string) => {
+        onChange(id);
+        setOpen(false);
+        setQuery("");
+    };
+
+    return (
+        <div className="relative">
+            <input
+                type="text"
+                value={open ? query : (selected ? selected.name : "")}
+                onChange={e => { setQuery(e.target.value); setOpen(true); }}
+                onFocus={() => { if (!open) { setQuery(""); setOpen(true); } }}
+                placeholder={placeholder ?? "-- Pilih Kategori --"}
+                className={`${inputCls} relative z-30`}
+            />
+            {value && !open && (
+                <button type="button" onClick={(e) => { e.stopPropagation(); onChange(""); setQuery(""); }}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-red-500 text-xs z-10 w-5 h-5 flex items-center justify-center rounded-full hover:bg-red-50 transition"
+                    title="Kosongkan pilihan">
+                    ✕
+                </button>
+            )}
+            {open && (
+                <>
+                    <div className="fixed inset-0 z-10" onClick={() => { setOpen(false); setQuery(""); }} />
+                    <div className="absolute z-20 top-full left-0 right-0 mt-1 bg-white border border-gray-200 rounded-xl max-h-64 overflow-y-auto shadow-xl">
+                        {filtered.length === 0 ? (
+                            <p className="p-3 text-xs text-gray-400 text-center">
+                                {categories.length === 0 ? "Belum ada kategori" : `Tidak ada kategori cocok dengan "${query}"`}
+                            </p>
+                        ) : (
+                            filtered.map(c => (
+                                <button key={c.id} type="button"
+                                    onClick={() => handleSelect(c.id)}
+                                    className={`w-full text-left px-3 py-2 text-xs hover:bg-indigo-50 transition border-b border-gray-50 last:border-0 ${c.id === value ? "bg-indigo-50 font-semibold text-indigo-700" : "text-gray-700"}`}>
+                                    {c.name}
                                 </button>
                             ))
                         )}

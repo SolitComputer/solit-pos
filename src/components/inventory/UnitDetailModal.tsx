@@ -15,6 +15,7 @@ import { CurrencyInput } from "@/components/ui/CurrencyInputField";
 import ConditionChecklist from "@/components/inventory/ConditionChecklist";
 import { ConditionChecks, sanitizeConditionChecks } from "@/lib/conditionChecks";
 import MoveUnitModal from "@/components/inventory/MoveUnitModal";
+import AutocompleteInput from "@/components/ui/AutocompleteInput";
 
 export interface UnitDetailData {
     id: string;
@@ -27,7 +28,7 @@ export interface UnitDetailData {
     sparepart_cost?: number;
     selling_price: number;
     official_price?: number;
-       status: string;
+    status: string;
     branch?: "UTAMA" | "JOGJA" | null; // ⬅️ BARU
     notes: string;
     condition_checks?: ConditionChecks | null;
@@ -41,7 +42,9 @@ interface Props {
     laptopMeta?: string;
     /** Spesifikasi model untuk ditampilkan di dalam modal (CPU, RAM, GPU, dst) */
     laptopSpecs?: { label: string; value?: string | null }[];
-       /** Full Access → boleh toggle mode Edit (dipakai untuk tombol "Info Laptop") */
+    /** Kategori barang (read-only display — point 2 field standar) */
+    category?: string | null;
+    /** Full Access → boleh toggle mode Edit (dipakai untuk tombol "Info Laptop") */
     canEdit: boolean;
     /** Boleh tambah unit baru & edit data unit (SN, harga, dst). Default ke
      *  `canEdit` kalau tidak diisi, supaya pemanggil lama (halaman Units, dll)
@@ -113,7 +116,7 @@ const inputCls =
 const OFFICIAL_PRICE_MARKUP = 300_000;
 
 export default function UnitDetailModal({
-    unit, laptopName, laptopMeta, laptopSpecs, canEdit, canManageUnit, canSeePrivate, canEditChecklist = false,
+    unit, laptopName, laptopMeta, laptopSpecs, category, canEdit, canManageUnit, canSeePrivate, canEditChecklist = false,
     canMoveUnit = false, onClose, onSaved, onEditLaptop,
     defaultSellingPrice, onCreated, onMoved, onBack,
 }: Props) {
@@ -137,7 +140,7 @@ export default function UnitDetailModal({
         sparepart_cost: String(unit.sparepart_cost ?? 0),
         selling_price: String(unit.selling_price ?? 0),
         official_price: String(unit.official_price ?? 0),
-              status: unit.status ?? "SIAP_JUAL",
+        status: unit.status ?? "SIAP_JUAL",
         branch: unit.branch ?? "", // ⬅️ BARU
         notes: unit.notes ?? "",
         kelengkapan: unit.kelengkapan ?? "",
@@ -182,7 +185,7 @@ export default function UnitDetailModal({
     const modalNow = isEditing ? Number(form.purchase_price) || 0 : (unit.purchase_price ?? 0);
     const sparepartNow = isEditing ? Number(form.sparepart_cost) || 0 : (unit.sparepart_cost ?? 0);
     const jualNow = isEditing ? Number(form.selling_price) || 0 : (unit.selling_price ?? 0);
-   const officialNow = isEditing ? jualNow + OFFICIAL_PRICE_MARKUP : (unit.official_price ?? 0);
+    const officialNow = isEditing ? jualNow + OFFICIAL_PRICE_MARKUP : (unit.official_price ?? 0);
     const totalModal = modalNow + sparepartNow;
     const margin = jualNow - totalModal;
     const marginPct = totalModal > 0 ? (margin / totalModal) * 100 : 0;
@@ -194,7 +197,7 @@ export default function UnitDetailModal({
             const res = await fetch(`/api/units/${unit.id}`, {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
-                               body: JSON.stringify({
+                body: JSON.stringify({
                     serial_number: form.serial_number.trim(),
                     grade: form.grade,
                     condition_note: form.condition_note,
@@ -206,7 +209,7 @@ export default function UnitDetailModal({
                     sparepart_cost: Number(form.sparepart_cost) || 0,
                     selling_price: Number(form.selling_price) || 0,
                     official_price: (Number(form.selling_price) || 0) + OFFICIAL_PRICE_MARKUP,
-                                      status: form.status,
+                    status: form.status,
                     branch: form.branch || null, // ⬅️ BARU
                     notes: form.notes,
                     kelengkapan: form.kelengkapan,
@@ -265,7 +268,7 @@ export default function UnitDetailModal({
     const specs = (laptopSpecs ?? []).filter(s => s.value);
 
     return (
-       <div className="fixed inset-0 z-[10000] flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div className="fixed inset-0 z-[10000] flex items-end sm:items-center justify-center p-0 sm:p-4">
             <div className="absolute inset-0 bg-black/50 backdrop-blur-md" onClick={() => !saving && !addSaving && onClose()} />
 
             <div className="relative bg-white w-full sm:max-w-xl rounded-t-2xl sm:rounded-2xl shadow-2xl flex flex-col max-h-[92dvh] overflow-hidden">
@@ -313,6 +316,9 @@ export default function UnitDetailModal({
                                     <Field label="Serial Number" required>
                                         <input value={addForm.serial_number} onChange={e => setAdd("serial_number", e.target.value)}
                                             placeholder="Masukkan SN unit baru" className={`${inputCls} font-mono`} autoFocus />
+                                        {addForm.serial_number.trim() !== "" && addForm.serial_number.replace(/\D/g, "").length !== 7 && (
+                                            <p className="text-[10px] text-amber-600 mt-1">⚠️ SN laptop biasanya 7 digit angka — cek lagi ya, tapi tetap bisa lanjut.</p>
+                                        )}
                                     </Field>
                                     <div className="grid grid-cols-2 gap-3">
                                         <Field label="Grade">
@@ -330,9 +336,9 @@ export default function UnitDetailModal({
                                             </select>
                                         </Field>
                                     </div>
-                                    <Field label="Kondisi Fisik">
-                                        <textarea rows={2} value={addForm.condition_note} onChange={e => setAdd("condition_note", e.target.value)}
-                                            placeholder="Lecet di sudut kiri, baterai 80%, engsel goyang..."
+                                    <Field label="Kondisi & Catatan">
+                                        <textarea rows={3} value={addForm.condition_note} onChange={e => setAdd("condition_note", e.target.value)}
+                                            placeholder="Lecet di sudut kiri, baterai 80%, engsel goyang, catatan tambahan..."
                                             className={`${inputCls} h-auto py-2.5 resize-none`} />
                                     </Field>
                                 </div>
@@ -342,7 +348,8 @@ export default function UnitDetailModal({
                                 <Section title="Asal & Keuangan Unit">
                                     <div className="space-y-3">
                                         <Field label="Sumber Barang">
-                                            <input value={addForm.source} onChange={e => setAdd("source", e.target.value)}
+                                            <AutocompleteInput field="source" name="source" value={addForm.source}
+                                                onChange={v => setAdd("source", v)}
                                                 placeholder="Supplier Jakarta, Tukar Tambah, Lelang..." className={inputCls} />
                                         </Field>
                                         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
@@ -359,7 +366,7 @@ export default function UnitDetailModal({
                                                     onChange={(v) => setAdd("selling_price", String(v))} className={`${inputCls} tabular-nums`} />
                                             </Field>
                                             <Field label="Harga Official">
-                                                <CurrencyInput value={(Number(addForm.selling_price) || 0) + OFFICIAL_PRICE_MARKUP} onChange={() => {}} disabled
+                                                <CurrencyInput value={(Number(addForm.selling_price) || 0) + OFFICIAL_PRICE_MARKUP} onChange={() => { }} disabled
                                                     className={`${inputCls} tabular-nums bg-gray-100 text-gray-500 cursor-not-allowed`} />
                                                 <p className="text-[10px] text-gray-400 mt-1">Otomatis: Harga Setor + Rp 300.000</p>
                                             </Field>
@@ -371,11 +378,6 @@ export default function UnitDetailModal({
                             <Section title="Kelengkapan">
                                 <input value={addForm.kelengkapan} onChange={e => setAdd("kelengkapan", e.target.value)}
                                     placeholder="Contoh: Dus, charger, tas, mouse..." className={inputCls} />
-                            </Section>
-
-                            <Section title="Catatan Tambahan">
-                                <textarea rows={2} value={addForm.notes} onChange={e => setAdd("notes", e.target.value)}
-                                    className={`${inputCls} h-auto py-2.5 resize-none`} />
                             </Section>
 
                             {addError && (
@@ -391,8 +393,13 @@ export default function UnitDetailModal({
                             <div className="rounded-2xl bg-gray-50 border border-gray-100 p-4">
                                 <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-1.5">Serial Number</p>
                                 {isEditing ? (
-                                    <input value={form.serial_number} onChange={e => set("serial_number", e.target.value)}
-                                        className={`${inputCls} font-mono bg-white`} autoFocus />
+                                    <>
+                                        <input value={form.serial_number} onChange={e => set("serial_number", e.target.value)}
+                                            className={`${inputCls} font-mono bg-white`} autoFocus />
+                                        {form.serial_number.trim() !== "" && form.serial_number.replace(/\D/g, "").length !== 7 && (
+                                            <p className="text-[10px] text-amber-600 mt-1">⚠️ SN laptop biasanya 7 digit angka — cek lagi ya, tapi tetap bisa lanjut.</p>
+                                        )}
+                                    </>
                                 ) : (
                                     <code className="inline-block font-mono text-sm text-gray-900 bg-white border border-gray-200 px-3 py-1.5 rounded-lg select-all">
                                         {unit.serial_number}
@@ -420,6 +427,18 @@ export default function UnitDetailModal({
                                     </div>
                                 )}
                             </div>
+
+                            {/* ── Tipe & Kategori (read-only — cuma bisa diubah di Tambah Unit) ── */}
+                            <Section title="Tipe & Kategori">
+                                <div className="grid grid-cols-2 gap-3">
+                                    <Field label="Tipe Barang">
+                                        <input value="Laptop" readOnly className={`${inputCls} bg-gray-100 text-gray-500 cursor-not-allowed`} />
+                                    </Field>
+                                    <Field label="Kategori">
+                                        <input value={category ?? "—"} readOnly className={`${inputCls} bg-gray-100 text-gray-500 cursor-not-allowed`} />
+                                    </Field>
+                                </div>
+                            </Section>
 
                             {/* Spesifikasi model */}
                             {specs.length > 0 && (
@@ -449,7 +468,7 @@ export default function UnitDetailModal({
                                                 )}
                                             </select>
                                         </Field>
-                                                                             {canSeePrivate && (
+                                        {canSeePrivate && (
                                             <Field label="Grade">
                                                 <select value={form.grade} onChange={e => set("grade", e.target.value)} className={inputCls}>
                                                     <option value="A">Grade A — Sempurna</option>
@@ -479,7 +498,8 @@ export default function UnitDetailModal({
                                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                             <Field label="Sumber Barang">
                                                 {isEditing ? (
-                                                    <input value={form.source} onChange={e => set("source", e.target.value)}
+                                                    <AutocompleteInput field="source" name="source" value={form.source}
+                                                        onChange={v => set("source", v)}
                                                         placeholder="Supplier Jakarta, Tukar Tambah, Lelang..." className={inputCls} />
                                                 ) : (
                                                     <p className="text-sm text-gray-800 font-medium">
@@ -515,7 +535,7 @@ export default function UnitDetailModal({
                                                     <p className="text-sm font-semibold text-gray-800 tabular-nums">{fmt(sparepartNow)}</p>
                                                 )}
                                             </Field>
-                                           <Field label="Harga Setor">
+                                            <Field label="Harga Setor">
                                                 {isEditing ? (
                                                     <CurrencyInput value={Number(form.selling_price) || 0}
                                                         onChange={(v) => set("selling_price", String(v))} className={`${inputCls} tabular-nums`} />
@@ -552,29 +572,17 @@ export default function UnitDetailModal({
                                     </Section>
 
                                     <Section title="Kondisi & Catatan">
-                                        <div className="space-y-3">
-                                            <Field label="Kondisi Fisik">
-                                                {isEditing ? (
-                                                    <textarea rows={2} value={form.condition_note} onChange={e => set("condition_note", e.target.value)}
-                                                        placeholder="Lecet di sudut kiri, baterai 80%, engsel goyang..."
-                                                        className={`${inputCls} h-auto py-2.5 resize-none`} />
-                                                ) : (
-                                                    <p className="text-sm text-gray-700 leading-relaxed">
-                                                        {unit.condition_note || <span className="text-gray-300">Belum diisi</span>}
-                                                    </p>
-                                                )}
-                                            </Field>
-                                            <Field label="Catatan Tambahan">
-                                                {isEditing ? (
-                                                    <textarea rows={2} value={form.notes} onChange={e => set("notes", e.target.value)}
-                                                        className={`${inputCls} h-auto py-2.5 resize-none`} />
-                                                ) : (
-                                                    <p className="text-sm text-gray-700 leading-relaxed">
-                                                        {unit.notes || <span className="text-gray-300">Belum diisi</span>}
-                                                    </p>
-                                                )}
-                                            </Field>
-                                        </div>
+                                        <Field label="Kondisi Fisik & Catatan">
+                                            {isEditing ? (
+                                                <textarea rows={3} value={form.condition_note} onChange={e => set("condition_note", e.target.value)}
+                                                    placeholder="Lecet di sudut kiri, baterai 80%, engsel goyang, catatan tambahan..."
+                                                    className={`${inputCls} h-auto py-2.5 resize-none`} />
+                                            ) : (
+                                                <p className="text-sm text-gray-700 leading-relaxed">
+                                                    {unit.condition_note || <span className="text-gray-300">Belum diisi</span>}
+                                                </p>
+                                            )}
+                                        </Field>
                                     </Section>
 
                                     {!isEditing && (
@@ -668,7 +676,7 @@ export default function UnitDetailModal({
                                     Pindah Unit
                                 </button>
                             )}
-                                                        {/*  Tambah unit baru TETAP DI DALAM pop-up ini (bukan navigasi ke
+                            {/*  Tambah unit baru TETAP DI DALAM pop-up ini (bukan navigasi ke
                                 halaman Units) — supaya saat stok = 1, popup ini jadi satu-satunya
                                 tempat yang dibutuhkan untuk lihat, edit, maupun tambah unit. */}
 

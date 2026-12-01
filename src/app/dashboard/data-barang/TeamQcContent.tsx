@@ -27,6 +27,7 @@ interface QcUnit {
   qc_status: string;
   status: string;
   branch: string | null;
+  category: string | null; // ⬅️ BARU: untuk tampil Tipe & Kategori read-only
   condition_checks?: ConditionChecks | null; // Tes Kondisi (opsional)
   created_at: string;
   missing_fields: string[];
@@ -60,12 +61,12 @@ const OFFICIAL_PRICE_MARKUP = 300_000;
 type FormShape = {
   serial_number: string; grade: string; source: string; condition_note: string;
   purchase_price: string; sparepart_cost: string; selling_price: string; official_price: string;
-  brand: string; cpu: string; ram: string; storage: string; laptop_name: string;
+  brand: string; cpu: string; ram: string; storage: string; gpu: string; display: string; laptop_name: string;
   branch: "" | "UTAMA" | "JOGJA"; // ⬅️ BARU: WAJIB — user pilih di QC modal
 };
 function QcInputField({
   label, name, type = "text", required = false, form, setForm, readOnly = false, hint,
-  autocompleteField,
+  autocompleteField, selectOptions, currency = false, warning,
 }: {
   label: string;
   name: keyof FormShape;
@@ -73,13 +74,12 @@ function QcInputField({
   required?: boolean;
   form: FormShape;
   setForm: React.Dispatch<React.SetStateAction<FormShape>>;
-  readOnly?: boolean;   // ⬅️ BARU: field auto, tidak bisa diketik manual
-  hint?: string;        // ⬅️ BARU: teks kecil di bawah input
-  // ⬅️ BARU: kalau diisi, input pakai AutocompleteInput yang narik saran dari
-  // /api/suggestions?field=<autocompleteField>. Dipakai di field teks yang
-  // sering berulang (source, brand, cpu, ram, storage, laptop_name,
-  // condition_note). Field angka & readOnly tidak pakai autocomplete.
+  readOnly?: boolean;
+  hint?: string;
   autocompleteField?: string;
+  selectOptions?: { value: string; label: string }[]; // ⬅️ BARU: render <select> (mis. Grade A/B/C)
+  currency?: boolean; // ⬅️ BARU: input angka diformat ribuan (1000 → 1.000), state simpan digit saja
+  warning?: string;   // ⬅️ BARU: peringatan non-blocking (amber), mis. SN bukan 7 digit
 }) {
   const isEmpty = form[name].trim() === "";
   const inputCls = `w-full h-10 border rounded-xl px-3 text-sm transition focus:outline-none ${
@@ -90,12 +90,36 @@ function QcInputField({
         }`
   }`;
 
+  // Mode currency: state simpan digit-only, tampilan diformat "1.000".
+  const digits = currency ? form[name].replace(/\D/g, "") : "";
+  const currencyDisplay = digits ? Number(digits).toLocaleString("id-ID") : "";
+
   return (
     <div>
       <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-widest mb-1.5">
         {label}{required && <span className="text-red-400 ml-0.5">*</span>}
       </label>
-      {autocompleteField && !readOnly ? (
+
+      {selectOptions ? (
+        <select
+          value={form[name]}
+          disabled={readOnly}
+          onChange={(e) => setForm(f => ({ ...f, [name]: e.target.value }))}
+          className={inputCls}
+        >
+          <option value="">-- Pilih --</option>
+          {selectOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </select>
+      ) : currency ? (
+        <input
+          type="text"
+          inputMode="numeric"
+          value={currencyDisplay}
+          readOnly={readOnly}
+          onChange={(e) => { if (!readOnly) setForm(f => ({ ...f, [name]: e.target.value.replace(/\D/g, "") })); }}
+          className={inputCls}
+        />
+      ) : autocompleteField && !readOnly ? (
         <AutocompleteInput
           field={autocompleteField}
           name={name}
@@ -112,6 +136,8 @@ function QcInputField({
           className={inputCls}
         />
       )}
+
+      {warning && <p className="text-[10px] text-amber-600 mt-1">⚠️ {warning}</p>}
       {hint && <p className="text-[10px] text-gray-400 mt-1">{hint}</p>}
     </div>
   );
@@ -139,6 +165,8 @@ function QcEditModal({
     cpu: unit.laptop.cpu ?? "",
     ram: unit.laptop.ram ?? "",
     storage: unit.laptop.storage ?? "",
+    gpu: unit.laptop.gpu ?? "",
+    display: unit.laptop.display ?? "",
     laptop_name: unit.laptop.laptop_name ?? "",
     // ⬅️ BARU: pre-fill dari unit; "" supaya user wajib pilih kalau belum ada.
     branch: (unit.branch === "UTAMA" || unit.branch === "JOGJA") ? unit.branch : "",
@@ -197,6 +225,8 @@ function QcEditModal({
         cpu: form.cpu.trim() || null,
         ram: form.ram.trim() || null,
         storage: form.storage.trim() || null,
+        gpu: form.gpu.trim() || null,
+        display: form.display.trim() || null,
         laptop_name: form.laptop_name.trim() || null,
         // ⬅️ BARU: Cabang (sudah divalidasi WAJIB di atas, pasti UTAMA/JOGJA).
         branch: form.branch,
@@ -315,6 +345,20 @@ function QcEditModal({
             </div>
           )}
 
+          {/* ── Tipe & Kategori (read-only — cuma bisa diubah di Tambah Unit) ── */}
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-widest mb-1.5">Tipe Barang</label>
+              <input value="Laptop" readOnly
+                className="w-full h-10 border border-gray-200 rounded-xl px-3 text-sm bg-gray-100 text-gray-500 cursor-not-allowed" />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-widest mb-1.5">Kategori</label>
+              <input value={unit.category ?? "—"} readOnly
+                className="w-full h-10 border border-gray-200 rounded-xl px-3 text-sm bg-gray-100 text-gray-500 cursor-not-allowed" />
+            </div>
+          </div>
+
           {/* ── Model Fields ── */}
           <div>
             <h3 className="text-xs font-bold text-gray-700 mb-3 flex items-center gap-2">
@@ -322,11 +366,13 @@ function QcEditModal({
             </h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {/* Field teks yang sering berulang dapat autocomplete dari /api/suggestions. */}
-              <QcInputField label="Nama Laptop" name="laptop_name" required autocompleteField="laptop_name" form={form} setForm={setForm} />
+                      <QcInputField label="Nama Laptop" name="laptop_name" required autocompleteField="laptop_name" form={form} setForm={setForm} />
               <QcInputField label="Brand" name="brand" required autocompleteField="brand" form={form} setForm={setForm} />
               <QcInputField label="CPU" name="cpu" required autocompleteField="cpu" form={form} setForm={setForm} />
               <QcInputField label="RAM" name="ram" required autocompleteField="ram" form={form} setForm={setForm} />
               <QcInputField label="Storage" name="storage" required autocompleteField="storage" form={form} setForm={setForm} />
+              <QcInputField label="GPU" name="gpu" autocompleteField="gpu" form={form} setForm={setForm} />
+              <QcInputField label="Display" name="display" autocompleteField="display" form={form} setForm={setForm} />
             </div>
           </div>
 
@@ -365,14 +411,17 @@ function QcEditModal({
             </h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {/* Serial Number: tidak pakai autocomplete — SN harus unik. */}
-              <QcInputField label="Serial Number" name="serial_number" required form={form} setForm={setForm} />
-              <QcInputField label="Grade (A/B/C)" name="grade" required autocompleteField="grade" form={form} setForm={setForm} />
+                      <QcInputField label="Serial Number" name="serial_number" required form={form} setForm={setForm}
+                warning={form.serial_number.trim() !== "" && form.serial_number.replace(/\D/g, "").length !== 7
+                  ? "SN laptop biasanya 7 digit angka — cek lagi ya, tapi tetap bisa lanjut." : undefined} />
+              <QcInputField label="Grade" name="grade" required form={form} setForm={setForm}
+                selectOptions={[{ value: "A", label: "Grade A" }, { value: "B", label: "Grade B" }, { value: "C", label: "Grade C" }]} />
               <QcInputField label="Sumber" name="source" required autocompleteField="source" form={form} setForm={setForm} />
-              <QcInputField label="Harga Modal (Rp)" name="purchase_price" type="number" required form={form} setForm={setForm} />
+              <QcInputField label="Harga Modal (Rp)" name="purchase_price" currency required form={form} setForm={setForm} />
               {/* Biaya Sparepart: OPSIONAL per 2026-11-19 — unit mulus boleh kosong. */}
-              <QcInputField label="Biaya Sparepart (Rp)" name="sparepart_cost" type="number" form={form} setForm={setForm} />
-              <QcInputField label="Harga Setor (Rp)" name="selling_price" type="number" required form={form} setForm={setForm} />
-                          <QcInputField label="Harga Official (Rp)" name="official_price" type="number" required readOnly hint="Otomatis: Harga Setor + Rp 300.000" form={form} setForm={setForm} />
+              <QcInputField label="Biaya Sparepart (Rp)" name="sparepart_cost" currency form={form} setForm={setForm} />
+              <QcInputField label="Harga Setor (Rp)" name="selling_price" currency required form={form} setForm={setForm} />
+              <QcInputField label="Harga Official (Rp)" name="official_price" currency required readOnly hint="Otomatis: Harga Setor + Rp 300.000" form={form} setForm={setForm} />
               <div className="md:col-span-2">
                 {/* Kondisi & Catatan: OPSIONAL per 2026-11-19 — gak semua unit butuh catatan. */}
                 <QcInputField label="Kondisi & Catatan" name="condition_note" autocompleteField="condition_note" form={form} setForm={setForm} />

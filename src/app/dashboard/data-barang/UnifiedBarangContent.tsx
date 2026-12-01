@@ -3152,6 +3152,7 @@ export default function UnifiedBarangContent() {
                 <UnitDetailModal
                     unit={unitDetailTarget.unit}
                     laptopName={unitDetailTarget.row.nama}
+                    category={unitDetailTarget.row.kategori}
                     laptopMeta={[unitDetailTarget.row.brand, unitDetailTarget.row.cpu, unitDetailTarget.row.ram, unitDetailTarget.row.storage].filter(Boolean).join(" · ")}
                     laptopSpecs={[
                         { label: "Brand", value: unitDetailTarget.row.brand },

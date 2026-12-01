@@ -35,7 +35,7 @@ async function getHandler(_req: NextRequest, _ctx: unknown, _user: AuthUser) {
         *,
         laptop:laptops (
           id, laptop_name, brand, cpu, ram, storage, gpu, display,
-          condition_note, selling_price
+          condition_note, selling_price, category
         )
       `)
       .eq("qc_status", "NEEDS_QC")
@@ -60,6 +60,7 @@ async function getHandler(_req: NextRequest, _ctx: unknown, _user: AuthUser) {
       return {
         ...u,
         laptop: effectiveLaptop,
+        category: u.laptop?.category ?? u.category ?? null,
         is_sn_lepas: u.laptop_id === null,
         missing_fields: getMissingQcFields(
           u as unknown as import("@/lib/qcCriteria").LaptopUnitForQc,
