@@ -173,60 +173,114 @@ export default function CashflowPribadiClient() {
           </button>
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-3 gap-3 md:gap-4">
-          <div className="col-span-2 md:col-span-1 relative overflow-hidden rounded-2xl bg-gradient-to-br from-indigo-600 via-indigo-700 to-purple-700 text-white p-4 sm:p-5 shadow-lg shadow-indigo-500/20">
-            <div className="absolute -right-6 -top-6 w-24 h-24 bg-white/10 rounded-full blur-xl" />            <p className="text-xs uppercase tracking-wider text-indigo-100/80 font-semibold">Saldo</p>
-            <p className={`text-2xl sm:text-3xl font-bold mt-2 break-words ${balance < 0 ? "text-rose-200" : "text-white"}`}>
+         {/* HP: kartu hero menyatu — saldo + pemasukan + pengeluaran */}
+        <div className="md:hidden relative overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-600 via-indigo-700 to-purple-700 text-white p-5 shadow-lg shadow-indigo-500/25">
+          <div className="absolute -right-8 -top-8 w-32 h-32 bg-white/10 rounded-full blur-2xl" />
+          <p className="text-[11px] uppercase tracking-widest text-indigo-100/80 font-semibold">Saldo saat ini</p>
+          <p className={`text-3xl font-bold mt-1 break-words ${balance < 0 ? "text-rose-200" : "text-white"}`}>
+            {formatIDR(balance)}
+          </p>
+          <p className="text-[11px] text-indigo-100/70 mt-1">
+            s/d akhir {formatMonthLabel(period)} · saldo awal {formatIDR(openingBalance)}
+          </p>
+          <div className="mt-4 grid grid-cols-2 gap-3">
+            <div className="rounded-2xl bg-white/15 backdrop-blur px-3 py-2.5 min-w-0">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-200">
+                <span className="w-5 h-5 rounded-full bg-emerald-400/25 flex items-center justify-center flex-shrink-0">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M12 19V5" /><path d="M5 12l7-7 7 7" /></svg>
+                </span>
+                Pemasukan
+              </div>
+              <p className="text-[15px] font-bold mt-1 truncate">{formatIDR(income)}</p>
+            </div>
+            <div className="rounded-2xl bg-white/15 backdrop-blur px-3 py-2.5 min-w-0">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-rose-200">
+                <span className="w-5 h-5 rounded-full bg-rose-400/25 flex items-center justify-center flex-shrink-0">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14" /><path d="M19 12l-7 7-7-7" /></svg>
+                </span>
+                Pengeluaran
+              </div>
+              <p className="text-[15px] font-bold mt-1 truncate">{formatIDR(expense)}</p>
+            </div>
+          </div>
+        </div>
+
+        {/* Desktop: grid 3 kartu (seperti semula) */}
+        <div className="hidden md:grid grid-cols-3 gap-4">
+          <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-indigo-600 via-indigo-700 to-purple-700 text-white p-5 shadow-lg shadow-indigo-500/20">
+            <div className="absolute -right-6 -top-6 w-24 h-24 bg-white/10 rounded-full blur-xl" />
+            <p className="text-xs uppercase tracking-wider text-indigo-100/80 font-semibold">Saldo</p>
+            <p className={`text-3xl font-bold mt-2 break-words ${balance < 0 ? "text-rose-200" : "text-white"}`}>
               {formatIDR(balance)}
             </p>
             <p className="text-xs text-indigo-100/70 mt-2">
               s/d akhir {formatMonthLabel(period)} · Saldo awal bulan {formatIDR(openingBalance)}
             </p>
           </div>
-
-          <div className="bg-white rounded-2xl p-4 md:p-5 shadow-sm border border-slate-100">
+          <div className="bg-white rounded-2xl p-5 shadow-sm border border-slate-100">
             <div className="flex items-center gap-2 mb-2">
               <div className="w-8 h-8 rounded-full bg-emerald-50 flex items-center justify-center">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#10b981" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M12 19V5" /><path d="M5 12l7-7 7 7" />
-                </svg>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#10b981" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 19V5" /><path d="M5 12l7-7 7 7" /></svg>
               </div>
               <p className="text-xs uppercase tracking-wider text-slate-500 font-semibold">Pemasukan</p>
             </div>
-            <p className="text-base sm:text-xl md:text-2xl font-bold text-emerald-600 truncate">{formatIDR(income)}</p>
+            <p className="text-2xl font-bold text-emerald-600 truncate">{formatIDR(income)}</p>
           </div>
-
-          <div className="bg-white rounded-2xl p-4 md:p-5 shadow-sm border border-slate-100">
+          <div className="bg-white rounded-2xl p-5 shadow-sm border border-slate-100">
             <div className="flex items-center gap-2 mb-2">
               <div className="w-8 h-8 rounded-full bg-rose-50 flex items-center justify-center">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#ef4444" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M12 5v14" /><path d="M19 12l-7 7-7-7" />
-                </svg>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#ef4444" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14" /><path d="M19 12l-7 7-7-7" /></svg>
               </div>
               <p className="text-xs uppercase tracking-wider text-slate-500 font-semibold">Pengeluaran</p>
             </div>
-            <p className="text-base sm:text-xl md:text-2xl font-bold text-rose-600 truncate">{formatIDR(expense)}</p>
+            <p className="text-2xl font-bold text-rose-600 truncate">{formatIDR(expense)}</p>
           </div>
         </div>
 
         {/* ── Period & Filter ──────────────────────────────────────────── */}
-        <div className="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
-          <div className="flex flex-col sm:flex-row gap-2 sm:items-center">
-            <div className="flex items-center gap-2 w-full sm:w-auto">
+        {/* HP: pemilih bulan (pill) + filter segmented */}
+        <div className="md:hidden space-y-2">
+          <div className="flex items-center gap-1 bg-white rounded-2xl p-1.5 shadow-sm border border-slate-100">
+            <button type="button" onClick={goPrevMonth} aria-label="Bulan sebelumnya" className="w-9 h-9 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center active:scale-95 transition flex-shrink-0">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
+            </button>
+            <input
+              type="month" value={period} max={currentMonthWIB()}
+              onChange={(e) => handleMonthChange(e.target.value)}
+              aria-label="Pilih bulan"
+              className="flex-1 min-w-0 text-center text-sm font-semibold text-slate-900 bg-transparent outline-none"
+            />
+            <button type="button" onClick={goNextMonth} disabled={isCurrentMonth} aria-label="Bulan berikutnya" className="w-9 h-9 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center active:scale-95 transition disabled:opacity-40 disabled:cursor-not-allowed flex-shrink-0">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 18l6-6-6-6" /></svg>
+            </button>
+          </div>
+          <div className="grid grid-cols-3 gap-1 p-1 bg-white rounded-2xl shadow-sm border border-slate-100">
+            {([["all", "Semua"], ["income", "Masuk"], ["expense", "Keluar"]] as const).map(([val, label]) => (
+              <button
+                key={val}
+                type="button"
+                onClick={() => setFilterType(val)}
+                className={`h-9 rounded-xl text-[13px] font-semibold transition ${filterType === val ? "bg-indigo-600 text-white shadow-sm shadow-indigo-500/30" : "text-slate-500 active:bg-slate-50"}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Desktop: periode & filter (seperti semula) */}
+        <div className="hidden md:block bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
+          <div className="flex flex-row gap-2 items-center">
+            <div className="flex items-center gap-2 w-auto">
               <button type="button" onClick={goPrevMonth} aria-label="Bulan sebelumnya" className="p-2 bg-slate-100 text-slate-700 rounded-lg hover:bg-slate-200 transition">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
               </button>
-              <input
-                type="month" value={period} max={currentMonthWIB()}
-                onChange={(e) => handleMonthChange(e.target.value)}
-                aria-label="Pilih bulan"
-                className="flex-1 sm:flex-none min-w-0 px-3 py-1.5 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500/20 outline-none"
-              />
+              <input type="month" value={period} max={currentMonthWIB()} onChange={(e) => handleMonthChange(e.target.value)} aria-label="Pilih bulan" className="min-w-0 px-3 py-1.5 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500/20 outline-none" />
               <button type="button" onClick={goNextMonth} disabled={isCurrentMonth} aria-label="Bulan berikutnya" className="p-2 bg-slate-100 text-slate-700 rounded-lg hover:bg-slate-200 transition disabled:opacity-40 disabled:cursor-not-allowed">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 18l6-6-6-6" /></svg>
               </button>
             </div>
-            <select value={filterType} onChange={(e) => setFilterType(e.target.value as "all" | CashflowType)} className="w-full sm:w-auto sm:ml-auto px-3 py-1.5 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500/20 outline-none">
+            <select value={filterType} onChange={(e) => setFilterType(e.target.value as "all" | CashflowType)} className="ml-auto px-3 py-1.5 text-sm border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500/20 outline-none">
               <option value="all">Semua</option>
               <option value="income">Pemasukan</option>
               <option value="expense">Pengeluaran</option>
@@ -296,20 +350,22 @@ export default function CashflowPribadiClient() {
                       </svg>
                     </div>
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-semibold text-slate-900 truncate">
-                          {tx.category?.name ?? "Tanpa Kategori"}
-                        </span>
-                        <span className="text-[10px] uppercase tracking-wider font-semibold text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded">
+                      {/* Nama kategori — baris sendiri, full width biar gak kepotong */}
+                      <p className="text-sm font-semibold text-slate-900 truncate">
+                        {tx.category?.name ?? "Tanpa Kategori"}
+                      </p>
+                      {/* Baris meta: badge metode + deskripsi */}
+                      <div className="flex items-center gap-1.5 mt-0.5">
+                        <span className="text-[10px] uppercase tracking-wider font-semibold text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded flex-shrink-0">
                           {tx.payment_method}
                         </span>
+                        {tx.description && (
+                          <span className="text-xs text-slate-500 truncate flex-1 min-w-0">{tx.description}</span>
+                        )}
                       </div>
-                      {tx.description && (
-                        <p className="text-xs text-slate-500 truncate mt-0.5">{tx.description}</p>
-                      )}
                       <p className="text-[11px] text-slate-400 mt-0.5">{tx.transaction_date}</p>
                     </div>
-                    <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
+                    <div className="flex flex-col items-end gap-1.5 sm:flex-row sm:items-center sm:gap-2 flex-shrink-0">
                       <span className={`text-sm font-bold whitespace-nowrap ${tx.type === "income" ? "text-emerald-600" : "text-rose-600"}`}>
                         {tx.type === "income" ? "+" : "-"}{formatIDR(tx.amount)}
                       </span>

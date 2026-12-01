@@ -29,6 +29,20 @@ interface SocialUser {
 }
 const CLIP_LENGTH = 15; // durasi klip lagu — 15 detik (preview iTunes)
 
+// Deteksi dark mode (html.dark) untuk warna inline yang tak terjangkau globals.css
+function useIsDark() {
+    const [isDark, setIsDark] = useState(false);
+    useEffect(() => {
+        const el = document.documentElement;
+        const update = () => setIsDark(el.classList.contains("dark"));
+        update();
+        const obs = new MutationObserver(update);
+        obs.observe(el, { attributes: true, attributeFilter: ["class"] });
+        return () => obs.disconnect();
+    }, []);
+    return isDark;
+}
+
 function getInitials(name: string) {
     return name.split(" ").slice(0, 2).map((w) => w[0]).join("").toUpperCase();
 }
@@ -61,6 +75,7 @@ function describeUser(u: SocialUser): string {
 
 export default function SocialFeed() {
     const { openChat } = useChatContext();
+    const isDark = useIsDark();
     const [me, setMe] = useState<{ id: string; name: string } | null>(null);
     const [users, setUsers] = useState<SocialUser[]>([]);
     const [loading, setLoading] = useState(true);
@@ -243,7 +258,7 @@ export default function SocialFeed() {
                         onChange={(e) => setSearch(e.target.value)}
                         placeholder="Cari nama rekan kerja..."
                         className="w-full h-11 rounded-2xl pl-9 pr-4 text-sm font-medium border focus:outline-none focus:ring-2 focus:ring-violet-400/30 bg-white"
-                        style={{ borderColor: "#e8ecf5", color: "#334155" }}
+                        style={{ borderColor: isDark ? "#22324a" : "#e8ecf5", color: isDark ? "#f1f5f9" : "#334155" }}
                     />
                 </div>
 
@@ -282,7 +297,7 @@ export default function SocialFeed() {
                                             className="w-11 h-11 rounded-full flex items-center justify-center text-white text-xs font-black overflow-hidden"
                                             style={{
                                                 background: "linear-gradient(135deg, #6366f1, #8b5cf6)",
-                                                boxShadow: hasActiveStory(u) ? "0 0 0 2px #fff, 0 0 0 4px #a78bfa" : "none",
+                                                boxShadow: hasActiveStory(u) ? (isDark ? "0 0 0 2px #101827, 0 0 0 4px #a78bfa" : "0 0 0 2px #fff, 0 0 0 4px #a78bfa") : "none",
                                             }}
                                         >
                                             {u.profile_photo_url
@@ -314,7 +329,7 @@ export default function SocialFeed() {
                                         onClick={(e) => { e.stopPropagation(); handleChat(u); }}
                                         title={`Chat dengan ${u.name}`}
                                         className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 transition-all hover:scale-110 active:scale-95"
-                                        style={{ background: "#eff6ff", color: "#3b82f6" }}
+                                        style={{ background: isDark ? "#14233d" : "#eff6ff", color: isDark ? "#60a5fa" : "#3b82f6" }}
                                     >
                                         <MessageCircle className="w-4 h-4" />
                                     </button>
@@ -349,7 +364,7 @@ export default function SocialFeed() {
                             onClick={() => { setShowAddChooser(false); setNoteDraft(""); setNoteError(null); setShowNoteEditor(true); }}
                             className="w-full flex items-center gap-3 px-4 py-3.5 rounded-2xl hover:bg-slate-50 text-left"
                         >
-                            <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: "#ede9fe", color: "#7c3aed" }}>
+                            <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: isDark ? "#1e183f" : "#ede9fe", color: isDark ? "#a78bfa" : "#7c3aed" }}>
                                 <MessageCircle className="w-4 h-4" />
                             </div>
                             <span className="text-sm font-bold text-slate-700">Tulis Catatan</span>
@@ -358,7 +373,7 @@ export default function SocialFeed() {
                             onClick={() => { setShowAddChooser(false); songPicker.openSearch(); setShowSongPicker(true); }}
                             className="w-full flex items-center gap-3 px-4 py-3.5 rounded-2xl hover:bg-slate-50 text-left"
                         >
-                            <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: "#dcfce7", color: "#16a34a" }}>
+                            <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: isDark ? "#0d2a1c" : "#dcfce7", color: isDark ? "#34d399" : "#16a34a" }}>
                                 <Music className="w-4 h-4" />
                             </div>
                             <span className="text-sm font-bold text-slate-700">Tambah Lagu</span>
@@ -411,7 +426,7 @@ export default function SocialFeed() {
                                     autoFocus
                                     onKeyDown={(e) => { if (e.key === "Enter") handleSaveNote(); }}
                                     className="w-full h-11 rounded-xl px-3.5 text-sm border focus:outline-none focus:ring-2 focus:ring-violet-400/30"
-                                    style={{ borderColor: "#e2e8f0", background: "#f8fafc", color: "#334155" }}
+                                    style={{ borderColor: isDark ? "#22324a" : "#e2e8f0", background: isDark ? "#131d2e" : "#f8fafc", color: isDark ? "#f1f5f9" : "#334155" }}
                                 />
                                 <div className="flex items-center justify-between mt-1.5">
                                     <span className="text-[10px] text-slate-300">{noteDraft.length}/{MAX_NOTE_LENGTH}</span>
@@ -421,7 +436,7 @@ export default function SocialFeed() {
                             <div className="flex gap-2">
                                 <button onClick={closeNoteEditor}
                                     className="flex-1 h-10 rounded-xl text-xs font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
-                                    style={{ background: "#f1f5f9", color: "#64748b" }}>
+                                    style={{ background: isDark ? "#1a263a" : "#f1f5f9", color: isDark ? "#cbd5e1" : "#64748b" }}>
                                     Batal
                                 </button>
                                 <button onClick={handleSaveNote} disabled={savingNote || !noteDraft.trim()}
@@ -444,6 +459,7 @@ export default function SocialFeed() {
 }
 
 function StoryBubble({ user, isSelf, onClick, onAddClick }: { user: SocialUser; isSelf?: boolean; onClick: () => void; onAddClick?: () => void }) {
+    const isDark = useIsDark();
     const active = hasActiveStory(user);
     const hasNote = !!user.status_note;
     const hasSong = !!user.song_title;
@@ -486,9 +502,9 @@ function StoryBubble({ user, isSelf, onClick, onAddClick }: { user: SocialUser; 
                 )}
                 <div
                     className="w-16 h-16 mx-auto rounded-full p-[2.5px] transition-transform group-active:scale-95"
-                    style={{ background: active ? "linear-gradient(135deg, #f59e0b, #ec4899, #8b5cf6)" : "#e2e8f0" }}
+                    style={{ background: active ? "linear-gradient(135deg, #f59e0b, #ec4899, #8b5cf6)" : (isDark ? "#334155" : "#e2e8f0") }}
                 >
-                    <div className="w-full h-full rounded-full border-2 border-white overflow-hidden flex items-center justify-center text-white text-lg font-black"
+                    <div className={`w-full h-full rounded-full border-2 ${isDark ? "border-[#101827]" : "border-white"} overflow-hidden flex items-center justify-center text-white text-lg font-black`}
                         style={{ background: "linear-gradient(135deg, #6366f1, #8b5cf6)" }}>
                         {user.profile_photo_url
                             ? <img src={user.profile_photo_url} alt={user.name} className="w-full h-full object-cover" />
@@ -499,7 +515,7 @@ function StoryBubble({ user, isSelf, onClick, onAddClick }: { user: SocialUser; 
                     <button
                         onClick={(e) => { e.stopPropagation(); onAddClick(); }}
                         title="Tambah catatan atau lagu"
-                        className="absolute bottom-0 right-1 w-5 h-5 rounded-full bg-[#1a1a2e] text-white flex items-center justify-center border-2 border-white focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-300"
+                        className={`absolute bottom-0 right-1 w-5 h-5 rounded-full bg-[#1a1a2e] text-white flex items-center justify-center border-2 ${isDark ? "border-[#101827]" : "border-white"} focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-300`}
                     >
                         <Plus className="w-3 h-3" />
                     </button>
@@ -513,6 +529,7 @@ function StoryBubble({ user, isSelf, onClick, onAddClick }: { user: SocialUser; 
 }
 
 function StoryModal({ user, isSelf, onClose, onChat, onEditSong }: { user: SocialUser; isSelf?: boolean; onClose: () => void; onChat: () => void; onEditSong?: () => void }) {
+    const isDark = useIsDark();
     const [playing, setPlaying] = useState(false);
     const audioRef = useRef<HTMLAudioElement>(null);
     const [viewers, setViewers] = useState<{ id: string; name: string; profile_photo_url: string | null; viewed_at: string }[]>([]);
@@ -608,7 +625,7 @@ function StoryModal({ user, isSelf, onClose, onChat, onEditSong }: { user: Socia
 
                     {user.song_title && (
                         <div className="flex flex-col gap-2">
-                            <div className="flex items-center gap-3 p-3 rounded-2xl" style={{ background: "#f8fafc" }}>
+                            <div className="flex items-center gap-3 p-3 rounded-2xl" style={{ background: isDark ? "#131d2e" : "#f8fafc" }}>
                                 <button onClick={togglePlay} disabled={!user.song_preview_url}
                                     className="relative w-12 h-12 rounded-full overflow-hidden flex-shrink-0 shadow-md disabled:cursor-default"
                                     style={{ animation: playing ? "solitSongSpin 3s linear infinite" : "none" }}>
