@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, BarChart3, RefreshCw, Calendar, Layers, Store, Globe, X } from "lucide-react";
+import { AlertTriangle, BarChart3, RefreshCw, Calendar, Layers, Store, Globe, X, ChevronDown } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import { todayWibDate } from "@/lib/marketing-report";
 import MarketingFunnel, { type FunnelStage } from "./MarketingFunnel";
@@ -29,6 +29,8 @@ function fmtTanggalShort(dateStr: string): string {
 export default function DataAnalystPage() {
   const [division, setDivision] = useState<DivisionKey>("marketing");
   const [period, setPeriod] = useState<"today" | "week" | "month">("month");
+  // bulan spesifik yang dipilih user (format "YYYY-MM"). null = pakai preset di atas.
+  const [monthValue, setMonthValue] = useState<string | null>(null);
   const [funnel, setFunnel] = useState<FunnelData>({
     awareness: 0, interest: 0, decision: 0, action: 0,
   });
@@ -39,18 +41,28 @@ export default function DataAnalystPage() {
 
   const { customFrom, customTo } = useMemo(() => {
     const today = todayWibDate();
+    const pad = (n: number) => String(n).padStart(2, "0");
+
+    // ── user pilih bulan spesifik → full bulan itu (tapi gak lewat hari ini) ──
+    if (monthValue) {
+      const [y, m] = monthValue.split("-").map(Number);
+      const lastDay = new Date(y, m, 0).getDate(); // hari terakhir bulan m
+      let to = `${monthValue}-${pad(lastDay)}`;
+      if (to > today) to = today; // bulan berjalan: cap di hari ini
+      return { customFrom: `${monthValue}-01`, customTo: to };
+    }
+
     if (period === "today") return { customFrom: today, customTo: today };
     if (period === "week") {
       const [y, m, d] = today.split("-").map(Number);
       const dt = new Date(y, m - 1, d - 6);
-      const pad = (n: number) => String(n).padStart(2, "0");
       return {
         customFrom: `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`,
         customTo: today,
       };
     }
     return { customFrom: today.slice(0, 8) + "01", customTo: today };
-  }, [period]);
+  }, [period, monthValue]);
 
   const fetchFunnel = useCallback(async () => {
     try {
@@ -82,7 +94,10 @@ export default function DataAnalystPage() {
     fetchFunnel();
   }, [fetchFunnel]);
 
-  const periodLabel = `${fmtTanggalShort(customFrom)} — ${fmtTanggalShort(customTo)}`;
+  const periodLabel = monthValue
+    ? new Date(Number(monthValue.slice(0, 4)), Number(monthValue.slice(5, 7)) - 1, 1)
+        .toLocaleDateString("id-ID", { month: "long", year: "numeric" })
+    : `${fmtTanggalShort(customFrom)} — ${fmtTanggalShort(customTo)}`;
 
   return (
     <DashboardLayout>
@@ -138,10 +153,19 @@ export default function DataAnalystPage() {
         {/* Period filter */}
         <div className="rounded-3xl bg-white border border-gray-100 shadow-sm ring-1 ring-gray-50 px-4 py-3.5 sm:px-6 sm:py-4 flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-100 px-2.5 py-1 rounded-full">
+            <label className="relative inline-flex items-center gap-1.5 text-[11px] font-semibold text-indigo-700 bg-indigo-50 border border-indigo-100 px-2.5 py-1 rounded-full cursor-pointer transition-colors hover:bg-indigo-100" title="Klik untuk pilih bulan">
               <Calendar className="w-3 h-3" />
               {periodLabel}
-            </span>
+              <ChevronDown className="w-3 h-3 opacity-60" />
+              <input
+                type="month"
+                value={monthValue ?? ""}
+                max={todayWibDate().slice(0, 7)}
+                onChange={(e) => setMonthValue(e.target.value || null)}
+                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                aria-label="Pilih bulan"
+              />
+            </label>
           </div>
           <div className="inline-flex items-center gap-1 bg-gray-50 border border-gray-200 rounded-full p-1">
             {([
@@ -151,9 +175,9 @@ export default function DataAnalystPage() {
             ]).map((t) => (
               <button
                 key={t.key}
-                onClick={() => setPeriod(t.key)}
+                onClick={() => { setPeriod(t.key); setMonthValue(null); }}
                 className={`px-3 h-8 rounded-full text-[11px] font-semibold transition-colors ${
-                  period === t.key
+                  period === t.key && !monthValue
                     ? "bg-gradient-to-br from-indigo-600 to-purple-600 text-white shadow-sm"
                     : "text-gray-500 hover:text-gray-800 hover:bg-white"
                 }`}
