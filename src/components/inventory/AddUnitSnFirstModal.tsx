@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useMemo, useEffect, useCallback, useRef } from "react";
+import { createPortal } from "react-dom";
 import * as XLSX from "xlsx";
 import { CurrencyInput } from "@/components/ui/CurrencyInputField";
 import AutocompleteInput from "@/components/ui/AutocompleteInput";
@@ -178,6 +179,57 @@ const EMPTY_BULK_FORM = {
     identity_spec: "",
 };
 
+// ⬅️ Opsi D (2026-12-01): Helper untuk compare identitas input BULK LAPTOP vs
+// folder target. Return array of mismatch field untuk warning banner.
+// Normalisasi: trim + lowercase (case-insensitive compare).
+function normalizeStr(v?: string | null): string {
+    return (v ?? "").trim().toLowerCase();
+}
+
+interface IdentityInput {
+    name: string; brand: string; cpu: string; ram: string;
+    storage: string; gpu: string; display: string;
+    grade: string; selling_price: string;
+}
+
+interface Mismatch {
+    label: string;
+    inputValue: string;
+    folderValue: string;
+}
+
+function compareLaptopIdentity(input: IdentityInput, folder: FolderOption): Mismatch[] {
+    const mismatches: Mismatch[] = [];
+    const check = (label: string, inputVal: string, folderVal?: string | null) => {
+        if (normalizeStr(inputVal) !== normalizeStr(folderVal ?? "")) {
+            mismatches.push({
+                label,
+                inputValue: inputVal.trim() || "(kosong)",
+                folderValue: (folderVal ?? "").trim() || "(kosong)",
+            });
+        }
+    };
+    check("Nama Laptop", input.name, folder.laptop_name);
+    check("Brand", input.brand, folder.brand);
+    check("CPU", input.cpu, folder.cpu);
+    check("RAM", input.ram, folder.ram);
+    check("Storage", input.storage, folder.storage);
+    check("GPU", input.gpu, folder.gpu);
+    check("Display", input.display, folder.display);
+    check("Grade", input.grade, folder.grade);
+    // Harga Jual: numeric compare
+    const inputPrice = Number(input.selling_price) || 0;
+    const folderPrice = Number(folder.selling_price) || 0;
+    if (inputPrice !== folderPrice) {
+        mismatches.push({
+            label: "Harga Jual",
+            inputValue: "Rp " + inputPrice.toLocaleString("id-ID"),
+            folderValue: "Rp " + folderPrice.toLocaleString("id-ID"),
+        });
+    }
+    return mismatches;
+}
+
 const fmt = (n?: number | null) => n == null ? "—" : "Rp " + n.toLocaleString("id-ID");
 
 const labelFolder = (f: FolderOption) => {
@@ -261,7 +313,10 @@ export default function AddUnitSnFirstModal({ categories, onClose, onCreated }: 
         }
     }, [mode, isCase_A, selectedFolder, tipe]);
 
-    // Auto-fill bulk harga jual dari folder saat BULK mode + folder dipilih
+    // Auto-fill bulk harga jual dari folder saat BULK mode + folder dipilih.
+    // ⬅️ Opsi D (2026-12-01): LAPTOP juga auto-fill identity_* dari folder berisi
+    // biar user bisa liat & koreksi kalau data sumber beda. Pakai `||` (truthy)
+    // supaya tidak overwrite kalau user udah ketik duluan.
     useEffect(() => {
         if (mode !== "BULK" || !selectedFolder) return;
         const price = tipe === "LAPTOP" ? selectedFolder.selling_price : selectedFolder.sell_price;
@@ -270,6 +325,19 @@ export default function AddUnitSnFirstModal({ categories, onClose, onCreated }: 
                 ...p,
                 selling_price: String(price),
                 grade: selectedFolder.grade ?? p.grade,
+            }));
+        }
+        // ⬅️ Opsi D: LAPTOP + folder berisi → auto-fill identity_* biar user bisa liat
+        if (tipe === "LAPTOP" && !selectedFolder.is_empty) {
+            setBulkForm(p => ({
+                ...p,
+                identity_name: p.identity_name || (selectedFolder.laptop_name ?? ""),
+                identity_brand: p.identity_brand || (selectedFolder.brand ?? ""),
+                identity_cpu: p.identity_cpu || (selectedFolder.cpu ?? ""),
+                identity_ram: p.identity_ram || (selectedFolder.ram ?? ""),
+                identity_storage: p.identity_storage || (selectedFolder.storage ?? ""),
+                identity_gpu: p.identity_gpu || (selectedFolder.gpu ?? ""),
+                identity_display: p.identity_display || (selectedFolder.display ?? ""),
             }));
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -534,8 +602,54 @@ export default function AddUnitSnFirstModal({ categories, onClose, onCreated }: 
             setError("Cabang WAJIB dipilih (Utama atau Jogja)");
             return;
         }
-        // ⬅️ Point 6 (2026-12-01): Validasi Case B dihapus — folder kosong
-        // tidak bisa lagi jadi target BULK (sudah di-filter di foldersForBulk).
+
+        // ⬅️ Opsi D (2026-12-01): Validasi identity BULK LAPTOP — 7 field wajib
+        // + Harga Jual > 0 + mismatch vs folder berisi = BLOCK submit (Opsi 2A).
+        // AKSESORIS pakai alur lama inherit dari folder (Opsi 3A) — skip blok ini.
+        if (tipe === "LAPTOP") {
+            const requiredFields: { key: keyof typeof bulkForm; label: string }[] = [
+                { key: "identity_name", label: "Nama Laptop" },
+                { key: "identity_brand", label: "Brand" },
+                { key: "identity_cpu", label: "CPU" },
+                { key: "identity_ram", label: "RAM" },
+                { key: "identity_storage", label: "Storage" },
+                { key: "identity_gpu", label: "GPU" },
+                { key: "identity_display", label: "Display" },
+            ];
+            for (const r of requiredFields) {
+                if (!String(bulkForm[r.key] ?? "").trim()) {
+                    setError(`Identitas Unit: ${r.label} wajib diisi`);
+                    return;
+                }
+            }
+            if (!(Number(bulkForm.selling_price) > 0)) {
+                setError("Harga Jual wajib diisi (> 0)");
+                return;
+            }
+            // Kalau folder BERISI → compare 7 field + grade + harga jual vs folder
+            if (selectedFolder && !selectedFolder.is_empty) {
+                const mismatches = compareLaptopIdentity({
+                    name: bulkForm.identity_name,
+                    brand: bulkForm.identity_brand,
+                    cpu: bulkForm.identity_cpu,
+                    ram: bulkForm.identity_ram,
+                    storage: bulkForm.identity_storage,
+                    gpu: bulkForm.identity_gpu,
+                    display: bulkForm.identity_display,
+                    grade: bulkForm.grade,
+                    selling_price: bulkForm.selling_price,
+                }, selectedFolder);
+                if (mismatches.length > 0) {
+                    const detail = mismatches.map(m =>
+                        `• ${m.label}: input "${m.inputValue}" vs folder "${m.folderValue}"`
+                    ).join("\n");
+                    setError(
+                        `Data tidak cocok dengan folder "${selectedFolder.laptop_name ?? "folder"}":\n${detail}\n\nPerbaiki input kamu atau pilih folder lain.`
+                    );
+                    return;
+                }
+            }
+        }
 
         const units = buildBulkUnits();
         if (units.length === 0) {
@@ -549,9 +663,31 @@ export default function AddUnitSnFirstModal({ categories, onClose, onCreated }: 
 
         setLoading(true);
         try {
-            // ⬅️ Point 6 (2026-12-01): PATCH identity folder DIHAPUS — folder kosong
-            // tidak bisa lagi jadi target, jadi tidak ada case di mana identitas
-            // perlu di-adopt dari form sebelum bulk insert.
+            // ⬅️ Opsi D (2026-12-01): LAPTOP + folder KOSONG → PATCH identity ke
+            // folder dulu (adopt dari form) sebelum bulk insert SN. Folder berisi
+            // sudah di-validasi match persis di atas, jadi tidak perlu PATCH.
+            if (tipe === "LAPTOP" && selectedFolder && selectedFolder.is_empty) {
+                const patchRes = await fetch(`/api/laptops/${targetFolderId}`, {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        laptop_name: bulkForm.identity_name.trim(),
+                        brand: bulkForm.identity_brand.trim(),
+                        cpu: bulkForm.identity_cpu.trim(),
+                        ram: bulkForm.identity_ram.trim(),
+                        storage: bulkForm.identity_storage.trim(),
+                        gpu: bulkForm.identity_gpu.trim(),
+                        display: bulkForm.identity_display.trim(),
+                        selling_price: Number(bulkForm.selling_price) || 0,
+                    }),
+                });
+                const patchResult = await patchRes.json().catch(() => null);
+                if (!patchRes.ok || !patchResult?.success) {
+                    setError(patchResult?.message || "Gagal set identitas folder kosong");
+                    setLoading(false);
+                    return;
+                }
+            }
 
             if (tipe === "LAPTOP") {
                 const res = await fetch(`/api/laptops/${targetFolderId}/units/bulk`, {
@@ -596,9 +732,12 @@ export default function AddUnitSnFirstModal({ categories, onClose, onCreated }: 
     // ⬅️ Point 6 (2026-12-01): BULK mode cuma bisa pilih folder BERISI.
     // Folder kosong harus di-isi dulu identitasnya lewat flow "Tambah 1 Unit"
     // (SINGLE mode) sebelum bisa jadi target bulk insert.
+    // ⬅️ Opsi D (2026-12-01): LAPTOP boleh pilih folder kosong & berisi (identity
+    // wajib di-isi di section Identitas Unit + validasi mismatch block submit).
+    // AKSESORIS tetap pakai alur lama — folder kosong tidak boleh jadi target bulk.
     const foldersForBulk = useMemo(
-        () => folders.filter(f => !f.is_empty),
-        [folders]
+        () => tipe === "AKSESORIS" ? folders.filter(f => !f.is_empty) : folders,
+        [folders, tipe]
     );
 
     // ─── RENDER ──────────────────────────────────────────────────────────────
@@ -846,8 +985,8 @@ export default function AddUnitSnFirstModal({ categories, onClose, onCreated }: 
                                             <button key={o.v} type="button"
                                                 onClick={() => setAccForm(p => ({ ...p, status: o.v }))}
                                                 className={`h-10 rounded-xl text-xs font-semibold border transition ${accForm.status === o.v
-                                                        ? o.activeCls
-                                                        : "bg-white text-gray-500 border-gray-200 hover:bg-gray-50"
+                                                    ? o.activeCls
+                                                    : "bg-white text-gray-500 border-gray-200 hover:bg-gray-50"
                                                     }`}>
                                                 {o.label}
                                             </button>
@@ -1272,21 +1411,81 @@ export default function AddUnitSnFirstModal({ categories, onClose, onCreated }: 
                                     </div>
                                 )}
 
-                                {/* ⬅️ REVISI 2026-11-24: Step 5 Target Folder DIPINDAH ke paling bawah. */}
-                                {/* ⬅️ Point 6 (2026-12-01): Folder kosong tidak lagi jadi target BULK —
-                                    identitas harus di-isi dulu lewat flow "Tambah 1 Unit". */}
-                                <Field label="5. Target Folder" required>
+                                {/* ⬅️ Opsi D (2026-12-01): Section Identitas Unit — WAJIB untuk LAPTOP.
+                                    7 field (Nama + Brand + CPU + RAM + Storage + GPU + Display) wajib
+                                    di-isi. Folder berisi: harus match persis (validasi di handleSubmitBulk).
+                                    Folder kosong: identity ini adopt ke folder lewat PATCH /api/laptops/[id].
+                                    AKSESORIS tidak perlu section ini (pakai alur lama inherit folder). */}
+                                {tipe === "LAPTOP" && (
+                                    <div className="border-t border-gray-100 pt-4 space-y-3">
+                                        <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider">5. Identitas Unit (wajib)</p>
+                                        <div className="bg-indigo-50 border border-indigo-100 rounded-xl px-3 py-2 text-[11px] text-indigo-700 leading-relaxed">
+                                            📋 Identitas yang akan dipakai semua unit di batch ini. Harus <b>sama persis</b> dengan folder target kalau folder sudah berisi, atau akan jadi identitas folder kosong kalau target folder masih kosong.
+                                        </div>
+
+                                        <Field label="Nama Laptop" required>
+                                            <input value={bulkForm.identity_name}
+                                                onChange={e => setBulkForm(p => ({ ...p, identity_name: e.target.value }))}
+                                                placeholder="Contoh: Acer Aspire 3 A314"
+                                                className={inputCls} />
+                                        </Field>
+                                        <div className="grid grid-cols-2 gap-3">
+                                            <Field label="Brand" required>
+                                                <input value={bulkForm.identity_brand}
+                                                    onChange={e => setBulkForm(p => ({ ...p, identity_brand: e.target.value }))}
+                                                    placeholder="Acer, Lenovo..."
+                                                    className={inputCls} />
+                                            </Field>
+                                            <Field label="CPU" required>
+                                                <input value={bulkForm.identity_cpu}
+                                                    onChange={e => setBulkForm(p => ({ ...p, identity_cpu: e.target.value }))}
+                                                    placeholder="i5-1135G7"
+                                                    className={inputCls} />
+                                            </Field>
+                                            <Field label="RAM" required>
+                                                <input value={bulkForm.identity_ram}
+                                                    onChange={e => setBulkForm(p => ({ ...p, identity_ram: e.target.value }))}
+                                                    placeholder="8GB DDR4"
+                                                    className={inputCls} />
+                                            </Field>
+                                            <Field label="Storage" required>
+                                                <input value={bulkForm.identity_storage}
+                                                    onChange={e => setBulkForm(p => ({ ...p, identity_storage: e.target.value }))}
+                                                    placeholder="512GB SSD"
+                                                    className={inputCls} />
+                                            </Field>
+                                            <Field label="GPU" required>
+                                                <input value={bulkForm.identity_gpu}
+                                                    onChange={e => setBulkForm(p => ({ ...p, identity_gpu: e.target.value }))}
+                                                    placeholder="Iris Xe / MX450"
+                                                    className={inputCls} />
+                                            </Field>
+                                            <Field label="Display" required>
+                                                <input value={bulkForm.identity_display}
+                                                    onChange={e => setBulkForm(p => ({ ...p, identity_display: e.target.value }))}
+                                                    placeholder='14&quot; FHD IPS'
+                                                    className={inputCls} />
+                                            </Field>
+                                        </div>
+                                    </div>
+                                )}
+
+                                {/* ⬅️ REVISI 2026-11-24: Step 5/6 Target Folder DIPINDAH ke paling bawah. */}
+                                <Field label={tipe === "LAPTOP" ? "6. Target Folder" : "5. Target Folder"} required>
                                     <SearchableFolderSelect
                                         folders={foldersForBulk}
                                         value={targetFolderId}
                                         onChange={setTargetFolderId}
                                         loading={loadingFolders}
                                         placeholder="Ketik nama folder untuk cari..."
-                                        emptyText="Belum ada folder berisi untuk kategori ini"
+                                        emptyText={tipe === "LAPTOP" ? "Belum ada folder untuk kategori ini" : "Belum ada folder berisi untuk kategori ini"}
                                     />
                                     <p className="text-[10px] text-gray-400 mt-1.5 leading-relaxed">
-                                        💡 <b>Hanya folder yang sudah berisi</b> yang bisa jadi target bulk. SN Lepas & folder kosong tidak didukung di mode ini.
-                                        Kalau target yang kamu cari adalah folder kosong, isi 1 SN dulu lewat <b>Tambah 1 Unit</b> untuk set identitas folder.
+                                        {tipe === "LAPTOP" ? (
+                                            <>💡 Pilih folder <b>kosong</b> atau <b>berisi</b>. Kalau folder berisi, identitas unit di atas harus <b>match persis</b> dengan identitas folder, atau sistem akan tolak submit. Kalau folder kosong, identitas unit di atas akan otomatis jadi identitas folder.</>
+                                        ) : (
+                                            <>💡 <b>Hanya folder yang sudah berisi</b> yang bisa jadi target bulk aksesoris. SN Lepas & folder kosong tidak didukung. Kalau target yang kamu cari adalah folder kosong, isi 1 SN dulu lewat <b>Tambah 1 Unit</b> untuk set identitas folder.</>
+                                        )}
                                     </p>
                                 </Field>
 
@@ -1358,6 +1557,26 @@ function SearchableFolderSelect({
 }) {
     const [query, setQuery] = useState("");
     const [open, setOpen] = useState(false);
+    const [rect, setRect] = useState<{ top: number; left: number; width: number } | null>(null);
+    const triggerRef = useRef<HTMLDivElement>(null);
+
+    const updateRect = () => {
+        const el = triggerRef.current;
+        if (!el) return;
+        const r = el.getBoundingClientRect();
+        setRect({ top: r.bottom + 6, left: r.left, width: r.width });
+    };
+
+    useEffect(() => {
+        if (!open) return;
+        updateRect();
+        window.addEventListener("scroll", updateRect, true);
+        window.addEventListener("resize", updateRect);
+        return () => {
+            window.removeEventListener("scroll", updateRect, true);
+            window.removeEventListener("resize", updateRect);
+        };
+    }, [open]);
 
     const selected = folders.find(f => f.id === value);
     const filtered = query.trim() === ""
@@ -1377,7 +1596,7 @@ function SearchableFolderSelect({
     };
 
     return (
-        <div className="relative">
+        <div ref={triggerRef} className="relative">
             <input
                 type="text"
                 value={open ? query : (selected ? labelFolder(selected) : "")}
@@ -1396,10 +1615,13 @@ function SearchableFolderSelect({
                     ✕
                 </button>
             )}
-            {open && (
+            {open && rect && createPortal(
                 <>
-                    <div className="fixed inset-0 z-10" onClick={() => { setOpen(false); setQuery(""); }} />
-                    <div className="absolute z-20 top-full left-0 right-0 mt-1 bg-white border border-gray-200 rounded-xl max-h-64 overflow-y-auto shadow-xl">
+                    <div className="fixed inset-0 z-[90]" onClick={() => { setOpen(false); setQuery(""); }} />
+                    <div
+                        className="fixed z-[100] bg-white border border-gray-200 rounded-xl max-h-64 overflow-y-auto shadow-xl"
+                        style={{ top: rect.top, left: rect.left, width: rect.width }}
+                    >
                         {filtered.length === 0 ? (
                             <p className="p-3 text-xs text-gray-400 text-center">
                                 {folders.length === 0
@@ -1416,7 +1638,8 @@ function SearchableFolderSelect({
                             ))
                         )}
                     </div>
-                </>
+                </>,
+                document.body
             )}
         </div>
     );
@@ -1435,6 +1658,26 @@ function SearchableCategorySelect({
 }) {
     const [query, setQuery] = useState("");
     const [open, setOpen] = useState(false);
+    const [rect, setRect] = useState<{ top: number; left: number; width: number } | null>(null);
+    const triggerRef = useRef<HTMLDivElement>(null);
+
+    const updateRect = () => {
+        const el = triggerRef.current;
+        if (!el) return;
+        const r = el.getBoundingClientRect();
+        setRect({ top: r.bottom + 6, left: r.left, width: r.width });
+    };
+
+    useEffect(() => {
+        if (!open) return;
+        updateRect();
+        window.addEventListener("scroll", updateRect, true);
+        window.addEventListener("resize", updateRect);
+        return () => {
+            window.removeEventListener("scroll", updateRect, true);
+            window.removeEventListener("resize", updateRect);
+        };
+    }, [open]);
 
     const selected = categories.find(c => c.id === value);
     const filtered = query.trim() === ""
@@ -1448,7 +1691,7 @@ function SearchableCategorySelect({
     };
 
     return (
-        <div className="relative">
+        <div ref={triggerRef} className="relative">
             <input
                 type="text"
                 value={open ? query : (selected ? selected.name : "")}
@@ -1464,25 +1707,34 @@ function SearchableCategorySelect({
                     ✕
                 </button>
             )}
-            {open && (
+            {open && rect && createPortal(
                 <>
-                    <div className="fixed inset-0 z-10" onClick={() => { setOpen(false); setQuery(""); }} />
-                    <div className="absolute z-20 top-full left-0 right-0 mt-1 bg-white border border-gray-200 rounded-xl max-h-64 overflow-y-auto shadow-xl">
+                    <div className="fixed inset-0 z-[90]" onClick={() => { setOpen(false); setQuery(""); }} />
+                    <div
+                        className="fixed z-[100] bg-white border border-gray-200 rounded-xl max-h-60 overflow-y-auto shadow-lg ring-1 ring-black/5 p-1.5"
+                        style={{ top: rect.top, left: rect.left, width: rect.width }}
+                    >
                         {filtered.length === 0 ? (
-                            <p className="p-3 text-xs text-gray-400 text-center">
-                                {categories.length === 0 ? "Belum ada kategori" : `Tidak ada kategori cocok dengan "${query}"`}
+                            <p className="px-3 py-4 text-xs text-gray-400 text-center">
+                                {categories.length === 0 ? "Belum ada kategori" : `Tidak ada "${query}"`}
                             </p>
                         ) : (
                             filtered.map(c => (
                                 <button key={c.id} type="button"
                                     onClick={() => handleSelect(c.id)}
-                                    className={`w-full text-left px-3 py-2 text-xs hover:bg-indigo-50 transition border-b border-gray-50 last:border-0 ${c.id === value ? "bg-indigo-50 font-semibold text-indigo-700" : "text-gray-700"}`}>
-                                    {c.name}
+                                    className={`w-full flex items-center justify-between gap-2 text-left px-3 py-2 rounded-lg text-sm transition ${c.id === value ? "bg-indigo-50 font-semibold text-indigo-700" : "text-gray-700 hover:bg-gray-50"}`}>
+                                    <span className="truncate">{c.name}</span>
+                                    {c.id === value && (
+                                        <svg className="w-4 h-4 flex-shrink-0 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2.5}>
+                                            <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                                        </svg>
+                                    )}
                                 </button>
                             ))
                         )}
                     </div>
-                </>
+                </>,
+                document.body
             )}
         </div>
     );
