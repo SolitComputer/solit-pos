@@ -2,12 +2,11 @@
 
 import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
-import * as XLSX from "xlsx";
 import { CurrencyInput } from "@/components/ui/CurrencyInputField";
 import AutocompleteInput from "@/components/ui/AutocompleteInput";
 import { toast } from "sonner";
 import {
-    Hash, Pencil, BarChart3, Download, CheckCircle2, Clock, Inbox,
+    Hash, Pencil, CheckCircle2, Clock,
     Package, Layers, ArrowLeft,
 } from "lucide-react";
 
@@ -21,7 +20,7 @@ export interface CreatedSnFirstUnit {
 type Tipe = "LAPTOP" | "AKSESORIS";
 type TargetMode = "FOLDER" | "LEPAS";
 type Mode = "SELECT" | "SINGLE" | "BULK";
-type BulkMethod = "RANGE" | "MANUAL" | "EXCEL";
+type BulkMethod = "RANGE" | "MANUAL";
 
 interface Category {
     id: string;
@@ -144,21 +143,10 @@ const EMPTY_ACC_FORM = {
     status: "TERSEDIA" as "TERSEDIA" | "BELUM_SIAP" | "MINUS_SIAP_JUAL",
 };
 
-interface ExcelRow {
-    serial_number: string;
-    purchase_price: number;
-    selling_price: number;
-    grade: string;
-    status: string;
-    condition_note: string;
-    notes: string;
-}
-
 const EMPTY_BULK_FORM = {
     method: "RANGE" as BulkMethod,
     snFrom: "", snTo: "",
     manualText: "",
-    excelRows: [] as ExcelRow[],
     grade: "B",
     status: "SIAP_JUAL",
     condition: "BARU",
@@ -256,7 +244,6 @@ export default function AddUnitSnFirstModal({ categories, onClose, onCreated }: 
     const [accForm, setAccForm] = useState(EMPTY_ACC_FORM);
 
     const [bulkForm, setBulkForm] = useState(EMPTY_BULK_FORM);
-    const fileInputRef = useRef<HTMLInputElement>(null);
 
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
@@ -369,78 +356,6 @@ export default function AddUnitSnFirstModal({ categories, onClose, onCreated }: 
         setError("");
     };
 
-    const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
-        setError("");
-        const reader = new FileReader();
-        reader.onload = (ev) => {
-            try {
-                const wb = XLSX.read(ev.target?.result, { type: "binary" });
-                const ws = wb.Sheets[wb.SheetNames[0]];
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                const raw = XLSX.utils.sheet_to_json<any>(ws, { defval: "" });
-                const snKeys = ["serial_number", "sn", "Serial Number", "SN", "No SN", "no_sn"];
-                const buyKeys = ["purchase_price", "harga_modal", "Harga Modal", "modal", "buy", "buy_price"];
-                const sellKeys = ["selling_price", "harga_jual", "Harga Jual", "jual", "sell"];
-                const gradeKeys = ["grade", "Grade"];
-                const statusKeys = ["status", "Status"];
-                const noteKeys = ["condition_note", "kondisi", "Kondisi", "note", "notes"];
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                const findKey = (row: any, keys: string[]) => keys.find(k => k in row) ?? null;
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                const parsed: ExcelRow[] = raw.map((row: any) => {
-                    const snKey = findKey(row, snKeys);
-                    const buyKey = findKey(row, buyKeys);
-                    const sellKey = findKey(row, sellKeys);
-                    const gradeKey = findKey(row, gradeKeys);
-                    const statKey = findKey(row, statusKeys);
-                    const noteKey = findKey(row, noteKeys);
-                    const rawStatus = statKey ? String(row[statKey]) : bulkForm.status;
-                    const normalizedStatus = tipe === "LAPTOP"
-                        ? (rawStatus === "SIAP_JUAL" ? "SIAP_JUAL" : "BELUM_SIAP")
-                        : (rawStatus === "TERSEDIA" ? "TERSEDIA" : "BELUM_SIAP");
-                    return {
-                        serial_number: snKey ? String(row[snKey]).trim() : "",
-                        purchase_price: buyKey ? Number(row[buyKey]) : 0,
-                        selling_price: sellKey ? Number(row[sellKey]) : Number(bulkForm.selling_price) || 0,
-                        grade: gradeKey ? String(row[gradeKey]) : bulkForm.grade,
-                        status: normalizedStatus,
-                        condition_note: noteKey ? String(row[noteKey]) : bulkForm.condition_note,
-                        notes: "",
-                    };
-                }).filter((r: ExcelRow) => r.serial_number);
-                if (parsed.length === 0) {
-                    setError("Tidak ada data SN valid di file. Pastikan ada kolom 'serial_number' atau 'SN'.");
-                    return;
-                }
-                setBulkForm(p => ({ ...p, excelRows: parsed }));
-            } catch {
-                setError("Gagal membaca file Excel. Pastikan format file benar.");
-            }
-        };
-        reader.readAsBinaryString(file);
-    };
-
-    const downloadTemplate = () => {
-        const headers = tipe === "LAPTOP"
-            ? ["serial_number", "grade", "purchase_price", "selling_price", "condition_note", "status"]
-            : ["serial_number", "buy_price", "selling_price", "condition_note", "status"];
-        const sample = tipe === "LAPTOP"
-            ? [
-                ["00018376", "B", 1200000, 1500000, "mulus", "SIAP_JUAL"],
-                ["00018377", "A", 1300000, 1600000, "bagus sekali", "SIAP_JUAL"],
-            ]
-            : [
-                ["CHRG-00001", 50000, 120000, "baru", "TERSEDIA"],
-                ["CHRG-00002", 50000, 120000, "baru", "TERSEDIA"],
-            ];
-        const ws = XLSX.utils.aoa_to_sheet([headers, ...sample]);
-        const wb = XLSX.utils.book_new();
-        XLSX.utils.book_append_sheet(wb, ws, "Units");
-        XLSX.writeFile(wb, `template_bulk_units_${tipe.toLowerCase()}.xlsx`);
-    };
-
     const buildBulkUnits = () => {
         const base = {
             grade: bulkForm.grade,
@@ -472,31 +387,6 @@ export default function AddUnitSnFirstModal({ categories, onClose, onCreated }: 
         if (bulkForm.method === "MANUAL") {
             const sns = bulkForm.manualText.split(/[\n,；,、]/).map(s => s.trim()).filter(Boolean);
             return sns.map(sn => ({ serial_number: sn, ...defaults }));
-        }
-        if (bulkForm.method === "EXCEL") {
-            return bulkForm.excelRows.map((r: ExcelRow) => {
-                const perRowDefaults = tipe === "LAPTOP"
-                    ? {
-                        purchase_price: r.purchase_price || defaults.purchase_price,
-                        selling_price: r.selling_price || defaults.selling_price,
-                        sparepart_cost: defaults.sparepart_cost,
-                    }
-                    : {
-                        buy_price: r.purchase_price || defaults.buy_price,
-                        selling_price: r.selling_price || defaults.selling_price,
-                        condition: defaults.condition,
-                        source: defaults.source,
-                    };
-                return {
-                    serial_number: r.serial_number,
-                    grade: r.grade || defaults.grade,
-                    status: r.status || defaults.status,
-                    condition_note: r.condition_note || defaults.condition_note,
-                    branch: defaults.branch,
-                    notes: r.notes || "",
-                    ...perRowDefaults,
-                };
-            });
         }
         return [];
     };
@@ -769,7 +659,7 @@ export default function AddUnitSnFirstModal({ categories, onClose, onCreated }: 
                             <p className="text-xs text-gray-400 mt-0.5 truncate">
                                 {mode === "SELECT" && "Pilih cara tambah unit"}
                                 {mode === "SINGLE" && "SN-first — isi data dulu, target di akhir"}
-                                {mode === "BULK" && "Range SN, Manual, atau Import Excel ke 1 folder"}
+                                {mode === "BULK" && "Range SN atau Manual ke 1 folder"}
                             </p>
                         </div>
                     </div>
@@ -811,7 +701,7 @@ export default function AddUnitSnFirstModal({ categories, onClose, onCreated }: 
                                 </div>
                                 <p className="font-bold text-gray-900 text-sm">Tambah Banyak</p>
                                 <p className="text-xs text-gray-500 mt-1 leading-relaxed">
-                                    Range SN, Manual, atau Import Excel. Semua unit masuk 1 folder dengan identitas sama.
+                                    Range SN atau Manual. Semua unit masuk 1 folder dengan identitas sama.
                                 </p>
                             </button>
                         </div>
@@ -1141,12 +1031,12 @@ export default function AddUnitSnFirstModal({ categories, onClose, onCreated }: 
                             pilih folder tujuan di akhir. */}
                         {categoryId && (
                             <>
+                                {/* ⬅️ 2026-12-01: Import Excel DIHAPUS — sisa 2 cara input: Range SN & Manual. */}
                                 <Field label="3. Cara Input SN" required>
                                     <div className="flex gap-2">
                                         {([
                                             { id: "RANGE", label: "Range SN", icon: Hash },
                                             { id: "MANUAL", label: "Manual", icon: Pencil },
-                                            { id: "EXCEL", label: "Import Excel", icon: BarChart3 },
                                         ] as const).map(t => {
                                             const Icon = t.icon;
                                             return (
@@ -1227,198 +1117,12 @@ export default function AddUnitSnFirstModal({ categories, onClose, onCreated }: 
                                     </div>
                                 )}
 
-                                {/* Excel */}
-                                {bulkForm.method === "EXCEL" && (
-                                    <div className="space-y-3">
-                                        <div className="bg-blue-50 border border-blue-100 rounded-xl p-3">
-                                            <p className="text-xs text-blue-700 mb-2">
-                                                Upload file Excel (.xlsx/.xls). Kolom yang dikenali:
-                                                <code className="bg-blue-100 px-1 rounded font-mono mx-1">serial_number</code>,
-                                                <code className="bg-blue-100 px-1 rounded font-mono mx-1">grade</code>,
-                                                <code className="bg-blue-100 px-1 rounded font-mono mx-1">{tipe === "LAPTOP" ? "purchase_price" : "buy_price"}</code>,
-                                                <code className="bg-blue-100 px-1 rounded font-mono mx-1">selling_price</code>,
-                                                <code className="bg-blue-100 px-1 rounded font-mono mx-1">condition_note</code>.
-                                            </p>
-                                            <button type="button" onClick={downloadTemplate}
-                                                className="inline-flex items-center gap-1 text-xs text-blue-600 font-semibold underline underline-offset-2">
-                                                <Download className="w-3 h-3" />Download Template Excel
-                                            </button>
-                                        </div>
-                                        <div onClick={() => fileInputRef.current?.click()}
-                                            className="border-2 border-dashed border-gray-200 rounded-xl p-6 text-center cursor-pointer hover:bg-gray-50 transition">
-                                            <div className="flex justify-center mb-2"><Inbox className="w-8 h-8 opacity-50" /></div>
-                                            <p className="text-sm font-medium text-gray-600">Klik untuk pilih file</p>
-                                            <p className="text-xs text-gray-400 mt-1">.xlsx atau .xls</p>
-                                            <input ref={fileInputRef} type="file" accept=".xlsx,.xls" onChange={handleFileUpload} className="hidden" />
-                                        </div>
-                                        {bulkForm.excelRows.length > 0 && (
-                                            <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3">
-                                                <p className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 mb-2">
-                                                    <CheckCircle2 className="w-3.5 h-3.5" />{bulkForm.excelRows.length} baris berhasil dibaca
-                                                </p>
-                                                <div className="overflow-x-auto">
-                                                    <table className="w-full text-[10px]">
-                                                        <thead>
-                                                            <tr className="text-gray-500">
-                                                                <th className="text-left pb-1">SN</th>
-                                                                <th className="text-left pb-1">Grade</th>
-                                                                <th className="text-right pb-1">Harga Jual</th>
-                                                            </tr>
-                                                        </thead>
-                                                        <tbody>
-                                                            {bulkForm.excelRows.slice(0, 5).map((r, i) => (
-                                                                <tr key={i} className="border-t border-emerald-100">
-                                                                    <td className="py-0.5 font-mono text-gray-700">{r.serial_number}</td>
-                                                                    <td className="py-0.5 text-gray-600">{r.grade}</td>
-                                                                    <td className="py-0.5 text-right text-gray-600">
-                                                                        {r.selling_price ? `Rp${Number(r.selling_price).toLocaleString("id-ID")}` : "—"}
-                                                                    </td>
-                                                                </tr>
-                                                            ))}
-                                                            {bulkForm.excelRows.length > 5 && (
-                                                                <tr><td colSpan={3} className="text-center pt-1 text-gray-400">
-                                                                    ... +{bulkForm.excelRows.length - 5} baris lagi
-                                                                </td></tr>
-                                                            )}
-                                                        </tbody>
-                                                    </table>
-                                                </div>
-                                            </div>
-                                        )}
-                                    </div>
-                                )}
-
-                                {/* Default values — tidak muncul kalau Excel (nilai per-row diambil dari file) */}
-                                {bulkForm.method !== "EXCEL" && (
-                                    <div className="border-t border-gray-100 pt-4 space-y-3">
-                                        <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider">4. Nilai Default Semua Unit</p>
-
-                                        {tipe === "LAPTOP" ? (
-                                            <div className="bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 text-[11px] text-amber-800 leading-snug">
-                                                🔒 Unit laptop baru otomatis masuk status <b>Belum Siap Jual</b> dan antrian <b>Team QC</b>.
-                                                Status naik ke Siap Jual setelah QC lengkap di halaman Team QC.
-                                            </div>
-                                        ) : (
-                                            <Field label="Status">
-                                                <div className="flex gap-1.5">
-                                                    {([["TERSEDIA", "Siap Jual"], ["BELUM_SIAP", "Belum Siap"]] as const).map(([v, label]) => (
-                                                        <button key={v} type="button"
-                                                            onClick={() => setBulkForm(p => ({ ...p, status: v }))}
-                                                            className={`flex-1 h-9 flex items-center justify-center gap-1 rounded-lg text-xs font-semibold border transition ${bulkForm.status === v
-                                                                ? v === "TERSEDIA"
-                                                                    ? "bg-emerald-600 text-white border-emerald-600"
-                                                                    : "bg-amber-500 text-white border-amber-500"
-                                                                : "bg-white text-gray-500 border-gray-200 hover:bg-gray-50"
-                                                                }`}>
-                                                            {v === "TERSEDIA" ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Clock className="w-3.5 h-3.5" />}
-                                                            {label}
-                                                        </button>
-                                                    ))}
-                                                </div>
-                                            </Field>
-                                        )}
-
-                                        {tipe === "LAPTOP" ? (
-                                            <Field label="Grade">
-                                                <div className="flex gap-1.5">
-                                                    {GRADE_OPTIONS.map(g => (
-                                                        <button key={g} type="button"
-                                                            onClick={() => setBulkForm(p => ({ ...p, grade: g }))}
-                                                            className={`flex-1 h-9 rounded-lg text-xs font-bold border transition ${bulkForm.grade === g ? "bg-indigo-600 text-white border-indigo-600" : "bg-white text-gray-500 border-gray-200 hover:bg-gray-50"}`}>
-                                                            {g}
-                                                        </button>
-                                                    ))}
-                                                </div>
-                                            </Field>
-                                        ) : (
-                                            <div className="grid grid-cols-2 gap-3">
-                                                <Field label="Kondisi">
-                                                    <select value={bulkForm.condition}
-                                                        onChange={e => setBulkForm(p => ({ ...p, condition: e.target.value }))}
-                                                        className={inputCls}>
-                                                        {CONDITION_OPTIONS.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
-                                                    </select>
-                                                </Field>
-                                                <Field label="Grade">
-                                                    <select value={bulkForm.grade}
-                                                        onChange={e => setBulkForm(p => ({ ...p, grade: e.target.value }))}
-                                                        className={inputCls}>
-                                                        {GRADE_OPTIONS.map(g => <option key={g} value={g}>Grade {g}</option>)}
-                                                    </select>
-                                                </Field>
-                                            </div>
-                                        )}
-
-                                        <Field label="Cabang (semua unit)" required>
-                                            <div className="flex gap-1.5">
-                                                {([
-                                                    { v: "UTAMA", label: "🏢 Utama" },
-                                                    { v: "JOGJA", label: "📍 Jogja" },
-                                                ] as const).map(o => (
-                                                    <button key={o.v} type="button"
-                                                        onClick={() => setBulkForm(p => ({ ...p, branch: o.v }))}
-                                                        className={`flex-1 h-9 rounded-lg text-xs font-semibold border transition ${bulkForm.branch === o.v
-                                                            ? o.v === "JOGJA" ? "bg-violet-600 text-white border-violet-600"
-                                                                : "bg-slate-700 text-white border-slate-700"
-                                                            : "bg-white text-gray-500 border-gray-200 hover:bg-gray-50"}`}>
-                                                        {o.label}
-                                                    </button>
-                                                ))}
-                                            </div>
-                                        </Field>
-
-                                        {tipe === "AKSESORIS" && (
-                                            <Field label="Sumber">
-                                                <AutocompleteInput field="source" name="source" value={bulkForm.source}
-                                                    onChange={v => setBulkForm(p => ({ ...p, source: v }))}
-                                                    placeholder="Kosasih, Lelang..." className={inputCls} />
-                                            </Field>
-                                        )}
-
-                                        <div className="grid grid-cols-2 gap-3">
-                                            <Field label="Harga Modal">
-                                                <CurrencyInput value={Number(bulkForm.purchase_price) || 0}
-                                                    onChange={v => setBulkForm(p => ({ ...p, purchase_price: String(v) }))} className={inputCls} />
-                                            </Field>
-                                            <Field label="Harga Jual">
-                                                <CurrencyInput value={Number(bulkForm.selling_price) || 0}
-                                                    onChange={v => setBulkForm(p => ({ ...p, selling_price: String(v) }))} className={inputCls} />
-                                            </Field>
-                                        </div>
-
-                                        {tipe === "LAPTOP" && (
-                                            <Field label="Modal Sparepart">
-                                                <CurrencyInput value={Number(bulkForm.sparepart_cost) || 0}
-                                                    onChange={v => setBulkForm(p => ({ ...p, sparepart_cost: String(v) }))} className={inputCls} />
-                                            </Field>
-                                        )}
-
-                                        <Field label="Kondisi Umum (opsional)">
-                                            <input type="text" placeholder="Contoh: mulus, normal"
-                                                value={bulkForm.condition_note}
-                                                onChange={e => setBulkForm(p => ({ ...p, condition_note: e.target.value }))}
-                                                className={inputCls} />
-                                        </Field>
-
-                                        {tipe === "LAPTOP" && (
-                                            <Field label="Tanggal Masuk (semua unit)">
-                                                <input type="date" value={bulkForm.received_at}
-                                                    onChange={e => setBulkForm(p => ({ ...p, received_at: e.target.value }))}
-                                                    max={new Date().toISOString().split("T")[0]}
-                                                    className={inputCls} />
-                                            </Field>
-                                        )}
-                                    </div>
-                                )}
-
-                                {/* ⬅️ Opsi D (2026-12-01): Section Identitas Unit — WAJIB untuk LAPTOP.
-                                    7 field (Nama + Brand + CPU + RAM + Storage + GPU + Display) wajib
-                                    di-isi. Folder berisi: harus match persis (validasi di handleSubmitBulk).
-                                    Folder kosong: identity ini adopt ke folder lewat PATCH /api/laptops/[id].
-                                    AKSESORIS tidak perlu section ini (pakai alur lama inherit folder). */}
+                                {/* ⬅️ 2026-12-01: Identitas Unit PINDAH ke sini jadi no.4 (di bawah Cara Input SN).
+                                    WAJIB untuk LAPTOP. Folder berisi: match persis (validasi di handleSubmitBulk).
+                                    Folder kosong: identity ini adopt ke folder lewat PATCH /api/laptops/[id]. */}
                                 {tipe === "LAPTOP" && (
                                     <div className="border-t border-gray-100 pt-4 space-y-3">
-                                        <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider">5. Identitas Unit (wajib)</p>
+                                        <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider">4. Identitas Unit (wajib)</p>
                                         <div className="bg-indigo-50 border border-indigo-100 rounded-xl px-3 py-2 text-[11px] text-indigo-700 leading-relaxed">
                                             📋 Identitas yang akan dipakai semua unit di batch ini. Harus <b>sama persis</b> dengan folder target kalau folder sudah berisi, atau akan jadi identitas folder kosong kalau target folder masih kosong.
                                         </div>
@@ -1470,7 +1174,126 @@ export default function AddUnitSnFirstModal({ categories, onClose, onCreated }: 
                                     </div>
                                 )}
 
-                                {/* ⬅️ REVISI 2026-11-24: Step 5/6 Target Folder DIPINDAH ke paling bawah. */}
+                                {/* ⬅️ 2026-12-01: Nilai Default jadi no.5 (laptop) / no.4 (aksesoris). */}
+                                <div className="border-t border-gray-100 pt-4 space-y-3">
+                                    <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
+                                        {tipe === "LAPTOP" ? "5. Nilai Default Semua Unit" : "4. Nilai Default Semua Unit"}
+                                    </p>
+
+                                    {tipe === "LAPTOP" ? (
+                                        <div className="bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 text-[11px] text-amber-800 leading-snug">
+                                            🔒 Unit laptop baru otomatis masuk status <b>Belum Siap Jual</b> dan antrian <b>Team QC</b>.
+                                            Status naik ke Siap Jual setelah QC lengkap di halaman Team QC.
+                                        </div>
+                                    ) : (
+                                        <Field label="Status">
+                                            <div className="flex gap-1.5">
+                                                {([["TERSEDIA", "Siap Jual"], ["BELUM_SIAP", "Belum Siap"]] as const).map(([v, label]) => (
+                                                    <button key={v} type="button"
+                                                        onClick={() => setBulkForm(p => ({ ...p, status: v }))}
+                                                        className={`flex-1 h-9 flex items-center justify-center gap-1 rounded-lg text-xs font-semibold border transition ${bulkForm.status === v
+                                                            ? v === "TERSEDIA"
+                                                                ? "bg-emerald-600 text-white border-emerald-600"
+                                                                : "bg-amber-500 text-white border-amber-500"
+                                                            : "bg-white text-gray-500 border-gray-200 hover:bg-gray-50"
+                                                            }`}>
+                                                        {v === "TERSEDIA" ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Clock className="w-3.5 h-3.5" />}
+                                                        {label}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        </Field>
+                                    )}
+
+                                    {tipe === "LAPTOP" ? (
+                                        <Field label="Grade">
+                                            <select value={bulkForm.grade}
+                                                onChange={e => setBulkForm(p => ({ ...p, grade: e.target.value }))}
+                                                className={inputCls}>
+                                                {GRADE_OPTIONS.map(g => <option key={g} value={g}>Grade {g}</option>)}
+                                            </select>
+                                        </Field>
+                                    ) : (
+                                        <div className="grid grid-cols-2 gap-3">
+                                            <Field label="Kondisi">
+                                                <select value={bulkForm.condition}
+                                                    onChange={e => setBulkForm(p => ({ ...p, condition: e.target.value }))}
+                                                    className={inputCls}>
+                                                    {CONDITION_OPTIONS.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
+                                                </select>
+                                            </Field>
+                                            <Field label="Grade">
+                                                <select value={bulkForm.grade}
+                                                    onChange={e => setBulkForm(p => ({ ...p, grade: e.target.value }))}
+                                                    className={inputCls}>
+                                                    {GRADE_OPTIONS.map(g => <option key={g} value={g}>Grade {g}</option>)}
+                                                </select>
+                                            </Field>
+                                        </div>
+                                    )}
+
+                                    <Field label="Cabang (semua unit)" required>
+                                        <div className="flex gap-1.5">
+                                            {([
+                                                { v: "UTAMA", label: "🏢 Utama" },
+                                                { v: "JOGJA", label: "📍 Jogja" },
+                                            ] as const).map(o => (
+                                                <button key={o.v} type="button"
+                                                    onClick={() => setBulkForm(p => ({ ...p, branch: o.v }))}
+                                                    className={`flex-1 h-9 rounded-lg text-xs font-semibold border transition ${bulkForm.branch === o.v
+                                                        ? o.v === "JOGJA" ? "bg-violet-600 text-white border-violet-600"
+                                                            : "bg-slate-700 text-white border-slate-700"
+                                                        : "bg-white text-gray-500 border-gray-200 hover:bg-gray-50"}`}>
+                                                    {o.label}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </Field>
+
+                                    {tipe === "AKSESORIS" && (
+                                        <Field label="Sumber">
+                                            <AutocompleteInput field="source" name="source" value={bulkForm.source}
+                                                onChange={v => setBulkForm(p => ({ ...p, source: v }))}
+                                                placeholder="Kosasih, Lelang..." className={inputCls} />
+                                        </Field>
+                                    )}
+
+                                    <div className="grid grid-cols-2 gap-3">
+                                        <Field label="Harga Modal">
+                                            <CurrencyInput value={Number(bulkForm.purchase_price) || 0}
+                                                onChange={v => setBulkForm(p => ({ ...p, purchase_price: String(v) }))} className={inputCls} />
+                                        </Field>
+                                        <Field label="Harga Jual">
+                                            <CurrencyInput value={Number(bulkForm.selling_price) || 0}
+                                                onChange={v => setBulkForm(p => ({ ...p, selling_price: String(v) }))} className={inputCls} />
+                                        </Field>
+                                    </div>
+
+                                    {tipe === "LAPTOP" && (
+                                        <Field label="Modal Sparepart">
+                                            <CurrencyInput value={Number(bulkForm.sparepart_cost) || 0}
+                                                onChange={v => setBulkForm(p => ({ ...p, sparepart_cost: String(v) }))} className={inputCls} />
+                                        </Field>
+                                    )}
+
+                                    <Field label="Kondisi Umum (opsional)">
+                                        <input type="text" placeholder="Contoh: mulus, normal"
+                                            value={bulkForm.condition_note}
+                                            onChange={e => setBulkForm(p => ({ ...p, condition_note: e.target.value }))}
+                                            className={inputCls} />
+                                    </Field>
+
+                                    {tipe === "LAPTOP" && (
+                                        <Field label="Tanggal Masuk (semua unit)">
+                                            <input type="date" value={bulkForm.received_at}
+                                                onChange={e => setBulkForm(p => ({ ...p, received_at: e.target.value }))}
+                                                max={new Date().toISOString().split("T")[0]}
+                                                className={inputCls} />
+                                        </Field>
+                                    )}
+                                </div>
+
+                                {/* ⬅️ REVISI 2026-11-24: Target Folder DIPINDAH ke paling bawah → no.6 (laptop) / no.5 (aksesoris). */}
                                 <Field label={tipe === "LAPTOP" ? "6. Target Folder" : "5. Target Folder"} required>
                                     <SearchableFolderSelect
                                         folders={foldersForBulk}
