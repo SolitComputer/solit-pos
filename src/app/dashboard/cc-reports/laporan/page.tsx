@@ -302,6 +302,7 @@ export default function CCLaporanPage() {
                   <tr className="border-b border-gray-100 bg-gray-50/60 text-left text-[11px] font-bold uppercase tracking-wide text-gray-400">
                     <th className="px-5 py-3">Judul Konten</th>
                     <th className="px-4 py-3">Brand</th>
+                    <th className="px-4 py-3">Type</th>
                     <th className="px-4 py-3">Status</th>
                     <th className="px-4 py-3">Device</th>
                     <th className="px-4 py-3 text-center">Take</th>
@@ -317,14 +318,14 @@ export default function CCLaporanPage() {
                   {loading ? (
                     [...Array(5)].map((_, i) => (
                       <tr key={i} className="border-b border-gray-50">
-                        <td colSpan={canDelete ? 11 : 10} className="px-5 py-4">
+                        <td colSpan={canDelete ? 12 : 11} className="px-5 py-4">
                           <div className="h-4 animate-pulse rounded bg-gray-100" />
                         </td>
                       </tr>
                     ))
                   ) : withStatus.length === 0 ? (
                     <tr>
-                      <td colSpan={canDelete ? 11 : 10} className="px-5 py-16 text-center text-sm text-gray-400">
+                      <td colSpan={canDelete ? 12 : 11} className="px-5 py-16 text-center text-sm text-gray-400">
                         {debouncedQ || filter !== "ALL" || brand !== "ALL"
                           ? "Tidak ada konten yang cocok dengan filter."
                           : "Belum ada konten. Tambah judul di atas untuk mulai."}
@@ -358,6 +359,11 @@ export default function CCLaporanPage() {
                                 );
                               })}
                             </span>
+                          </td>
+                          <td className="px-4 py-3.5">
+                            {r.content_type?.trim()
+                              ? <span className="inline-block rounded-md bg-gray-100 px-2 py-0.5 text-[11px] font-bold text-gray-600 ring-1 ring-gray-200">{r.content_type}</span>
+                              : <span className="text-gray-300">—</span>}
                           </td>
                           <td className="px-4 py-3.5">
                             <span className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-bold ${meta.className}`}>
