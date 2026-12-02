@@ -202,7 +202,13 @@ function compareLaptopIdentity(input: IdentityInput, folder: FolderOption): Mism
     check("CPU", input.cpu, folder.cpu);
     check("RAM", input.ram, folder.ram);
     check("Storage", input.storage, folder.storage);
-    check("GPU", input.gpu, folder.gpu);
+    // ⬅️ Revisi 2026-12-02 (Opsi B): GPU opsional — skip compare kalau salah
+    // satu (input ATAU folder) kosong. Baru di-check kalau keduanya terisi.
+    // Alasan: ada laptop yang cuma pakai integrated GPU, user bebas tidak isi
+    // tanpa trigger mismatch dengan folder yang punya/tidak punya GPU.
+    if (normalizeStr(input.gpu) !== "" && normalizeStr(folder.gpu ?? "") !== "") {
+        check("GPU", input.gpu, folder.gpu);
+    }
     check("Display", input.display, folder.display);
     check("Grade", input.grade, folder.grade);
     // Harga Jual: numeric compare
@@ -497,13 +503,14 @@ export default function AddUnitSnFirstModal({ categories, onClose, onCreated }: 
         // + Harga Jual > 0 + mismatch vs folder berisi = BLOCK submit (Opsi 2A).
         // AKSESORIS pakai alur lama inherit dari folder (Opsi 3A) — skip blok ini.
         if (tipe === "LAPTOP") {
+            // ⬅️ Revisi 2026-12-02: GPU DIHAPUS dari requiredFields — jadi opsional
+            // karena ada laptop yang hanya pakai integrated GPU (tidak perlu disebut).
             const requiredFields: { key: keyof typeof bulkForm; label: string }[] = [
                 { key: "identity_name", label: "Nama Laptop" },
                 { key: "identity_brand", label: "Brand" },
                 { key: "identity_cpu", label: "CPU" },
                 { key: "identity_ram", label: "RAM" },
                 { key: "identity_storage", label: "Storage" },
-                { key: "identity_gpu", label: "GPU" },
                 { key: "identity_display", label: "Display" },
             ];
             for (const r of requiredFields) {
@@ -1158,10 +1165,10 @@ export default function AddUnitSnFirstModal({ categories, onClose, onCreated }: 
                                                     placeholder="512GB SSD"
                                                     className={inputCls} />
                                             </Field>
-                                            <Field label="GPU" required>
+                                            <Field label="GPU">
                                                 <input value={bulkForm.identity_gpu}
                                                     onChange={e => setBulkForm(p => ({ ...p, identity_gpu: e.target.value }))}
-                                                    placeholder="Iris Xe / MX450"
+                                                    placeholder="Iris Xe / MX450 (opsional)"
                                                     className={inputCls} />
                                             </Field>
                                             <Field label="Display" required>
