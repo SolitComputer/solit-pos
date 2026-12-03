@@ -19,6 +19,9 @@ export interface InventoryRow {
     ram: string;
     storage: string;
 
+    /** Grade per unit (A/B/C) — opt-in via showGrade (Kelola Unit per-SN) */
+    grade?: "A" | "B" | "C" | null;
+
     harga_modal: number | null;
     harga_modal_note?: string;
 
@@ -105,6 +108,8 @@ interface Props {
     showKelengkapan?: boolean;
     /** Tampilkan kolom Cabang (opt-in — Kelola Unit & Barang Siap Jual) */
     showBranch?: boolean;
+    /** Tampilkan kolom Grade per unit (A/B/C) — opt-in — Kelola Unit per-SN */
+    showGrade?: boolean;
     /** Label kolom tanggal — default "Tanggal Masuk", dipakai "Tanggal Terjual" di tab Terjual */
     dateColumnLabel?: string;
     onRowClick?: (row: InventoryRow) => void;
@@ -146,7 +151,7 @@ const Note = ({ children }: { children: React.ReactNode }) => (
     <span className="text-[11px] text-gray-300 italic">{children}</span>
 );
 
-type SortKey = "NAMA" | "CATEGORY" | "CPU" | "RAM" | "STORAGE" | "MODAL" | "SPAREPART" | "TOTAL_MODAL" | "PRICE" | "OFFICIAL" | "GROSS_PROFIT" | "TOTAL_JUAL" | "SUMBER" | "TANGGAL" | "SN" | "STOK" | "SIAP" | "MSJ" | "MINUS" | "AUDIT" | "SO" | "AKSI";
+type SortKey = "NAMA" | "CATEGORY" | "CPU" | "RAM" | "STORAGE" | "GRADE" | "MODAL" | "SPAREPART" | "TOTAL_MODAL" | "PRICE" | "OFFICIAL" | "GROSS_PROFIT" | "TOTAL_JUAL" | "SUMBER" | "TANGGAL" | "SN" | "STOK" | "SIAP" | "MSJ" | "MINUS" | "AUDIT" | "SO" | "AKSI";
 //  Badge "NEW" — dipakai di kolom Nama Laptop saat row.is_new === true.
 //  Nilai is_new sudah dihitung di pemanggil (LaptopsContent.tsx / ready/page.tsx),
 //  jadi komponen ini murni presentasional, tidak menghitung TTL sendiri.
@@ -191,7 +196,7 @@ export function BranchBadge({ branch }: { branch?: "UTAMA" | "JOGJA" | "CAMPURAN
 export default function InventoryTable({
     rows, canSeePrivate, canSeeStock, showSparepart, showMinusSiapJual, showTotalJual, showKelengkapan, dateColumnLabel,
     onRowClick, renderActions, renderAudit, renderSo, renderPedagang, sortBy, onSort,
-    selectedIds, onToggleSelect, onToggleSelectAll, allSelected, someSelected, showBranch,
+    selectedIds, onToggleSelect, onToggleSelectAll, allSelected, someSelected, showBranch, showGrade,
 }: Props) {
     // Checkbox aktif hanya kalau handler toggle dikirim oleh pemanggil.
     const selectable = !!onToggleSelect;
@@ -213,6 +218,7 @@ export default function InventoryTable({
                 case "CPU": valA = a.cpu || ""; valB = b.cpu || ""; break;
                 case "RAM": valA = a.ram || ""; valB = b.ram || ""; break;
                 case "STORAGE": valA = a.storage || ""; valB = b.storage || ""; break;
+                case "GRADE": valA = a.grade || ""; valB = b.grade || ""; break;
                 case "MODAL": valA = a.harga_modal ?? 0; valB = b.harga_modal ?? 0; break;
                 case "SPAREPART": valA = a.sparepart_modal ?? 0; valB = b.sparepart_modal ?? 0; break;
                 case "TOTAL_MODAL": valA = a.total_modal ?? 0; valB = b.total_modal ?? 0; break;
@@ -274,6 +280,7 @@ export default function InventoryTable({
                         <Th sortKey="CPU" activeSort={sortBy} onSort={onSort}>CPU</Th>
                         <Th sortKey="RAM" activeSort={sortBy} onSort={onSort}>RAM</Th>
                         <Th sortKey="STORAGE" activeSort={sortBy} onSort={onSort}>Storage</Th>
+                        {showGrade && <Th center sortKey="GRADE" activeSort={sortBy} onSort={onSort}>Grade</Th>}
                         {canSeePrivate && <Th right sortKey="MODAL" activeSort={sortBy} onSort={onSort}>Modal Laptop</Th>}
                         {canSeePrivate && showSparepart && <Th right sortKey="SPAREPART" activeSort={sortBy} onSort={onSort}>Modal Sparepart</Th>}
                         {canSeePrivate && showSparepart && <Th right sortKey="TOTAL_MODAL" activeSort={sortBy} onSort={onSort}>Total Modal</Th>}
@@ -364,6 +371,20 @@ export default function InventoryTable({
                             <td className="px-3 py-3.5 whitespace-nowrap">
                                 <span className="text-xs font-medium text-gray-600">{row.storage || <Dash />}</span>
                             </td>
+
+                            {showGrade && (
+                                <td className="px-3 py-3.5 text-center whitespace-nowrap">
+                                    {row.grade ? (
+                                        <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wide border ${
+                                            row.grade === "A" ? "bg-emerald-50 text-emerald-700 border-emerald-200" :
+                                            row.grade === "B" ? "bg-amber-50 text-amber-700 border-amber-200" :
+                                            "bg-red-50 text-red-700 border-red-200"
+                                        }`}>
+                                            Grade {row.grade}
+                                        </span>
+                                    ) : <Dash />}
+                                </td>
+                            )}
 
                             {canSeePrivate && (
                                 <td className="px-3.5 py-3.5 text-right whitespace-nowrap">
