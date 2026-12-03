@@ -802,6 +802,7 @@ if (laptopData.data) {
         id: u.id,
         laptop_name: laptop?.laptop_name ?? "—",
         category_name: laptop?.category_name ?? null,
+        grade: u.grade, // ⬅️ BARU (2026-12-03): Grade per unit untuk kolom tabel
         cpu: laptop?.cpu ?? "",
         ram: laptop?.ram ?? "",
         storage: laptop?.storage ?? "",
@@ -1327,6 +1328,7 @@ if (laptopData.data) {
                                 rows={tableRows}
                                 canSeePrivate={canSeePriceInfo}
                                 canSeeStock={canSeePriceInfo}
+                                showGrade
                                 showSparepart
                                 showMinusSiapJual
                                 showTotalJual
