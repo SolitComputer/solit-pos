@@ -1,0 +1,497 @@
+// app/dashboard/data-barang/QcPrintModal.tsx
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
+import { Printer, Search, X, Check, CheckSquare, Square, Loader2 } from "lucide-react";
+import type { ConditionChecks } from "@/lib/conditionChecks";
+
+/* ────────────────────────────────────────────────────────────────────────
+   KONFIGURASI SUMBER DATA
+   ⚠️ KONFIRMASI SOLIT03: endpoint ini HARUS mengembalikan unit yang SUDAH di-QC
+   (punya hasil QC), BUKAN yang masih antrian. Ganti sesuai backend-mu.
+   Parser `mapToPrintUnit` sengaja longgar supaya tetap jalan walau nama field
+   dari API agak beda (misal `sn` vs `serial_number`).
+   ──────────────────────────────────────────────────────────────────────── */
+const QC_DONE_ENDPOINT = "/api/laptops/ready-units";
+
+export interface QcPrintUnit {
+    id: string;
+    serial_number: string | null;
+    grade: string | null;
+    source: string | null;
+    condition_note: string | null;
+    purchase_price: number | null;
+    sparepart_cost: number | null;
+    selling_price: number | null;
+    official_price: number | null;
+    branch: string | null;
+    category: string | null;
+    condition_checks?: ConditionChecks | null;
+    created_at?: string | null;
+    laptop: {
+        laptop_name: string | null;
+        brand: string | null;
+        cpu: string | null;
+        ram: string | null;
+        storage: string | null;
+        gpu?: string | null;
+        display?: string | null;
+    };
+}
+
+// ─── Helpers kecil ──────────────────────────────────────────────────────
+const num = (v: unknown): number | null => {
+    if (v == null || v === "") return null;
+    const n = Number(v);
+    return Number.isNaN(n) ? null : n;
+};
+const str = (v: unknown): string | null => {
+    if (v == null) return null;
+    const s = String(v).trim();
+    return s === "" ? null : s;
+};
+const fmt = (n: number | null) => (n == null ? "—" : "Rp " + n.toLocaleString("id-ID"));
+const fmtDate = (iso: string | null | undefined) =>
+    iso ? new Date(iso).toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" }) : "—";
+const esc = (v: unknown): string =>
+    v == null ? "" : String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+// Mapper longgar: terima bentuk API apa pun, kembalikan QcPrintUnit yang rapi.
+// ⚠️ Kalau nama field dari backend beda, cukup sesuaikan di sini (1 tempat).
+function mapToPrintUnit(raw: Record<string, unknown>): QcPrintUnit {
+    const lap = (raw.laptop ?? {}) as Record<string, unknown>;
+    return {
+        id: str(raw.id ?? raw.unit_id) ?? crypto.randomUUID(),
+        serial_number: str(raw.serial_number ?? raw.sn),
+        grade: str(raw.grade),
+        source: str(raw.source ?? raw.sumber),
+        condition_note: str(raw.condition_note ?? raw.catatan),
+        purchase_price: num(raw.purchase_price),
+        sparepart_cost: num(raw.sparepart_cost),
+        selling_price: num(raw.selling_price),
+        official_price: num(raw.official_price),
+        branch: str(raw.branch),
+        category: str(raw.category),
+        condition_checks: (raw.condition_checks ?? null) as ConditionChecks | null,
+        created_at: str(raw.created_at),
+        laptop: {
+            // ready-units ngasih field effective_* (hybrid unit/folder) — pakai itu dulu.
+                       laptop_name: str(raw.effective_laptop_name ?? lap.laptop_name ?? raw.name ?? raw.laptop_name),
+            brand: str(raw.effective_brand ?? lap.brand ?? raw.brand),
+            cpu: str(raw.effective_cpu ?? lap.cpu ?? raw.cpu),
+            ram: str(raw.effective_ram ?? lap.ram ?? raw.ram),
+            storage: str(raw.effective_storage ?? lap.storage ?? raw.storage),
+            gpu: str(lap.gpu ?? raw.gpu), // route nggak ngirim gpu — bakal kosong (lihat catatan)
+            display: str(raw.effective_display ?? lap.display ?? raw.display),
+        },
+    };
+}
+
+// Urutkan by SN (numerik kalau angka, string kalau bukan, null ke bawah).
+function compareBySn(a: QcPrintUnit, b: QcPrintUnit): number {
+    const sa = a.serial_number ?? "";
+    const sb = b.serial_number ?? "";
+    if (sa === "" && sb === "") return 0;
+    if (sa === "") return 1;
+    if (sb === "") return -1;
+    if (/^\d+$/.test(sa) && /^\d+$/.test(sb)) return Number(sa) - Number(sb);
+    return sa.localeCompare(sb, undefined, { numeric: true });
+}
+
+// Render tes kondisi secara defensif (bentuk ConditionChecks belum pasti).
+// ⚠️ Nanti aku rapiin sesuai conditionChecks.ts + foto referensi.
+function flattenChecks(checks: unknown): Array<{ label: string; val: string }> {
+    const out: Array<{ label: string; val: string }> = [];
+    if (!checks || typeof checks !== "object") return out;
+    for (const [k, v] of Object.entries(checks as Record<string, unknown>)) {
+        if (v == null) continue;
+        if (typeof v === "boolean") out.push({ label: k, val: v ? "OK" : "Tidak" });
+        else if (typeof v === "string" || typeof v === "number") out.push({ label: k, val: String(v) });
+        else if (typeof v === "object") {
+            const parts: string[] = [];
+            for (const [sk, sv] of Object.entries(v as Record<string, unknown>)) {
+                if (sv == null) continue;
+                parts.push(typeof sv === "boolean" ? `${sk}: ${sv ? "OK" : "X"}` : `${sk}: ${String(sv)}`);
+            }
+            if (parts.length) out.push({ label: k, val: parts.join(", ") });
+        }
+    }
+    return out;
+}
+
+const chunk = <T,>(arr: T[], size: number): T[][] => {
+    const out: T[][] = [];
+    for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
+    return out;
+};
+
+// ─── Pencocokan hasil Tes Kondisi (condition_checks) ────────────────────
+// Longgar: kalau backend kirim condition_checks, nilai tes keisi otomatis;
+// kalau nggak ada, sel dibiarkan kosong (siap dicentang manual).
+const norm = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+// Baca status 1 item tes → true (Oke), false (Tidak Oke), null (belum diisi).
+// Longgar: dukung boolean, string ("ok"/"oke"/"tidak oke"/"not_ok"/dll),
+// atau object { status/ok/result: ..., note: ... } apa pun bentuknya dari backend.
+function readStatus(raw: unknown): boolean | null {
+    if (raw == null) return null;
+    if (typeof raw === "boolean") return raw;
+    if (typeof raw === "string") {
+        const s = norm(raw); // "tidak oke" -> "TIDAKOKE", "not_ok" -> "NOTOK"
+        if (!s) return null;
+        if (["OK", "OKE", "YA", "YES", "PASS", "LULUS", "TRUE", "1", "BAIK", "NORMAL", "GOOD", "BAGUS"].includes(s)) return true;
+        if (["NOTOK", "NOTOKE", "TIDAK", "TIDAKOKE", "NO", "FAIL", "GAGAL", "FALSE", "0", "X", "RUSAK", "MINUS", "JELEK"].includes(s)) return false;
+        return null;
+    }
+    if (typeof raw === "object") {
+        const o = raw as Record<string, unknown>;
+        for (const key of ["status", "result", "value", "ok", "oke", "pass", "state", "kondisi", "cond", "hasil"]) {
+            if (o[key] != null) {
+                const r = readStatus(o[key]);
+                if (r !== null) return r;
+            }
+        }
+        for (const val of Object.values(o)) if (typeof val === "boolean") return val;
+    }
+    return null;
+}
+
+// Cari value item tes di condition_checks (nested-aware) berdasarkan label.
+function findCheckRaw(node: unknown, base: string, depth = 0): unknown {
+    if (!node || typeof node !== "object" || depth > 3) return undefined;
+    const entries = Object.entries(node as Record<string, unknown>);
+    for (const [k, v] of entries) {
+        const nk = norm(k.replace(/TES|TEST/gi, ""));
+        if (nk && (nk === base || nk.includes(base) || base.includes(nk))) return v;
+    }
+    for (const [, v] of entries) {
+        if (v && typeof v === "object") {
+            const found = findCheckRaw(v, base, depth + 1);
+            if (found !== undefined) return found;
+        }
+    }
+    return undefined;
+}
+
+// Hasil cetak: ✓ (Oke), ✗ (Tidak Oke), atau kosong (belum diisi).
+function tesMark(checks: unknown, label: string): string {
+    const base = norm(label.replace(/TES/gi, "")); // "KEY TES" -> "KEY"
+    if (!base) return "";
+    const status = readStatus(findCheckRaw(checks, base));
+    if (status === true) return '<span class="mk ok">✓</span>';
+    if (status === false) return '<span class="mk no">✗</span>';
+    return "";
+}
+
+// ─── Satu lembar QC (A6 = 1/4 A4) — layout tabel sesuai foto referensi ──
+function buildCellHtml(u: QcPrintUnit): string {
+    const t = (label: string) => tesMark(u.condition_checks, label); // ✓ / ✗ / kosong 
+    const v = (x: unknown) => esc(x == null || x === "" ? "" : String(x));
+
+    return `
+  <div class="sheet">
+    <table class="qc">
+      <colgroup><col style="width:27%"><col style="width:23%"><col style="width:27%"><col style="width:23%"></colgroup>
+      <tbody>
+        <tr><td class="lbl">TYPE LAPTOP</td><td class="val" colspan="3">${v(u.laptop.laptop_name)}</td></tr>
+        <tr><td class="lbl">CPU</td><td class="val" colspan="3">${v(u.laptop.cpu)}</td></tr>
+        <tr><td class="lbl">GPU</td><td class="val" colspan="3">${v(u.laptop.gpu)}</td></tr>
+        <tr><td class="lbl">RAM</td><td class="val" colspan="3">${v(u.laptop.ram)}</td></tr>
+        <tr><td class="lbl">SSD/HDD</td><td class="val" colspan="3">${v(u.laptop.storage)}</td></tr>
+
+        <tr><td class="lbl">BH/WL</td><td class="val">${t("BH WL")}</td><td class="lbl">CAS TES</td><td class="val">${t("CAS")}</td></tr>
+        <tr><td class="lbl">KEY TES</td><td class="val">${t("KEY")}</td><td class="lbl">TP TES</td><td class="val">${t("TP")}</td></tr>
+        <tr><td class="lbl">LCD TES</td><td class="val">${t("LCD")}</td><td class="lbl">BODY TES</td><td class="val">${t("BODY")}</td></tr>
+        <tr><td class="lbl">CAM TES</td><td class="val">${t("CAM")}</td><td class="lbl">SPEAKER TES</td><td class="val">${t("SPEAKER")}</td></tr>
+        <tr><td class="lbl">MIC TES</td><td class="val">${t("MIC")}</td><td class="lbl">BLUETOOTH TES</td><td class="val">${t("BLUETOOTH")}</td></tr>
+        <tr><td class="lbl">USB TES</td><td class="val">${t("USB")}</td><td class="lbl">HDMI TES</td><td class="val">${t("HDMI")}</td></tr>
+        <tr><td class="lbl">FINGER TES</td><td class="val">${t("FINGER")}</td><td class="lbl">WIFI TES</td><td class="val">${t("WIFI")}</td></tr>
+
+        <tr><td class="lbl minus">MINUS</td><td class="val" colspan="3">${v(u.condition_note)}</td></tr>
+        <tr><td class="lbl">SN</td><td class="val">${v(u.serial_number)}</td><td class="lbl">NAMA</td><td class="val"></td></tr>
+      </tbody>
+    </table>
+  </div>`;
+}
+
+// Dokumen A4 penuh: tiap halaman grid 2×2, sisa sel dibiarkan kosong.
+function buildPrintDocument(units: QcPrintUnit[]): string {
+    const pages = chunk(units, 4)
+        .map((group) => {
+            const cells = group.map((u) => `<div class="cell">${buildCellHtml(u)}</div>`).join("");
+            const empties = Array.from({ length: 4 - group.length })
+                .map(() => `<div class="cell empty"></div>`)
+                .join("");
+            return `<div class="page">${cells}${empties}</div>`;
+        })
+        .join("");
+
+    return `<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8"><title>Print QC</title>
+<style>
+  @page { size: A4 portrait; margin: 0; }
+  * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  html, body { margin: 0; padding: 0; background:#fff; font-family: Arial, Helvetica, sans-serif; color:#000; }
+  .page { width: 210mm; height: 297mm; display: grid;
+    grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr;
+    overflow: hidden; page-break-after: always; break-after: page; }
+  .page:last-child { page-break-after: auto; break-after: auto; }
+  .cell { padding: 4mm; border: 0.3mm dashed #bbb; overflow: hidden; min-width: 0; min-height: 0; }
+  .cell.empty { border: 0.3mm dashed #eee; }
+  .sheet { width:100%; height:100%; }
+  table.qc { width:100%; height:100%; border-collapse:collapse; table-layout:fixed; }
+  table.qc td { border:0.35mm solid #000; padding:0.6mm 1.4mm; font-size:7pt; line-height:1.1; vertical-align:middle; overflow:hidden; }
+  td.lbl { font-weight:800; font-size:6.8pt; background:#f3f3f3; white-space:nowrap; }
+  td.val { font-weight:600; word-break:break-word; }
+  td.minus { color:#e00000; }
+  .mk { display:block; text-align:center; font-weight:900; font-size:9pt; line-height:1; }
+  .mk.ok { color:#0a7a28; }
+  .mk.no { color:#c00000; }
+</style></head>
+<body>${pages}</body></html>`;
+}
+
+// Cetak via hidden iframe — aman dari konflik CSS & popup blocker.
+function printViaIframe(html: string) {
+    const iframe = document.createElement("iframe");
+    Object.assign(iframe.style, { position: "fixed", right: "0", bottom: "0", width: "0", height: "0", border: "0" });
+    document.body.appendChild(iframe);
+    const win = iframe.contentWindow;
+    const doc = win?.document;
+    if (!win || !doc) { iframe.remove(); return; }
+    doc.open(); doc.write(html); doc.close();
+    win.onafterprint = () => setTimeout(() => iframe.remove(), 500);
+    setTimeout(() => { win.focus(); win.print(); }, 350); // beri waktu paint dulu
+}
+
+// ─── Modal ──────────────────────────────────────────────────────────────
+export default function QcPrintModal({ onClose }: { onClose: () => void }) {
+    const [units, setUnits] = useState<QcPrintUnit[]>([]);
+    const [loading, setLoading] = useState(true);
+    const [search, setSearch] = useState("");
+    const [selected, setSelected] = useState<Set<string>>(new Set());
+
+    useEffect(() => {
+        const h = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+        window.addEventListener("keydown", h);
+        return () => window.removeEventListener("keydown", h);
+    }, [onClose]);
+
+    const fetchDone = useCallback(async () => {
+        setLoading(true);
+        try {
+            const res = await fetch(QC_DONE_ENDPOINT);
+
+            // ⬅️ Cek status HTTP dulu. Kalau 404 (endpoint belum ada) atau 500,
+            // res.json() bisa error diam-diam. Ini bikin penyebab aslinya kebaca.
+            if (!res.ok) {
+                toast.error(`Endpoint QC error ${res.status} — cek QC_DONE_ENDPOINT (baris 16)`);
+                setUnits([]);
+                return;
+            }
+
+            const json = await res.json();
+            let rawList: unknown[] = [];
+            if (Array.isArray(json)) rawList = json;
+            else if (json && typeof json === "object") {
+                const o = json as Record<string, unknown>;
+                if (Array.isArray(o.data)) rawList = o.data;
+                else if (Array.isArray(o.units)) rawList = o.units;
+            }
+
+            // 🔎 DEBUG (silent) — buka Console (F12) kalau ✓/✗ masih kosong.
+            console.log("[QC DEBUG] condition_checks semua unit:",
+                (rawList as Record<string, unknown>[]).map((r) => ({ sn: r.serial_number, cc: r.condition_checks })));
+
+            // Endpoint kebaca tapi 0 data → berarti masalah filter/status di backend,
+            // bukan koneksi. Bedanya penting buat debugging.
+            if (rawList.length === 0) {
+                toast("Endpoint kebaca, tapi datanya kosong — cek filter status di backend");
+            }
+            setUnits(rawList.map((r) => mapToPrintUnit(r as Record<string, unknown>)).sort(compareBySn));
+        } catch (err) {
+            console.error("[QcPrintModal] fetch gagal:", err);
+            toast.error("Gagal memuat daftar laptop yang sudah di-QC");
+            setUnits([]);
+        } finally {
+            setLoading(false);
+        }
+    }, []);
+
+    useEffect(() => { fetchDone(); }, [fetchDone]);
+
+    const filtered = useMemo(() => {
+        const q = search.trim().toLowerCase();
+        if (!q) return units;
+        return units.filter(
+            (u) =>
+                u.serial_number?.toLowerCase().includes(q) ||
+                u.laptop.laptop_name?.toLowerCase().includes(q) ||
+                u.laptop.brand?.toLowerCase().includes(q)
+        );
+    }, [units, search]);
+
+    const allFilteredSelected = filtered.length > 0 && filtered.every((u) => selected.has(u.id));
+
+    const toggle = (id: string) =>
+        setSelected((prev) => {
+            const next = new Set(prev);
+            if (next.has(id)) next.delete(id); else next.add(id);
+            return next;
+        });
+
+    const toggleAllFiltered = () =>
+        setSelected((prev) => {
+            const next = new Set(prev);
+            if (allFilteredSelected) filtered.forEach((u) => next.delete(u.id));
+            else filtered.forEach((u) => next.add(u.id));
+            return next;
+        });
+
+    const handlePrint = () => {
+        const chosen = units.filter((u) => selected.has(u.id)).sort(compareBySn);
+        if (chosen.length === 0) { toast.error("Pilih minimal 1 laptop dulu"); return; }
+        printViaIframe(buildPrintDocument(chosen));
+    };
+
+    const selectedCount = selected.size;
+    const pageCount = Math.ceil(selectedCount / 4);
+
+    return (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 animate-fadeIn">
+            <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
+
+            <div className="relative w-full max-w-md max-h-[88vh] flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#0e1424] shadow-2xl">
+                {/* Header */}
+                <div className="flex items-start justify-between gap-3 px-5 pt-5 pb-4 flex-shrink-0">
+                    <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-indigo-500/15 border border-indigo-400/30 flex-shrink-0">
+                            <Printer className="w-5 h-5 text-indigo-300" />
+                        </div>
+                        <div>
+                            <h2 className="text-[15px] font-bold text-white leading-tight">Print Hasil QC</h2>
+                            <p className="text-xs text-gray-400 mt-0.5">Pilih laptop yang mau dicetak hasil QC-nya</p>
+                        </div>
+                    </div>
+                    <button onClick={onClose} className="w-8 h-8 flex items-center justify-center rounded-lg text-gray-400 hover:bg-white/10 hover:text-white transition flex-shrink-0">
+                        <X className="w-4 h-4" />
+                    </button>
+                </div>
+
+                {/* Info banner (amber) */}
+                <div className="px-5 flex-shrink-0">
+                    <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5">
+                        <p className="text-[11px] leading-relaxed text-amber-200/90">
+                            Centang satu atau beberapa laptop. Daftar <b>urut otomatis berdasarkan SN</b>. Hasil dicetak di kertas <b>A4 dibagi 4 bagian</b> (2×2) per halaman.
+                        </p>
+                    </div>
+                </div>
+
+                {/* Search */}
+                <div className="px-5 pt-3 flex-shrink-0">
+                    <div className="relative">
+                        <Search className="w-4 h-4 text-gray-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <input
+                            type="text"
+                            placeholder="Cari SN, nama, atau brand..."
+                            value={search}
+                            onChange={(e) => setSearch(e.target.value)}
+                            className="w-full h-11 pl-10 pr-3 rounded-xl border border-white/10 bg-white/5 text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400/50"
+                        />
+                    </div>
+                </div>
+
+                {/* Pilih semua + count */}
+                <div className="px-5 pt-3 pb-2 flex items-center justify-between flex-shrink-0">
+                    <button
+                        onClick={toggleAllFiltered}
+                        disabled={filtered.length === 0}
+                        className="flex items-center gap-1.5 text-xs font-semibold text-indigo-300 hover:text-indigo-200 disabled:opacity-40 transition"
+                    >
+                        {allFilteredSelected ? <CheckSquare className="w-4 h-4" /> : <Square className="w-4 h-4" />}
+                        {allFilteredSelected ? "Batalkan semua" : "Pilih semua"}
+                    </button>
+                    <span className="text-[11px] text-gray-500">{filtered.length} laptop ter-QC</span>
+                </div>
+
+                {/* List */}
+                <div className="overflow-y-auto flex-1 px-5 pb-2 space-y-1.5">
+                    {loading ? (
+                        <div className="py-14 text-center">
+                            <Loader2 className="w-7 h-7 text-indigo-400 animate-spin mx-auto" />
+                            <p className="text-xs text-gray-500 mt-2">Memuat daftar...</p>
+                        </div>
+                    ) : filtered.length === 0 ? (
+                        <div className="py-14 text-center">
+                            <Printer className="w-11 h-11 text-gray-700 mx-auto mb-2" />
+                            <p className="text-sm font-semibold text-gray-300">Belum ada laptop ber-hasil QC</p>
+                            <p className="text-xs text-gray-500 mt-1">
+                                {search ? "Coba hapus pencarian" : "Pastikan endpoint sumber data sudah benar"}
+                            </p>
+                        </div>
+                    ) : (
+                        filtered.map((u) => {
+                            const on = selected.has(u.id);
+                            return (
+                                <button
+                                    key={u.id}
+                                    onClick={() => toggle(u.id)}
+                                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border text-left transition ${on
+                                            ? "border-indigo-400/50 bg-indigo-500/10"
+                                            : "border-white/5 bg-white/[0.03] hover:bg-white/[0.06]"
+                                        }`}
+                                >
+                                    <div className="flex-1 min-w-0">
+                                        <p className="text-sm font-semibold text-gray-100 truncate">
+                                            {u.laptop.laptop_name || "Tanpa Nama"}
+                                        </p>
+                                        <p className="text-[11px] text-gray-500 mt-0.5">
+                                            <span className="font-mono">{u.serial_number || "no-SN"}</span>
+                                            {u.branch ? ` · ${u.branch}` : ""}
+                                        </p>
+                                    </div>
+
+                                    {u.grade && (
+                                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 flex-shrink-0">
+                                            Grade {u.grade}
+                                        </span>
+                                    )}
+
+                                    <span
+                                        className={`w-5 h-5 rounded-md border flex items-center justify-center flex-shrink-0 transition ${on ? "bg-violet-600 border-violet-600" : "border-gray-600"
+                                            }`}
+                                    >
+                                        {on && <Check className="w-3.5 h-3.5 text-white" />}
+                                    </span>
+                                </button>
+                            );
+                        })
+                    )}
+                </div>
+
+                {/* Footer */}
+                <div className="px-5 py-4 border-t border-white/10 flex items-center gap-3 flex-shrink-0">
+                    <div className="text-xs text-gray-400">
+                        <b className="text-white">{selectedCount}</b> dipilih
+                        {selectedCount > 0 && <span className="text-gray-500"> · {pageCount} halaman A4</span>}
+                    </div>
+                    <div className="flex-1" />
+                    <button
+                        onClick={onClose}
+                        className="h-10 px-4 rounded-xl text-xs font-semibold text-gray-300 bg-white/5 border border-white/10 hover:bg-white/10 transition"
+                    >
+                        Tutup
+                    </button>
+                    <button
+                        onClick={handlePrint}
+                        disabled={selectedCount === 0}
+                        className="h-10 px-5 rounded-xl text-xs font-semibold text-white bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 transition disabled:opacity-40 flex items-center gap-2"
+                    >
+                        <Printer className="w-4 h-4" /> Print ({selectedCount})
+                    </button>
+                </div>
+            </div>
+        </div>
+    );
+}

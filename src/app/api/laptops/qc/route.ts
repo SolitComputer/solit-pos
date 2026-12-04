@@ -109,7 +109,7 @@ async function postHandler(req: NextRequest, _ctx: unknown, user: AuthUser) {
     const UNIT_FIELDS = ["serial_number", "grade", "source", "condition_note",
                          "purchase_price", "sparepart_cost", "selling_price", "official_price",
                          "name", "brand", "cpu", "ram", "storage", "gpu", "display",
-                         "branch"];
+                         "branch", "condition_checks"];
     // Field yang di-broadcast ke parent laptops (Case A non-eject only)
     const LAPTOP_FIELDS = ["brand", "cpu", "ram", "storage", "laptop_name", "gpu", "display", "selling_price"];
 
