@@ -13,6 +13,7 @@ import SuggestFolderModal from "@/components/inventory/SuggestFolderModal";
 import ConditionChecklist from "@/components/inventory/ConditionChecklist";
 import { ConditionChecks, sanitizeConditionChecks, isConditionCheckCategory } from "@/lib/conditionChecks";
 import QcPrintModal from "./QcPrintModal"; // ⬅️ Fitur Print QC
+import { useAuthUser } from "@/hooks/useAuthUser";
 
 interface QcUnit {
   id: string;
@@ -496,6 +497,17 @@ interface ScanPreview {
     missing_fields: string[];
   }[];
 }
+// --- Role gating tombol Print QC ---
+// normalisasi: "PKL_ADMIN_BARANG" / "pkl admin barang" / "Pkl-Admin-Barang" dianggap sama
+const normRole = (r: unknown): string =>
+  String(r ?? "").trim().toUpperCase().replace(/[\s-]+/g, "_");
+
+const PRINT_QC_ROLES: string[] = [
+  "ADMIN",
+  "KEPALA_ADMIN_BARANG",
+  "PKL_ADMIN_BARANG",
+  "ADMIN_BARANG",
+].map(normRole);
 
 // ─── Main Content ──────────────────────────────────────────────────────
 export default function TeamQcContent() {
@@ -505,6 +517,22 @@ export default function TeamQcContent() {
   const [editTarget, setEditTarget] = useState<QcUnit | null>(null);
   // ⬅️ Fitur Print QC — buka modal pilih laptop yang sudah di-QC
   const [showPrint, setShowPrint] = useState(false);
+
+  // ⬅️ Gate tombol Print QC per role.
+  // Aman untuk: hook return { user } ATAU user langsung, DAN role tunggal (role)
+  // ATAU multi-role (roles: string[]) — sistem ini multi-role.
+  const auth = useAuthUser() as unknown as {
+    user?: { role?: string | null; roles?: string[] | null } | null;
+    role?: string | null;
+    roles?: string[] | null;
+  };
+  const myRoles = [
+    auth?.user?.role,
+    auth?.role,
+    ...(auth?.user?.roles ?? []),
+    ...(auth?.roles ?? []),
+  ];
+  const canPrintQc = myRoles.some((r) => PRINT_QC_ROLES.includes(normRole(r)));
 
   // ⬅️ Step 4 Q3 A: state untuk modal suggest folder setelah QC lulus
   const [suggestFolderData, setSuggestFolderData] = useState<{
@@ -592,16 +620,18 @@ export default function TeamQcContent() {
               {loading ? "Memuat..." : `${units.length} unit menunggu QC`}
             </p>
           </div>
-          {/* Fitur Print QC — cetak hasil QC laptop (A4 dibagi 4 bagian) */}
-          <button
-            onClick={() => setShowPrint(true)}
-            title="Pilih laptop yang sudah di-QC lalu cetak hasilnya (A4 dibagi 4 bagian)"
-            className="h-10 px-3 sm:px-4 rounded-xl text-xs sm:text-sm font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 transition flex items-center gap-2 whitespace-nowrap"
-          >
-            <Printer className="w-4 h-4" />
-            <span className="hidden sm:inline">Print QC</span>
-            <span className="sm:hidden">Print</span>
-          </button>
+          {/* Fitur Print QC — hanya role tertentu (lihat PRINT_QC_ROLES) */}
+          {canPrintQc && (
+            <button
+              onClick={() => setShowPrint(true)}
+              title="Pilih laptop yang sudah di-QC lalu cetak hasilnya (A4 dibagi 4 bagian)"
+              className="h-10 px-3 sm:px-4 rounded-xl text-xs sm:text-sm font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 transition flex items-center gap-2 whitespace-nowrap"
+            >
+              <Printer className="w-4 h-4" />
+              <span className="hidden sm:inline">Print QC</span>
+              <span className="sm:hidden">Print</span>
+            </button>
+          )}
           {/* Fitur 2: tombol Scan Data Lama — flag unit yg field wajibnya kosong */}
           <button
             onClick={openScanModal}

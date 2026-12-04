@@ -23,7 +23,7 @@ import { recalcLaptopParentQty } from "@/lib/laptopStock";
 
 const TEAM_QC_ROLES: UserRole[] = [
   "ADMIN", "PROGRAMMER", "ASISTEN_CEO",
-  "KEPALA_ADMIN_BARANG", "ADMIN_BARANG",
+  "KEPALA_ADMIN_BARANG", "ADMIN_BARANG", "PKL_ADMIN_BARANG",
 ] as UserRole[];
 
 // ─── GET /api/laptops/qc ───────────────────────────────────────────────
@@ -107,9 +107,9 @@ async function postHandler(req: NextRequest, _ctx: unknown, user: AuthUser) {
     // ⬅️ FIX 2026-11-27: tambah "branch" — tanpa ini, perubahan cabang di Team QC
     //    tidak pernah ter-save ke DB, akibatnya Data Barang tetap tampilin cabang lama.
     const UNIT_FIELDS = ["serial_number", "grade", "source", "condition_note",
-                         "purchase_price", "sparepart_cost", "selling_price", "official_price",
-                         "name", "brand", "cpu", "ram", "storage", "gpu", "display",
-                         "branch", "condition_checks"];
+      "purchase_price", "sparepart_cost", "selling_price", "official_price",
+      "name", "brand", "cpu", "ram", "storage", "gpu", "display",
+      "branch", "condition_checks"];
     // Field yang di-broadcast ke parent laptops (Case A non-eject only)
     const LAPTOP_FIELDS = ["brand", "cpu", "ram", "storage", "laptop_name", "gpu", "display", "selling_price"];
 

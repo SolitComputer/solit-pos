@@ -221,7 +221,7 @@ function buildPrintDocument(units: QcPrintUnit[]): string {
         .map((group) => {
             const cells = group.map((u) => `<div class="cell">${buildCellHtml(u)}</div>`).join("");
             const empties = Array.from({ length: 4 - group.length })
-                .map(() => `<div class="cell empty"></div>`)
+                .map(() => `<div class="cell"></div>`)
                 .join("");
             return `<div class="page">${cells}${empties}</div>`;
         })
@@ -230,28 +230,31 @@ function buildPrintDocument(units: QcPrintUnit[]): string {
     return `<!DOCTYPE html>
 <html lang="id"><head><meta charset="utf-8"><title>Print QC</title>
 <style>
-  @page { size: A4 portrait; margin: 0; }
+  @page { size: A4 landscape; margin: 0; }
   * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   html, body { margin: 0; padding: 0; background:#fff; font-family: Arial, Helvetica, sans-serif; color:#000; }
-  .page { width: 210mm; height: 297mm; display: grid;
+  .page { width: 297mm; height: 210mm; background:#fff; display: grid;
     grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr;
     overflow: hidden; page-break-after: always; break-after: page; }
   .page:last-child { page-break-after: auto; break-after: auto; }
-  .cell { padding: 4mm; border: 0.3mm dashed #bbb; overflow: hidden; min-width: 0; min-height: 0; }
-  .cell.empty { border: 0.3mm dashed #eee; }
-  .sheet { width:100%; height:100%; }
-  table.qc { width:100%; height:100%; border-collapse:collapse; table-layout:fixed; }
-  table.qc td { border:0.35mm solid #000; padding:0.6mm 1.4mm; font-size:7pt; line-height:1.1; vertical-align:middle; overflow:hidden; }
-  td.lbl { font-weight:800; font-size:6.8pt; background:#f3f3f3; white-space:nowrap; }
-  td.val { font-weight:600; word-break:break-word; }
+  .cell { padding: 3.5mm; background:#fff; overflow: hidden; min-width: 0; min-height: 0; }
+  .sheet { width:100%; height:100%; background:#fff; }
+  table.qc { width:100%; height:100%; border-collapse:collapse; table-layout:fixed; background:#fff; }
+  table.qc td { border:0.35mm solid #000; padding:0.4mm 1.4mm; font-size:7pt; line-height:1.05; vertical-align:middle; overflow:hidden; background:#fff; }
+  td.lbl { font-weight:800; font-size:6.6pt; background:#f3f3f3; white-space:nowrap; }
+  td.val { font-weight:600; word-break:break-word; background:#fff; }
   td.minus { color:#e00000; }
-  .mk { display:block; text-align:center; font-weight:900; font-size:9pt; line-height:1; }
+  .mk { display:block; text-align:center; font-weight:900; font-size:8.5pt; line-height:1; }
   .mk.ok { color:#0a7a28; }
   .mk.no { color:#c00000; }
+  @media screen {
+    html, body { background:#fff; }
+    body { display:flex; flex-direction:column; align-items:center; gap:14px; padding:20px; }
+    .page { outline:1px solid #ddd; }
+  }
 </style></head>
 <body>${pages}</body></html>`;
 }
-
 // Cetak via hidden iframe — aman dari konflik CSS & popup blocker.
 function printViaIframe(html: string) {
     const iframe = document.createElement("iframe");
@@ -271,6 +274,7 @@ export default function QcPrintModal({ onClose }: { onClose: () => void }) {
     const [loading, setLoading] = useState(true);
     const [search, setSearch] = useState("");
     const [selected, setSelected] = useState<Set<string>>(new Set());
+    const [previewHtml, setPreviewHtml] = useState<string | null>(null); // ⬅️ preview sebelum print
 
     useEffect(() => {
         const h = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -349,10 +353,15 @@ export default function QcPrintModal({ onClose }: { onClose: () => void }) {
             return next;
         });
 
-    const handlePrint = () => {
+    // Buka PREVIEW dulu (bukan langsung print) — user bisa lihat & bandingin.
+    const handleOpenPreview = () => {
         const chosen = units.filter((u) => selected.has(u.id)).sort(compareBySn);
         if (chosen.length === 0) { toast.error("Pilih minimal 1 laptop dulu"); return; }
-        printViaIframe(buildPrintDocument(chosen));
+        setPreviewHtml(buildPrintDocument(chosen));
+    };
+    // Print beneran dari dalam preview (reuse printViaIframe yang udah ada).
+    const handlePrintFromPreview = () => {
+        if (previewHtml) printViaIframe(previewHtml);
     };
 
     const selectedCount = selected.size;
@@ -484,14 +493,48 @@ export default function QcPrintModal({ onClose }: { onClose: () => void }) {
                         Tutup
                     </button>
                     <button
-                        onClick={handlePrint}
+                        onClick={handleOpenPreview}
                         disabled={selectedCount === 0}
                         className="h-10 px-5 rounded-xl text-xs font-semibold text-white bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 transition disabled:opacity-40 flex items-center gap-2"
                     >
-                        <Printer className="w-4 h-4" /> Print ({selectedCount})
+                        <Printer className="w-4 h-4" /> Preview ({selectedCount})
                     </button>
                 </div>
             </div>
+
+            {/* ⬅️ PREVIEW — tampil sebelum print, bisa dibandingin lalu Print */}
+            {previewHtml && (
+                <div className="fixed inset-0 z-[70] flex flex-col bg-black/80">
+                    <div className="flex items-center justify-between gap-3 px-5 py-3 bg-[#0e1424] border-b border-white/10 flex-shrink-0">
+                        <div className="flex items-center gap-2 text-white min-w-0">
+                            <Printer className="w-5 h-5 text-indigo-300 flex-shrink-0" />
+                            <div className="min-w-0">
+                                <p className="font-bold text-sm truncate">Preview Hasil QC — A6 Landscape</p>
+                                <p className="text-[11px] text-gray-400">{selectedCount} laptop · {pageCount} halaman A4</p>
+                            </div>
+                        </div>
+                        <div className="flex items-center gap-2 flex-shrink-0">
+                            <button
+                                onClick={() => setPreviewHtml(null)}
+                                className="h-9 px-4 rounded-lg text-xs font-semibold text-gray-300 bg-white/5 border border-white/10 hover:bg-white/10 transition"
+                            >
+                                Kembali
+                            </button>
+                            <button
+                                onClick={handlePrintFromPreview}
+                                className="h-9 px-5 rounded-lg text-xs font-semibold text-white bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 transition flex items-center gap-2"
+                            >
+                                <Printer className="w-4 h-4" /> Print Sekarang
+                            </button>
+                        </div>
+                    </div>
+                    <iframe
+                        title="Preview Hasil QC"
+                        srcDoc={previewHtml}
+                        className="flex-1 w-full border-0"
+                    />
+                </div>
+            )}
         </div>
     );
 }
