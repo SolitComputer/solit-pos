@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { BarChart3, Percent, Activity } from "lucide-react";
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
@@ -9,6 +10,20 @@ import {
 type BarDatum = { name: string; fullName: string; bayesianScore: number; tepat: number; telat: number };
 type PieDatum = { name: string; value: number; color: string };
 type TrendDatum = { key: string; count: number };
+
+// Deteksi dark mode (html.dark) — warna Recharts (SVG inline) tak terjangkau globals.css
+function useIsDark() {
+  const [isDark, setIsDark] = useState(false);
+  useEffect(() => {
+    const el = document.documentElement;
+    const update = () => setIsDark(el.classList.contains("dark"));
+    update();
+    const obs = new MutationObserver(update);
+    obs.observe(el, { attributes: true, attributeFilter: ["class"] });
+    return () => obs.disconnect();
+  }, []);
+  return isDark;
+}
 
 function BarTooltip({ active, payload }: any) {
   if (!active || !payload?.length) return null;
@@ -39,6 +54,14 @@ export default function LeaderboardCharts({
   trendLabel: string;
   trendTickFormatter: (v: string) => string;
 }) {
+  const isDark = useIsDark();
+
+  // Warna chart yang menyesuaikan dark mode (light = nilai asli → light identik)
+  const grid = isDark ? "#1e2a40" : "#f1f1f3";
+  const axisTick = isDark ? "#94a3b8" : "#9ca3af";        // sumbu angka (abu netral)
+  const nameTick = isDark ? "#cbd5e1" : "#4b5563";        // sumbu nama (YAxis bar)
+  const barCursor = isDark ? "rgba(124,58,237,0.18)" : "#f5f3ff";
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4">
       {/* Bar ranking */}
@@ -51,10 +74,10 @@ export default function LeaderboardCharts({
         </div>
         <ResponsiveContainer width="100%" height={Math.max(200, barData.length * 32)}>
           <BarChart data={barData} layout="vertical" margin={{ left: -10, right: 10, top: 4, bottom: 4 }}>
-            <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#f1f1f3" />
-            <XAxis type="number" domain={[0, 100]} tick={{ fontSize: 9, fill: "#9ca3af" }} axisLine={false} tickLine={false} />
-            <YAxis type="category" dataKey="name" tick={{ fontSize: 9, fill: "#4b5563" }} axisLine={false} tickLine={false} width={55} />
-            <Tooltip content={<BarTooltip />} cursor={{ fill: "#f5f3ff" }} />
+            <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke={grid} />
+            <XAxis type="number" domain={[0, 100]} tick={{ fontSize: 9, fill: axisTick }} axisLine={false} tickLine={false} />
+            <YAxis type="category" dataKey="name" tick={{ fontSize: 9, fill: nameTick }} axisLine={false} tickLine={false} width={55} />
+            <Tooltip content={<BarTooltip />} cursor={{ fill: barCursor }} />
             <Bar dataKey="bayesianScore" fill="#7c3aed" radius={[0, 6, 6, 0]} barSize={14} />
           </BarChart>
         </ResponsiveContainer>
@@ -73,8 +96,13 @@ export default function LeaderboardCharts({
             <Pie data={pieData} dataKey="value" nameKey="name" innerRadius={45} outerRadius={70} paddingAngle={2}>
               {pieData.map((entry, i) => <Cell key={i} fill={entry.color} />)}
             </Pie>
-            <Tooltip formatter={(value, name) => [`${value ?? 0} hari`, name]} />
-            <Legend wrapperStyle={{ fontSize: "10px" }} iconType="circle" />
+            <Tooltip
+              formatter={(value, name) => [`${value ?? 0} hari`, name]}
+              contentStyle={isDark ? { background: "#101827", border: "1px solid #24314a", borderRadius: 12, fontSize: 10 } : undefined}
+              itemStyle={isDark ? { color: "#f1f5f9" } : undefined}
+              labelStyle={isDark ? { color: "#f1f5f9" } : undefined}
+            />
+            <Legend wrapperStyle={{ fontSize: "10px", ...(isDark ? { color: "#cbd5e1" } : {}) }} iconType="circle" />
           </PieChart>
         </ResponsiveContainer>
       </div>
@@ -97,10 +125,10 @@ export default function LeaderboardCharts({
                 <stop offset="100%" stopColor="#7c3aed" stopOpacity={0} />
               </linearGradient>
             </defs>
-            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f1f3" />
-            <XAxis dataKey="key" tick={{ fontSize: 9, fill: "#9ca3af" }} axisLine={false} tickLine={false}
+            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={grid} />
+            <XAxis dataKey="key" tick={{ fontSize: 9, fill: axisTick }} axisLine={false} tickLine={false}
               tickFormatter={trendTickFormatter} />
-            <YAxis tick={{ fontSize: 9, fill: "#9ca3af" }} axisLine={false} tickLine={false} allowDecimals={false} />
+            <YAxis tick={{ fontSize: 9, fill: axisTick }} axisLine={false} tickLine={false} allowDecimals={false} />
             <Tooltip content={<TrendTooltip />} />
             <Area type="monotone" dataKey="count" stroke="#7c3aed" strokeWidth={2} fill="url(#trendFillAbsen)" />
           </AreaChart>
