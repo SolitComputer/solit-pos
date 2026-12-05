@@ -190,14 +190,33 @@ function findCheckRaw(node: unknown, base: string, depth = 0): unknown {
     return undefined;
 }
 
-// Hasil cetak: ✓ (Oke), ✗ (Tidak Oke), atau kosong (belum diisi).
+// Baca note/catatan dari 1 item tes (bentuk { result, note } sesuai conditionChecks.ts).
+// Longgar: dukung beberapa nama field biar aman kalau backend pakai istilah beda.
+function readNote(raw: unknown): string {
+    if (!raw || typeof raw !== "object") return "";
+    const o = raw as Record<string, unknown>;
+    for (const key of ["note", "catatan", "keterangan", "notes", "ket"]) {
+        const v = o[key];
+        if (typeof v === "string" && v.trim() !== "") return v.trim();
+    }
+    return "";
+}
+
+// Hasil cetak: ✓ (Oke) / ✗ (Tidak Oke) / kosong, PLUS note kalau diisi.
 function tesMark(checks: unknown, label: string): string {
     const base = norm(label.replace(/TES/gi, "")); // "KEY TES" -> "KEY"
     if (!base) return "";
-    const status = readStatus(findCheckRaw(checks, base));
-    if (status === true) return '<span class="mk ok">✓</span>';
-    if (status === false) return '<span class="mk no">✗</span>';
-    return "";
+    const node = findCheckRaw(checks, base); // ⬅️ ambil sekali, dipakai status + note
+    const status = readStatus(node);
+    const note = readNote(node);             // ⬅️ BARU: note per item tes
+
+    let mark = "";
+    if (status === true) mark = '<span class="mk ok">✓</span>';
+    else if (status === false) mark = '<span class="mk no">✗</span>';
+
+    // Note tetap muncul walau status kosong (user cuma nulis catatan, belum pilih Oke/Tidak Oke).
+    const noteHtml = note ? `<span class="note">${esc(note)}</span>` : "";
+    return mark + noteHtml;
 }
 
 // ─── Satu lembar QC (A6 = 1/4 A4) — layout tabel sesuai foto referensi ──
@@ -263,6 +282,7 @@ function buildPrintDocument(units: QcPrintUnit[]): string {
   .mk { display:block; text-align:center; font-weight:900; font-size:8.5pt; line-height:1; }
   .mk.ok { color:#0a7a28; }
   .mk.no { color:#c00000; }
+  .note { display:block; text-align:center; font-size:5pt; line-height:1.1; font-style:italic; color:#333; margin-top:0.4mm; word-break:break-word; white-space:normal; }
   @media screen {
     html, body { background:#fff; }
     body { display:flex; flex-direction:column; align-items:center; gap:14px; padding:20px; }

@@ -113,6 +113,8 @@ const fmtWaktu = (iso?: string) =>
 const fmtJam = (iso?: string | null) =>
     iso ? new Date(iso).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) : null;
 
+const FALLBACK_BADGE: { label: string; color: string } = { label: "Lainnya", color: "bg-gray-100 text-gray-600 border-gray-200" };
+
 const SOURCE_BADGE: Record<string, { label: string; color: string }> = {
     TRANSACTION: { label: "Transaksi", color: "bg-blue-50 text-blue-700 border-blue-200" },
     SERVICE: { label: "Service", color: "bg-violet-50 text-violet-700 border-violet-200" },
@@ -125,7 +127,12 @@ const SOURCE_BADGE: Record<string, { label: string; color: string }> = {
     KEBUTUHAN: { label: "Kebutuhan", color: "bg-cyan-50 text-cyan-700 border-cyan-200" },
     // Gaji: draft dari slip gaji karyawan yang sudah Final.
     SALARY: { label: "Gaji", color: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+    // Return: retur transaksi (pengembalian barang/dana).
+    RETURN: { label: "Retur", color: "bg-rose-50 text-rose-700 border-rose-200" },
 };
+
+const getSourceBadge = (key: string): { label: string; color: string } =>
+    SOURCE_BADGE[key] ?? FALLBACK_BADGE;
 
 const SOURCE_GROUP_RANK: Record<string, number> = {
     MANUAL: 0,
@@ -134,6 +141,7 @@ const SOURCE_GROUP_RANK: Record<string, number> = {
     CASHFLOW: 3,
     KEBUTUHAN: 4,
     SALARY: 5,
+    RETURN: 6,
 };
 
 const key = (d: { source_type: string; source_id: string }) => `${d.source_type}:${d.source_id}`;
@@ -1097,7 +1105,7 @@ export default function JurnalUmum({ period, branch = "ALL" }: { period: string;
         const q = deferredPendingSearch.trim().toLowerCase();
         if (!q) return pendingResult;
         return pendingResult.filter((d) => {
-            const badge = SOURCE_BADGE[d.source_type];
+            const badge = getSourceBadge(d.source_type);
             const companyBadge = d.source_type === "TRANSACTION" ? getCompanyBadge(d.meta?.company_name) : null;
             const specParts = [d.meta?.cpu, d.meta?.ram, d.meta?.storage].filter(Boolean) as string[];
             const isPengajuan = d.meta?.source_type === "PENGAJUAN_DANA";
@@ -1297,7 +1305,7 @@ export default function JurnalUmum({ period, branch = "ALL" }: { period: string;
                                 {filteredPending.map((d) => {
                                     const k = key(d);
                                     const checked = selected.has(k);
-                                    const badge = SOURCE_BADGE[d.source_type];
+                                    const badge = getSourceBadge(d.source_type);
                                     const companyBadge = d.source_type === "TRANSACTION" ? getCompanyBadge(d.meta?.company_name) : null;
                                     const specParts = [d.meta?.cpu, d.meta?.ram, d.meta?.storage].filter(Boolean) as string[];
                                     const modalMissing = d.source_type === "TRANSACTION" && d.meta?.modal_missing === true;
@@ -1947,7 +1955,7 @@ function BookmarkJumpButton({ entry, onJump }: { entry: JournalEntry | null; onJ
         return () => document.removeEventListener("mousedown", handleClickOutside);
     }, [open]);
 
-    const badge = entry ? (SOURCE_BADGE[badgeKeyOf(entry)] ?? SOURCE_BADGE[entry.source_type]) : null;
+    const badge = entry ? getSourceBadge(badgeKeyOf(entry)) : null;
     const companyBadge = entry?.source_type === "TRANSACTION" ? getCompanyBadge(entry.trx_meta?.company_name) : null;
 
     const handleJump = () => {
@@ -2482,7 +2490,7 @@ function SyncPreviewModal({
     const totalDebitAfter = sumLinesBySide(entry.sync_preview.lines, "DEBIT");
     const totalKreditAfter = sumLinesBySide(entry.sync_preview.lines, "KREDIT");
 
-    const badge = SOURCE_BADGE[badgeKeyOf(entry)] ?? SOURCE_BADGE[entry.source_type];
+    const badge = getSourceBadge(badgeKeyOf(entry));
 
     return (
         <div className="fixed inset-0 z-[95] flex items-center justify-center p-4">
@@ -2685,7 +2693,7 @@ function SyncAllModal({
                             const totalBefore = sumLinesBySide(entry.lines, "DEBIT");
                             const totalAfter = sumLinesBySide(entry.sync_preview.lines, "DEBIT");
                             const delta = totalAfter - totalBefore;
-                            const badge = SOURCE_BADGE[badgeKeyOf(entry)] ?? SOURCE_BADGE[entry.source_type];
+                            const badge = getSourceBadge(badgeKeyOf(entry));
                             const isOpen = expanded.has(entry.id);
                             const isSel = selected.has(entry.id);
 
@@ -3634,7 +3642,7 @@ interface JournalEntryRowProps {
 }
 
 function useJournalEntryDerived(entry: JournalEntry, accountCodeFilter: Set<string>) {
-    const badge = SOURCE_BADGE[badgeKeyOf(entry)] ?? SOURCE_BADGE[entry.source_type];
+    const badge = getSourceBadge(badgeKeyOf(entry));
     const companyBadge = entry.source_type === "TRANSACTION" ? getCompanyBadge(entry.trx_meta?.company_name) : null;
     const branchBadge = getBranchBadge(entry.branch); // ⬅️ BARU
     const specParts = [entry.trx_meta?.cpu, entry.trx_meta?.ram, entry.trx_meta?.storage].filter(Boolean) as string[];
@@ -4040,7 +4048,7 @@ function JournalDraftRow({
 }) {
     const [expanded, setExpanded] = useState(false);
     const open = expanded || accountCodeFilter.size > 0 || forceOpen;
-    const badge = SOURCE_BADGE[draft.source_type];
+    const badge = getSourceBadge(draft.source_type);
     const branchBadge = getBranchBadge(draft.branch);
     const companyBadge = draft.source_type === "TRANSACTION" ? getCompanyBadge(draft.meta?.company_name) : null;
     const specParts = [draft.meta?.cpu, draft.meta?.ram, draft.meta?.storage].filter(Boolean) as string[];

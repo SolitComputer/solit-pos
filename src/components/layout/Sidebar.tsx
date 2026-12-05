@@ -230,6 +230,7 @@ const Icons = {
   // Ikon segitiga terbalik (funnel) — merepresentasikan Marketing Funnel di
   // halaman Data Analyst. Dipilih biar visual match dengan konten halaman.
   dataAnalyst: (<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z" /></svg>),
+  drive: (<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><line x1="22" y1="12" x2="2" y2="12" /><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" /><line x1="6" y1="16" x2="6.01" y2="16" /><line x1="10" y1="16" x2="10.01" y2="16" /></svg>),
 };
 
 const ITEM_DASHBOARD: MenuItem = { name: "Dashboard", href: "/dashboard", icon: Icons.dashboard };
@@ -251,6 +252,7 @@ const ITEM_CUSTOMER_BIRTHDAY: MenuItem = { name: "Ultah Customer", href: "/dashb
 const ITEM_TODOS: MenuItem = { name: "To-Do List", href: "/dashboard/todos", icon: Icons.todo };
 const ITEM_PATCH_NOTES: MenuItem = { name: "Patch Notes", href: "/dashboard/admin/patch-notes", icon: Icons.patchNotes };
 const ITEM_DATA_ANALYST: MenuItem = { name: "Data Analyst", href: "/dashboard/data-analyst", icon: Icons.dataAnalyst };
+const ITEM_DRIVE: MenuItem = { name: "Drive", href: "/dashboard/drive", icon: Icons.drive };
 const ITEM_AI_CEO: MenuItem = { name: "AI CEO", href: "/dashboard/ai-ceo", icon: Icons.aiCeo };
 const ITEM_TANYA_CEO: MenuItem = { name: "Tanya CEO", href: "/dashboard/tanya-ceo", icon: Icons.tanyaCeo };
 const ITEM_AKUNTANSI: MenuItem = { name: "Akuntansi", href: "/dashboard/akutansi", icon: Icons.accounting };
@@ -1022,6 +1024,7 @@ const DATA_BARANG_LEGACY_HREFS = new Set<string>(["/dashboard/laptops", "/dashbo
 
 const GROUP_ORDER: string[] = [
   "Utama",
+  "Drive",
   "Keuangan Pribadi",
   "Keuangan",
   "Inventaris",
@@ -1235,6 +1238,18 @@ function withKendaraanGroup(groups: MenuGroup[]): MenuGroup[] {
   const utamaIdx = rest.findIndex((g) => g.label === "Utama");
   const at = utamaIdx >= 0 ? utamaIdx + 1 : 0;
   return [...rest.slice(0, at), KENDARAAN_GROUP, ...rest.slice(at)];
+}
+
+// Drive: grup sendiri (karyawan non-PKL). Disuntik di level groups final supaya
+// role dinamis pun kebagian; gating PKL dicek pakai RAW userRoles (lihat Sidebar()).
+const DRIVE_GROUP: MenuGroup = { label: "Drive", items: [ITEM_DRIVE] };
+function withDriveGroup(groups: MenuGroup[], userRoles: string[]): MenuGroup[] {
+  // PKL murni (tak punya role non-PKL) tidak dapat Drive.
+  if (!userRoles.some((r) => !isPKLRole(r))) return groups;
+  const rest = groups.filter((g) => g.label !== "Drive");
+  const utamaIdx = rest.findIndex((g) => g.label === "Utama");
+  const at = utamaIdx >= 0 ? utamaIdx + 1 : 0;
+  return [...rest.slice(0, at), DRIVE_GROUP, ...rest.slice(at)];
 }
 
 // Data Analyst: halaman view-only cross-divisi (Marketing funnel, dst).
@@ -2049,7 +2064,7 @@ export default function Sidebar() {
       .map((g) => ({ ...g, items: g.items.filter((it) => it.href !== ITEM_PKL_REPORT.href) }))
       .filter((g) => g.items.length > 0);
 
-              const groups = useMemo<MenuGroup[]>(() => stripPklReports(withPelanggaranInAbsensi(withContractInAbsensi(withMitraReseller(withPeminjamanBarang(withSopGroup(withKotakSuratGroup(withCashflowPribadiGroup(withDataAnalystGroup(withKendaraanGroup(
+              const groups = useMemo<MenuGroup[]>(() => stripPklReports(withPelanggaranInAbsensi(withContractInAbsensi(withMitraReseller(withPeminjamanBarang(withSopGroup(withKotakSuratGroup(withCashflowPribadiGroup(withDataAnalystGroup(withKendaraanGroup(withDriveGroup(
     dedupeGroups([
       ...(needsBiometricEnroll ? [{ label: "Keamanan Akun", items: [ITEM_BIOMETRIC_ENROLL] }] : []),
       ...staticGroups,
@@ -2061,12 +2076,12 @@ export default function Sidebar() {
         items: g.items.map((it) => ({ ...it, icon: Icons.dashboard })),
       })),
     ])
-     ), effectiveRoles)), effectiveRoles), effectiveRoles)), effectiveRoles), {
+        , userRoles)), effectiveRoles)), effectiveRoles), effectiveRoles)), effectiveRoles), {
     showPerjanjian: !!(contractStatus && contractStatus !== "APPROVED"),
     showSign: isContractSigner,
     showExpiring: isContractExpiringAdmin,
   }))),
-  [needsBiometricEnroll, staticGroups, canViewTransaksiByUserId, dynamicGroups, effectiveRoles, contractStatus, isContractSigner, isContractExpiringAdmin]);
+   [needsBiometricEnroll, staticGroups, canViewTransaksiByUserId, dynamicGroups, effectiveRoles, userRoles, contractStatus, isContractSigner, isContractExpiringAdmin]);
 
   const groupsSig = groups.map((g) => g.label).join("|");
 

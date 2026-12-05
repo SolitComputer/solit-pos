@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { timingSafeEqual } from "crypto";
 import { supabaseAdmin } from "@/services/supabaseAdmin";
-import { findOrCreateConversation, saveIncomingMessage, refreshCustomerName, updateMessageDeliveryStatus } from "@/lib/leadsChat";
+import { findOrCreateConversation, saveIncomingMessage, saveOutgoingMessage, refreshCustomerName, updateMessageDeliveryStatus } from "@/lib/leadsChat";
+import { sendMessage } from "@/lib/fonnte";
+import { balasOtomatisAI } from "@/lib/leads-ai/reply";
 
 // PUBLIC (lihat edit middleware.ts di bawah) karena yang manggil server Fonnte,
 // bukan browser user Solit POS — gak ada cookie token JWT. Keamanan dijaga pakai
@@ -54,7 +56,7 @@ export async function POST(req: NextRequest) {
 
   const { data: account } = await supabaseAdmin
     .from("whatsapp_accounts")
-    .select("id")
+    .select("id, fonnte_device_token")
     .eq("phone_number", String(device).replace(/\D/g, ""))
     .maybeSingle();
 
@@ -83,6 +85,59 @@ export async function POST(req: NextRequest) {
     fromMember: isGroup ? String(member).replace(/\D/g, "") : null,
     fromMemberName: isGroup ? (name ?? null) : null,
   });
+
+  // 🆕 AUTO-REPLY AI — hanya chat personal (bukan grup), belum dioper ke manusia,
+  // dan ada pesan teks. Dibungkus try/catch biar error AI nggak bikin webhook gagal.
+  const adaTeks = typeof message === "string" && message.trim().length > 0;
+  if (!isGroup && conversation.needs_human !== true && adaTeks && account.fonnte_device_token) {
+    try {
+      // Ambil beberapa pesan terakhir untuk konteks (biar AI nyambung antar pesan)
+      const { data: lastMsgs } = await supabaseAdmin
+        .from("chat_messages")
+        .select("direction, body")
+        .eq("conversation_id", conversation.id)
+        .order("created_at", { ascending: false })
+        .limit(12);
+
+      const riwayat = (lastMsgs ?? [])
+        .reverse()
+        .filter((m) => typeof m.body === "string" && m.body.trim())
+        .map((m) => ({
+          role: m.direction === "IN" ? ("user" as const) : ("assistant" as const),
+          text: m.body as string,
+        }));
+      riwayat.pop(); // buang pesan terakhir (= pesan yg baru masuk), dikirim sbg pesanTerbaru
+
+      const hasil = await balasOtomatisAI({ pesanTerbaru: message, riwayat });
+
+      const balasan =
+        hasil.action === "handoff"
+          ? "Baik kak, untuk itu saya bantu teruskan ke tim kami dulu ya. Mohon ditunggu sebentar 🙏"
+          : hasil.text;
+
+      if (hasil.action === "handoff") {
+        await supabaseAdmin
+          .from("chat_conversations")
+          .update({ needs_human: true })
+          .eq("id", conversation.id);
+      }
+
+      const sent = await sendMessage({
+        deviceToken: account.fonnte_device_token,
+        target: conversation.customer_identifier,
+        message: balasan,
+      });
+      await saveOutgoingMessage({
+        conversationId: conversation.id,
+        body: balasan,
+        senderUserId: process.env.AI_BOT_USER_ID!,
+        fonnteMessageId: sent.id?.[0] ?? null,
+      });
+    } catch (err) {
+      console.error("[webhook/whatsapp] AI auto-reply gagal:", err);
+      // sengaja tidak throw — biar webhook tetap 200 & pesan masuk tetap tersimpan
+    }
+  }
 
   return NextResponse.json({ success: true });
 }

@@ -13,6 +13,7 @@ import {
 import {
   expandRolesWithParents,
   getEffectivePrimaryRole,
+  isPKLRole,
   TRANSACTION_VIEW_EXTRA_USER_IDS,
 } from "@/lib/permissions";
 import { createClient } from "@supabase/supabase-js";
@@ -604,6 +605,22 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(new URL("/dashboard", request.url));
   }
 
+  // ── Drive: KHUSUS karyawan (non-PKL). Dicek pakai RAW userRoles, BUKAN
+  // effectiveRoles. Kalau pakai effectiveRoles, PKL_SALES yang expand ke
+  // CREW_SALES bakal ikut lolos ke DRIVE_ACCESS_ROLES → bug. Jadi harus raw.
+  const isDrivePath =
+    pathname === "/dashboard/drive" || pathname.startsWith("/dashboard/drive/") ||
+    pathname === "/api/drive" || pathname.startsWith("/api/drive/");
+  if (isDrivePath && !userRoles.some((r) => !isPKLRole(r))) {
+    if (!isPageRoute) {
+      return NextResponse.json(
+        { success: false, message: "Forbidden: Drive hanya untuk karyawan" },
+        { status: 403 }
+      );
+    }
+    return NextResponse.redirect(new URL("/dashboard", request.url));
+  }
+
   const matchedRoute = Object.keys(ROUTE_PERMISSIONS)
     .filter((route) => pathname === route || pathname.startsWith(route + "/"))
     .sort((a, b) => b.length - a.length)[0];
@@ -779,5 +796,6 @@ export const config = {
     "/dashboard/cashflow-pribadi/:path*",
     "/api/partners/:path*",
     "/dashboard/mitra-reseller/:path*",
+    "/api/drive/:path*",
   ],
 };
