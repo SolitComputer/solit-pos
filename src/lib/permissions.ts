@@ -282,7 +282,7 @@ export const MINUS_REVIEW_ROLES: UserRole[] = [
 //   - /api/units/[id]        (auto cek kelengkapan setiap edit unit)
 export const TEAM_QC_ROLES: UserRole[] = [
   "ADMIN", "PROGRAMMER", "ASISTEN_CEO",
-  "KEPALA_ADMIN_BARANG", "ADMIN_BARANG",
+  "KEPALA_ADMIN_BARANG", "ADMIN_BARANG", "PKL_ADMIN_BARANG",
 ];
 
 // ── Pengelola Barang — keputusan untuk unit MINUS dari Team QC ───────────────
