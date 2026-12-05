@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import type ExcelJS from "exceljs";
 import DashboardLayout from "@/components/layout/DashboardLayout";
-import { UserRole, PERMISSIONS, hasAnyRole } from "@/lib/permissions";
+import { UserRole, PERMISSIONS, hasAnyRole, canViewHargaModal } from "@/lib/permissions";
 import { Trash2, ArrowUp, ArrowDown, Inbox } from "lucide-react";
 import EditablePriceCell from "@/components/inventory/EditablePriceCell";
 import UnitFormModal, { LaptopUnit as BaseLaptopUnit } from "@/components/inventory/UnitFormModal";
@@ -607,10 +607,10 @@ export default function AllUnitsPage() {
 
     const [userRoles, setUserRoles] = useState<UserRole[]>([]);
     const canManageUnits = hasAnyRole(userRoles, PERMISSIONS.EDIT_UNITS);
-    const canSeePriceInfo = hasAnyRole(userRoles, [
-        "ADMIN", "PROGRAMMER", "ASISTEN_CEO", "PENGELOLA_BARANG",
-        "KEPALA_PENGELOLA_BARANG", "KEPALA_TEKNISI", "ACCOUNTING",
-    ] as UserRole[]);
+    // Harga Modal / Sparepart / Total Modal = data cost — sekarang dibatasi KETAT
+    // hanya ADMIN & KEPALA_ADMIN_BARANG (keputusan 2026-12-05), bukan lagi daftar
+    // luas lama. Satu titik ini meng-gate summary card, kartu, tabel & export.
+    const canSeePriceInfo = canViewHargaModal(userRoles);
 
     // Additive: aksi muncul kalau role sudah diizinkan lewat array hardcode
     // (persis seperti canManageUnits) ATAU matrix "Role & Hak Akses" (halaman

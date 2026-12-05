@@ -21,7 +21,7 @@ import {
     LAPTOP_DELETE_ROLES, ACCESSORY_CREATE_ROLES, ACCESSORY_EDIT_ROLES, ACCESSORY_DELETE_ROLES,
     ACCESSORY_AUDIT_ROLES,
     BARANG_PRIVATE_VIEW_ROLES, BARANG_FULL_ACCESS_ROLES, SO_ROLES, SO_RESET_ROLES, SO_LIMITED_USER_IDS, canSoLaptop,
-    canEditConditionChecks, isBarangBasicViewOnly,
+    canEditConditionChecks, isBarangBasicViewOnly, canViewHargaModal,
 } from "@/lib/permissions";
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1048,6 +1048,9 @@ export default function UnifiedBarangContent() {
     const { can: matrixCanLaptop } = usePagePermission("laptops");
 
     const canSeePrivate = hasAnyRole(userRoles, BARANG_PRIVATE_VIEW_ROLES);
+    // Harga Modal lebih ketat dari canSeePrivate: hanya ADMIN & KEPALA_ADMIN_BARANG.
+    // Dipakai untuk sembunyikan kolom/sel Harga Modal + Modal Sparepart.
+    const canSeeHargaModal = canViewHargaModal(userRoles);
     // KEPALA_PENYEDIA_BARANG: mode "lihat kolom dasar saja" (No–Spek).
     // Semua kolom sensitif + tombol aksi disembunyikan lewat flag ini.
     const canOnlyViewBasic = isBarangBasicViewOnly(userRoles);
@@ -2533,7 +2536,9 @@ export default function UnifiedBarangContent() {
                                                             <DetailItem label="RAM" value={row.ram} />
                                                             <DetailItem label="Storage" value={row.storage} />
                                                             <DetailItem label="Spek" value={row.spek} />
-                                                            <DetailItem label="Harga Modal" value={row.harga_modal != null ? fmt(row.harga_modal) : row.harga_modal_note} />
+                                                            {canSeeHargaModal && (
+                                                                <DetailItem label="Harga Modal" value={row.harga_modal != null ? fmt(row.harga_modal) : row.harga_modal_note} />
+                                                            )}
                                                             <DetailItem label="Modal Sparepart" value={row.modal_sparepart != null ? fmt(row.modal_sparepart) : null} />
                                                             <DetailItem label="Total Jual" value={row.total_jual != null ? fmt(row.total_jual) : null} />
                                                             <DetailItem label="Gross Profit" value={row.gross_profit != null ? `${row.gross_profit >= 0 ? "+" : ""}${fmt(row.gross_profit)}` : null} />
@@ -2715,7 +2720,8 @@ export default function UnifiedBarangContent() {
                                                     {(canOnlyViewBasic
                                                         ? ["No", "Kategori", "Nama Barang", "Cabang", "Merk", "CPU", "RAM", "Storage", "Spek", "Tes Kondisi"]
                                                         : ["No", "Kategori", "Nama Barang", "Cabang", "Merk", "CPU", "RAM", "Storage", "Spek",
-                                                            "Harga Modal", "Modal Sparepart", "Harga Jual", "Total Jual", "Gross Profit",
+                                                            ...(canSeeHargaModal ? ["Harga Modal"] : []),
+                                                            "Modal Sparepart", "Harga Jual", "Total Jual", "Gross Profit",
                                                             "Sumber", "Tgl Masuk", "SN", "ST", "SJ", "MSJ", "M", "Stok", "DP", "SO", "Audit", "Aksi"]
                                                     ).map((h, hi) => (
                                                         <th key={h}
@@ -2773,9 +2779,11 @@ export default function UnifiedBarangContent() {
                                                                 </td>
                                                             )}
                                                             {!canOnlyViewBasic && (<>
-                                                                <td className="px-3 py-3 text-xs text-zinc-500 whitespace-nowrap">
-                                                                    {row.harga_modal != null ? fmt(row.harga_modal) : row.harga_modal_note ? <span className="text-zinc-400">{row.harga_modal_note}</span> : <Dash />}
-                                                                </td>
+                                                                {canSeeHargaModal && (
+                                                                    <td className="px-3 py-3 text-xs text-zinc-500 whitespace-nowrap">
+                                                                        {row.harga_modal != null ? fmt(row.harga_modal) : row.harga_modal_note ? <span className="text-zinc-400">{row.harga_modal_note}</span> : <Dash />}
+                                                                    </td>
+                                                                )}
                                                                 <td className="px-3 py-3 text-xs text-zinc-500 whitespace-nowrap">{row.modal_sparepart != null ? fmt(row.modal_sparepart) : <Dash />}</td>
                                                                 <td className="px-3 py-3 text-xs font-bold text-zinc-800 whitespace-nowrap">{fmt(row.harga_jual)}</td>
                                                                 <td className="px-3 py-3 text-xs text-zinc-500 whitespace-nowrap">{row.total_jual != null ? fmt(row.total_jual) : <Dash />}</td>
@@ -3170,6 +3178,7 @@ export default function UnifiedBarangContent() {
                     canManageUnit={canAddUnit}
                     canEditChecklist={false}
                     canSeePrivate={canSeePrivate}
+                    canSeeHargaModal={canSeeHargaModal}
                     // Tombol "Pindah Unit" — Admin Barang only (Rework 2026-11-20).
                     canMoveUnit={canFullAccessBarang}
                     defaultSellingPrice={unitDetailTarget.row.harga_jual}
