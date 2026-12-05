@@ -1,6 +1,7 @@
+import type Anthropic from "@anthropic-ai/sdk";
 import { supabase } from "@/services/supabase";
 
-export const cariLaptopTool = {
+export const cariLaptopTool: Anthropic.Tool = {
   name: "cari_laptop",
   description:
     "Cari laptop SIAP JUAL beserta harga & stok dari katalog Solit 03. " +
@@ -15,7 +16,22 @@ export const cariLaptopTool = {
     },
     required: [],
   },
-} as const;
+};
+
+export const butuhManusiaTool: Anthropic.Tool = {
+  name: "butuh_manusia",
+  description:
+    "Panggil ini kalau customer menawar/minta diskon/harga nego, minta bicara dengan orang/CS, " +
+    "komplain, tanya garansi/retur, atau hal di luar info produk yang tidak bisa dijawab dari katalog. " +
+    "Jangan mencoba menjawabnya sendiri.",
+  input_schema: {
+    type: "object",
+    properties: {
+      alasan: { type: "string", description: "alasan singkat kenapa perlu dioper ke manusia" },
+    },
+    required: ["alasan"],
+  },
+};
 
 type CariLaptopInput = {
   keyword?: string;
@@ -28,9 +44,9 @@ export async function runCariLaptop(input: CariLaptopInput) {
     .from("v_produk_siap_jual")
     .select("laptop_name, brand, cpu, ram, storage, gpu, display, condition_note, price, stock")
     .order("price", { ascending: true })
-    .limit(10); // jangan nge-dump semua; maks 10 per balasan
+    .limit(10);
 
-  const kw = input.keyword?.replace(/[,()%]/g, " ").trim(); // bersihin biar nggak ngerusak filter
+  const kw = input.keyword?.replace(/[,()%]/g, " ").trim();
   if (kw) query = query.or(`laptop_name.ilike.%${kw}%,brand.ilike.%${kw}%`);
   if (typeof input.min_harga === "number") query = query.gte("price", input.min_harga);
   if (typeof input.max_harga === "number") query = query.lte("price", input.max_harga);
