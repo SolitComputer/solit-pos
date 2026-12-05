@@ -107,6 +107,14 @@ const ALL_ROLES: UserRole[] = [
 ];
 export const ALL_STATIC_ROLES: string[] = [...ALL_ROLES];
 
+// ─── Drive (penyimpanan file per-karyawan) ──────────────────────────────────
+// Karyawan saja = semua role NON-PKL. PKL sengaja TIDAK dapat Drive.
+export const DRIVE_ACCESS_ROLES: UserRole[] = ALL_ROLES.filter((r) => !isPKLRole(r));
+// Admin Drive (lihat & kelola SEMUA drive + bypass PIN) = FULL_ACCESS.
+export const DRIVE_ADMIN_ROLES: UserRole[] = [...FULL_ACCESS];
+// Yang boleh set kuota (maks GB) milik user lain.
+export const DRIVE_QUOTA_MANAGE_ROLES: UserRole[] = [...FULL_ACCESS];
+
 const SALES_ACCESS: UserRole[] = [
   "KEPALA_SALES", "CREW_SALES", "SOTECH", "PENGANTARAN", "ONPOINT",
   "KEPALA_ONPOINT", "ONPOINT", "KEPALA_SOTECH", "KEPALA_ZENITH",
@@ -1002,6 +1010,11 @@ export const ROUTE_PERMISSIONS: Record<string, UserRole[]> = {
   // user lain — enforcement di API route pakai header x-user-id dari JWT.
   "/dashboard/cashflow-pribadi": [...ALL_ROLES],
   "/api/cashflow-pribadi": [...ALL_ROLES],
+
+  // ── Drive (karyawan non-PKL). Admin-scope (set kuota / lihat semua drive) &
+  // tolak PKL via raw-roles di-enforce DI DALAM handler + middleware. ──
+  "/dashboard/drive": [...DRIVE_ACCESS_ROLES],
+  "/api/drive": [...DRIVE_ACCESS_ROLES],
 };
 
 export const PERMISSIONS = {
