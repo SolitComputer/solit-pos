@@ -7,7 +7,7 @@ import { logActivity } from "@/lib/activityLogger";
 
 const TEAM_QC_ROLES: UserRole[] = [
   "ADMIN", "PROGRAMMER", "ASISTEN_CEO",
-  "KEPALA_ADMIN_BARANG", "ADMIN_BARANG",
+  "KEPALA_ADMIN_BARANG", "ADMIN_BARANG", "PKL_ADMIN_BARANG",
 ] as UserRole[];
 
 // POST /api/laptops/qc/mark-minus

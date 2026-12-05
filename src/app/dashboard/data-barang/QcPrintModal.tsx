@@ -8,12 +8,12 @@ import type { ConditionChecks } from "@/lib/conditionChecks";
 
 /* ────────────────────────────────────────────────────────────────────────
    KONFIGURASI SUMBER DATA
-   ⚠️ KONFIRMASI SOLIT03: endpoint ini HARUS mengembalikan unit yang SUDAH di-QC
-   (punya hasil QC), BUKAN yang masih antrian. Ganti sesuai backend-mu.
+   Ambil data dari tab Team QC (unit qc_status = NEEDS_QC), BUKAN dari Siap Jual.
+   Endpoint GET /api/laptops/qc = daftar yang sama persis dengan tab Team QC.
    Parser `mapToPrintUnit` sengaja longgar supaya tetap jalan walau nama field
    dari API agak beda (misal `sn` vs `serial_number`).
    ──────────────────────────────────────────────────────────────────────── */
-const QC_DONE_ENDPOINT = "/api/laptops/ready-units";
+const QC_DONE_ENDPOINT = "/api/laptops/qc";
 
 export interface QcPrintUnit {
     id: string;
@@ -29,6 +29,7 @@ export interface QcPrintUnit {
     category: string | null;
     condition_checks?: ConditionChecks | null;
     created_at?: string | null;
+    qc_printed_at?: string | null; // ⬅️ penanda: hasil QC unit ini sudah dicetak
     laptop: {
         laptop_name: string | null;
         brand: string | null;
@@ -75,6 +76,7 @@ function mapToPrintUnit(raw: Record<string, unknown>): QcPrintUnit {
         category: str(raw.category),
         condition_checks: (raw.condition_checks ?? null) as ConditionChecks | null,
         created_at: str(raw.created_at),
+        qc_printed_at: str(raw.qc_printed_at), // ⬅️ dari kolom baru laptop_units
         laptop: {
             // ready-units ngasih field effective_* (hybrid unit/folder) — pakai itu dulu.
                        laptop_name: str(raw.effective_laptop_name ?? lap.laptop_name ?? raw.name ?? raw.laptop_name),
@@ -217,10 +219,10 @@ function buildCellHtml(u: QcPrintUnit): string {
 
 // Dokumen A4 penuh: tiap halaman grid 2×2, sisa sel dibiarkan kosong.
 function buildPrintDocument(units: QcPrintUnit[]): string {
-    const pages = chunk(units, 4)
+    const pages = chunk(units, 6)
         .map((group) => {
             const cells = group.map((u) => `<div class="cell">${buildCellHtml(u)}</div>`).join("");
-            const empties = Array.from({ length: 4 - group.length })
+            const empties = Array.from({ length: 6 - group.length })
                 .map(() => `<div class="cell"></div>`)
                 .join("");
             return `<div class="page">${cells}${empties}</div>`;
@@ -234,13 +236,13 @@ function buildPrintDocument(units: QcPrintUnit[]): string {
   * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   html, body { margin: 0; padding: 0; background:#fff; font-family: Arial, Helvetica, sans-serif; color:#000; }
   .page { width: 297mm; height: 210mm; background:#fff; display: grid;
-    grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr;
+    grid-template-columns: 1fr 1fr 1fr; grid-template-rows: 1fr 1fr;
     overflow: hidden; page-break-after: always; break-after: page; }
   .page:last-child { page-break-after: auto; break-after: auto; }
-  .cell { padding: 3.5mm; background:#fff; overflow: hidden; min-width: 0; min-height: 0; }
+  .cell { padding: 2.3mm; background:#fff; overflow: hidden; min-width: 0; min-height: 0; }
   .sheet { width:100%; height:100%; background:#fff; }
   table.qc { width:100%; height:100%; border-collapse:collapse; table-layout:fixed; background:#fff; }
-  table.qc td { border:0.35mm solid #000; padding:0.4mm 1.4mm; font-size:7pt; line-height:1.05; vertical-align:middle; overflow:hidden; background:#fff; }
+  table.qc td { border:0.35mm solid #000; padding:0.3mm 1mm; font-size:6.2pt; line-height:1.05; vertical-align:middle; overflow:hidden; background:#fff; }
   td.lbl { font-weight:800; font-size:6.6pt; background:#f3f3f3; white-space:nowrap; }
   td.val { font-weight:600; word-break:break-word; background:#fff; }
   td.minus { color:#e00000; }
@@ -359,13 +361,33 @@ export default function QcPrintModal({ onClose }: { onClose: () => void }) {
         if (chosen.length === 0) { toast.error("Pilih minimal 1 laptop dulu"); return; }
         setPreviewHtml(buildPrintDocument(chosen));
     };
-    // Print beneran dari dalam preview (reuse printViaIframe yang udah ada).
-    const handlePrintFromPreview = () => {
-        if (previewHtml) printViaIframe(previewHtml);
+    // Print beneran dari dalam preview + tandai unitnya "sudah diprint" (best-effort).
+    const handlePrintFromPreview = async () => {
+        if (!previewHtml) return;
+        const ids = Array.from(selected);
+        printViaIframe(previewHtml); // cetak dulu, jangan nunggu network
+        if (ids.length === 0) return;
+        try {
+            const res = await fetch("/api/laptops/qc/mark-printed", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ unit_ids: ids }),
+            });
+            if (res.ok) {
+                const printedAt = new Date().toISOString();
+                // update state lokal biar badge langsung nongol tanpa reload
+                setUnits((prev) =>
+                    prev.map((u) => (ids.includes(u.id) ? { ...u, qc_printed_at: printedAt } : u))
+                );
+                toast.success(`${ids.length} laptop ditandai sudah diprint`);
+            }
+        } catch {
+            /* gagal nandai — cetak tetap jalan, nggak fatal */
+        }
     };
 
     const selectedCount = selected.size;
-    const pageCount = Math.ceil(selectedCount / 4);
+    const pageCount = Math.ceil(selectedCount / 6);
 
     return (
         <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 animate-fadeIn">
@@ -392,7 +414,7 @@ export default function QcPrintModal({ onClose }: { onClose: () => void }) {
                 <div className="px-5 flex-shrink-0">
                     <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5">
                         <p className="text-[11px] leading-relaxed text-amber-200/90">
-                            Centang satu atau beberapa laptop. Daftar <b>urut otomatis berdasarkan SN</b>. Hasil dicetak di kertas <b>A4 dibagi 4 bagian</b> (2×2) per halaman.
+                            Centang satu atau beberapa laptop. Daftar <b>urut otomatis berdasarkan SN</b>. Hasil dicetak di kertas <b>A4 dibagi 6 bagian</b> (3×2) per halaman..
                         </p>
                     </div>
                 </div>
@@ -421,7 +443,7 @@ export default function QcPrintModal({ onClose }: { onClose: () => void }) {
                         {allFilteredSelected ? <CheckSquare className="w-4 h-4" /> : <Square className="w-4 h-4" />}
                         {allFilteredSelected ? "Batalkan semua" : "Pilih semua"}
                     </button>
-                    <span className="text-[11px] text-gray-500">{filtered.length} laptop ter-QC</span>
+                    <span className="text-[11px] text-gray-500">{filtered.length} laptop di Team QC</span>
                 </div>
 
                 {/* List */}
@@ -459,6 +481,11 @@ export default function QcPrintModal({ onClose }: { onClose: () => void }) {
                                             <span className="font-mono">{u.serial_number || "no-SN"}</span>
                                             {u.branch ? ` · ${u.branch}` : ""}
                                         </p>
+                                        {u.qc_printed_at && (
+                                            <span className="inline-flex items-center gap-1 mt-1 text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                                                ✓ Sudah diprint
+                                            </span>
+                                        )}
                                     </div>
 
                                     {u.grade && (
@@ -509,7 +536,7 @@ export default function QcPrintModal({ onClose }: { onClose: () => void }) {
                         <div className="flex items-center gap-2 text-white min-w-0">
                             <Printer className="w-5 h-5 text-indigo-300 flex-shrink-0" />
                             <div className="min-w-0">
-                                <p className="font-bold text-sm truncate">Preview Hasil QC — A6 Landscape</p>
+                                <p className="font-bold text-sm truncate">Preview Hasil QC — 6 per A4</p>
                                 <p className="text-[11px] text-gray-400">{selectedCount} laptop · {pageCount} halaman A4</p>
                             </div>
                         </div>
