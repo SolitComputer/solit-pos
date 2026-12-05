@@ -6,6 +6,20 @@ import { toast } from "sonner";
 import { Printer, Search, X, Check, CheckSquare, Square, Loader2 } from "lucide-react";
 import type { ConditionChecks } from "@/lib/conditionChecks";
 
+// Deteksi dark mode (html.dark) — modal ini aslinya dark-only, dibikin ikut tema
+function useIsDark() {
+    const [isDark, setIsDark] = useState(false);
+    useEffect(() => {
+        const el = document.documentElement;
+        const update = () => setIsDark(el.classList.contains("dark"));
+        update();
+        const obs = new MutationObserver(update);
+        obs.observe(el, { attributes: true, attributeFilter: ["class"] });
+        return () => obs.disconnect();
+    }, []);
+    return isDark;
+}
+
 /* ────────────────────────────────────────────────────────────────────────
    KONFIGURASI SUMBER DATA
    Ambil data dari tab Team QC (unit qc_status = NEEDS_QC), BUKAN dari Siap Jual.
@@ -409,31 +423,53 @@ export default function QcPrintModal({ onClose }: { onClose: () => void }) {
     const selectedCount = selected.size;
     const pageCount = Math.ceil(selectedCount / 6);
 
+    // ── Tema: modal ikut light/dark (cabang DARK = kelas asli → dark mode identik) ──
+    const isDark = useIsDark();
+    const panelBg = isDark ? "bg-[#0e1424]" : "bg-white";
+    const panelBorder = isDark ? "border-white/10" : "border-gray-200";
+    const tPrimary = isDark ? "text-white" : "text-gray-900";
+    const iconBox = isDark ? "bg-indigo-500/15 border-indigo-400/30" : "bg-indigo-50 border-indigo-200";
+    const iconTxt = isDark ? "text-indigo-300" : "text-indigo-600";
+    const closeBtn = isDark ? "text-gray-400 hover:bg-white/10 hover:text-white" : "text-gray-400 hover:bg-gray-100 hover:text-gray-700";
+    const banner = isDark ? "border-amber-500/30 bg-amber-500/10" : "border-amber-200 bg-amber-50";
+    const bannerTxt = isDark ? "text-amber-200/90" : "text-amber-800";
+    const inputCls = isDark ? "border-white/10 bg-white/5 text-gray-100 placeholder-gray-500" : "border-gray-200 bg-gray-50 text-gray-800 placeholder-gray-400";
+    const selectAllTxt = isDark ? "text-indigo-300 hover:text-indigo-200" : "text-indigo-600 hover:text-indigo-700";
+    const itemSel = isDark ? "border-indigo-400/50 bg-indigo-500/10" : "border-indigo-300 bg-indigo-50";
+    const itemUnsel = isDark ? "border-white/5 bg-white/[0.03] hover:bg-white/[0.06]" : "border-gray-200 bg-gray-50 hover:bg-gray-100";
+    const itemName = isDark ? "text-gray-100" : "text-gray-800";
+    const badgeGreen = isDark ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30" : "bg-emerald-50 text-emerald-700 border-emerald-200";
+    const checkboxOff = isDark ? "border-gray-600" : "border-gray-300";
+    const footerBorder = isDark ? "border-white/10" : "border-gray-200";
+    const btnGhost = isDark ? "text-gray-300 bg-white/5 border-white/10 hover:bg-white/10" : "text-gray-600 bg-gray-100 border-gray-200 hover:bg-gray-200";
+    const emptyIcon = isDark ? "text-gray-700" : "text-gray-300";
+    const emptyHeading = isDark ? "text-gray-300" : "text-gray-700";
+
     return (
         <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 animate-fadeIn">
             <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
 
-            <div className="relative w-full max-w-md max-h-[88vh] flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#0e1424] shadow-2xl">
+            <div className={`relative w-full max-w-md max-h-[88vh] flex flex-col overflow-hidden rounded-2xl border ${panelBorder} ${panelBg} shadow-2xl`}>
                 {/* Header */}
                 <div className="flex items-start justify-between gap-3 px-5 pt-5 pb-4 flex-shrink-0">
                     <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-indigo-500/15 border border-indigo-400/30 flex-shrink-0">
-                            <Printer className="w-5 h-5 text-indigo-300" />
+                        <div className={`w-10 h-10 rounded-xl flex items-center justify-center border ${iconBox} flex-shrink-0`}>
+                            <Printer className={`w-5 h-5 ${iconTxt}`} />
                         </div>
                         <div>
-                            <h2 className="text-[15px] font-bold text-white leading-tight">Print Hasil QC</h2>
+                            <h2 className={`text-[15px] font-bold ${tPrimary} leading-tight`}>Print Hasil QC</h2>
                             <p className="text-xs text-gray-400 mt-0.5">Pilih laptop yang mau dicetak hasil QC-nya</p>
                         </div>
                     </div>
-                    <button onClick={onClose} className="w-8 h-8 flex items-center justify-center rounded-lg text-gray-400 hover:bg-white/10 hover:text-white transition flex-shrink-0">
+                    <button onClick={onClose} className={`w-8 h-8 flex items-center justify-center rounded-lg ${closeBtn} transition flex-shrink-0`}>
                         <X className="w-4 h-4" />
                     </button>
                 </div>
 
                 {/* Info banner (amber) */}
                 <div className="px-5 flex-shrink-0">
-                    <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5">
-                        <p className="text-[11px] leading-relaxed text-amber-200/90">
+                    <div className={`rounded-xl border ${banner} px-3.5 py-2.5`}>
+                        <p className={`text-[11px] leading-relaxed ${bannerTxt}`}>
                             Centang satu atau beberapa laptop. Daftar <b>urut otomatis berdasarkan SN</b>. Hasil dicetak di kertas <b>A4 dibagi 6 bagian</b> (3×2) per halaman..
                         </p>
                     </div>
@@ -448,7 +484,7 @@ export default function QcPrintModal({ onClose }: { onClose: () => void }) {
                             placeholder="Cari SN, nama, atau brand..."
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
-                            className="w-full h-11 pl-10 pr-3 rounded-xl border border-white/10 bg-white/5 text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400/50"
+                            className={`w-full h-11 pl-10 pr-3 rounded-xl border text-sm ${inputCls} focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400/50`}
                         />
                     </div>
                 </div>
@@ -458,7 +494,7 @@ export default function QcPrintModal({ onClose }: { onClose: () => void }) {
                     <button
                         onClick={toggleAllFiltered}
                         disabled={filtered.length === 0}
-                        className="flex items-center gap-1.5 text-xs font-semibold text-indigo-300 hover:text-indigo-200 disabled:opacity-40 transition"
+                        className={`flex items-center gap-1.5 text-xs font-semibold ${selectAllTxt} disabled:opacity-40 transition`}
                     >
                         {allFilteredSelected ? <CheckSquare className="w-4 h-4" /> : <Square className="w-4 h-4" />}
                         {allFilteredSelected ? "Batalkan semua" : "Pilih semua"}
@@ -475,8 +511,8 @@ export default function QcPrintModal({ onClose }: { onClose: () => void }) {
                         </div>
                     ) : filtered.length === 0 ? (
                         <div className="py-14 text-center">
-                            <Printer className="w-11 h-11 text-gray-700 mx-auto mb-2" />
-                            <p className="text-sm font-semibold text-gray-300">Belum ada laptop ber-hasil QC</p>
+                            <Printer className={`w-11 h-11 ${emptyIcon} mx-auto mb-2`} />
+                            <p className={`text-sm font-semibold ${emptyHeading}`}>Belum ada laptop ber-hasil QC</p>
                             <p className="text-xs text-gray-500 mt-1">
                                 {search ? "Coba hapus pencarian" : "Pastikan endpoint sumber data sudah benar"}
                             </p>
@@ -489,12 +525,12 @@ export default function QcPrintModal({ onClose }: { onClose: () => void }) {
                                     key={u.id}
                                     onClick={() => toggle(u.id)}
                                     className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border text-left transition ${on
-                                            ? "border-indigo-400/50 bg-indigo-500/10"
-                                            : "border-white/5 bg-white/[0.03] hover:bg-white/[0.06]"
+                                            ? itemSel
+                                            : itemUnsel
                                         }`}
                                 >
                                     <div className="flex-1 min-w-0">
-                                        <p className="text-sm font-semibold text-gray-100 truncate">
+                                        <p className={`text-sm font-semibold ${itemName} truncate`}>
                                             {u.laptop.laptop_name || "Tanpa Nama"}
                                         </p>
                                         <p className="text-[11px] text-gray-500 mt-0.5">
@@ -502,20 +538,20 @@ export default function QcPrintModal({ onClose }: { onClose: () => void }) {
                                             {u.branch ? ` · ${u.branch}` : ""}
                                         </p>
                                         {u.qc_printed_at && (
-                                            <span className="inline-flex items-center gap-1 mt-1 text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                                            <span className={`inline-flex items-center gap-1 mt-1 text-[9px] font-bold px-1.5 py-0.5 rounded-md border ${badgeGreen}`}>
                                                 ✓ Sudah diprint
                                             </span>
                                         )}
                                     </div>
 
                                     {u.grade && (
-                                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 flex-shrink-0">
+                                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${badgeGreen} flex-shrink-0`}>
                                             Grade {u.grade}
                                         </span>
                                     )}
 
                                     <span
-                                        className={`w-5 h-5 rounded-md border flex items-center justify-center flex-shrink-0 transition ${on ? "bg-violet-600 border-violet-600" : "border-gray-600"
+                                        className={`w-5 h-5 rounded-md border flex items-center justify-center flex-shrink-0 transition ${on ? "bg-violet-600 border-violet-600" : checkboxOff
                                             }`}
                                     >
                                         {on && <Check className="w-3.5 h-3.5 text-white" />}
@@ -527,15 +563,15 @@ export default function QcPrintModal({ onClose }: { onClose: () => void }) {
                 </div>
 
                 {/* Footer */}
-                <div className="px-5 py-4 border-t border-white/10 flex items-center gap-3 flex-shrink-0">
+                <div className={`px-5 py-4 border-t ${footerBorder} flex items-center gap-3 flex-shrink-0`}>
                     <div className="text-xs text-gray-400">
-                        <b className="text-white">{selectedCount}</b> dipilih
+                        <b className={tPrimary}>{selectedCount}</b> dipilih
                         {selectedCount > 0 && <span className="text-gray-500"> · {pageCount} halaman A4</span>}
                     </div>
                     <div className="flex-1" />
                     <button
                         onClick={onClose}
-                        className="h-10 px-4 rounded-xl text-xs font-semibold text-gray-300 bg-white/5 border border-white/10 hover:bg-white/10 transition"
+                        className={`h-10 px-4 rounded-xl text-xs font-semibold border ${btnGhost} transition`}
                     >
                         Tutup
                     </button>
@@ -552,8 +588,8 @@ export default function QcPrintModal({ onClose }: { onClose: () => void }) {
             {/* ⬅️ PREVIEW — tampil sebelum print, bisa dibandingin lalu Print */}
             {previewHtml && (
                 <div className="fixed inset-0 z-[70] flex flex-col bg-black/80">
-                    <div className="flex items-center justify-between gap-3 px-5 py-3 bg-[#0e1424] border-b border-white/10 flex-shrink-0">
-                        <div className="flex items-center gap-2 text-white min-w-0">
+                    <div className={`flex items-center justify-between gap-3 px-5 py-3 ${panelBg} border-b ${panelBorder} flex-shrink-0`}>
+                        <div className={`flex items-center gap-2 ${tPrimary} min-w-0`}>
                             <Printer className="w-5 h-5 text-indigo-300 flex-shrink-0" />
                             <div className="min-w-0">
                                 <p className="font-bold text-sm truncate">Preview Hasil QC — 6 per A4</p>
@@ -563,7 +599,7 @@ export default function QcPrintModal({ onClose }: { onClose: () => void }) {
                         <div className="flex items-center gap-2 flex-shrink-0">
                             <button
                                 onClick={() => setPreviewHtml(null)}
-                                className="h-9 px-4 rounded-lg text-xs font-semibold text-gray-300 bg-white/5 border border-white/10 hover:bg-white/10 transition"
+                                className={`h-9 px-4 rounded-lg text-xs font-semibold border ${btnGhost} transition`}
                             >
                                 Kembali
                             </button>

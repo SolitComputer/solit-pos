@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/services/supabase";
 import { withAuth, AuthUser } from "@/lib/auth";
-import { LAPTOP_VIEW_ROLES, BARANG_PRIVATE_VIEW_ROLES, hasAnyRole } from "@/lib/permissions";
+import {
+  LAPTOP_VIEW_ROLES,
+  BARANG_PRIVATE_VIEW_ROLES,
+  hasAnyRole,
+  canViewHargaModal,
+  stripHargaModalFromUnit,
+} from "@/lib/permissions";
 
 // Paksa Next.js TIDAK cache response endpoint ini sama sekali.
 // Data laptop (termasuk status SO per-unit) harus real-time karena
@@ -50,6 +56,9 @@ async function handler(req: NextRequest, ctx: any, user: AuthUser) {
     //  Kalau hanya disembunyikan di frontend, Sales tetap bisa membacanya
     //  lewat Network tab DevTools.
     const canSeePrivate = hasAnyRole(user.roles ?? [user.role], BARANG_PRIVATE_VIEW_ROLES);
+    //  Harga Modal lebih ketat: walau role boleh lihat Sumber/Tgl Masuk
+    //  (canSeePrivate), belum tentu boleh lihat Harga Modal.
+    const canSeeHargaModal = canViewHargaModal(user.roles ?? [user.role]);
 
     //  Hitung flag "is_price_complete" SEBELUM data privat disaring, supaya
     //  role yang tidak boleh lihat Harga Modal (mis. Sales) tetap bisa tahu
@@ -66,8 +75,20 @@ async function handler(req: NextRequest, ctx: any, user: AuthUser) {
       })),
     }));
 
-    const safe = canSeePrivate
+    //  Branch "boleh lihat data privat": tetap strip Harga Modal
+    //  (purchase_price + sparepart_cost) kalau role-nya bukan ADMIN /
+    //  KEPALA_ADMIN_BARANG. Sumber & Tgl Masuk tetap dikirim.
+    const privateData = canSeeHargaModal
       ? withReadyFlag
+      : withReadyFlag.map((l: Record<string, any>) => ({
+          ...l,
+          laptop_units: (l.laptop_units ?? []).map((u: Record<string, any>) =>
+            stripHargaModalFromUnit(u)
+          ),
+        }));
+
+    const safe = canSeePrivate
+      ? privateData
       : withReadyFlag.map((l: Record<string, any>) => ({
         ...l,
        laptop_units: (l.laptop_units ?? []).map((u: Record<string, any>) => ({

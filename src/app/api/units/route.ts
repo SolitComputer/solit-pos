@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/services/supabase";
 import { withAuth, AuthUser, PERMISSIONS } from "@/lib/auth";
+import { canViewHargaModal, stripHargaModalFromUnit } from "@/lib/permissions";
 
 // Helper: pecah serial_number/serial_numbers (array atau string dipisah koma)
 // jadi array string bersih — sama persis logicnya dgn /api/transaction/route.ts
@@ -188,11 +189,19 @@ async function getHandler(req: NextRequest, _ctx: any, user: AuthUser) {
       }
     }
 
-    const enriched = allUnitRows.map((u: any) => ({
-      ...u,
-      sold_at: saleMap.get(u.id)?.sold_at ?? null,
-      sold_price: saleMap.get(u.id)?.sold_price ?? null,
-    }));
+    //  Harga Modal (purchase_price + sparepart_cost) disaring DI SERVER untuk
+    //  role yang tidak berhak (semua selain ADMIN & KEPALA_ADMIN_BARANG) —
+    //  bukan cuma disembunyikan di UI, biar tidak kebaca lewat Network tab.
+    const canSeeHargaModal = canViewHargaModal(user.roles ?? [user.role]);
+
+    const enriched = allUnitRows.map((u: any) => {
+      const base = canSeeHargaModal ? u : stripHargaModalFromUnit(u);
+      return {
+        ...base,
+        sold_at: saleMap.get(u.id)?.sold_at ?? null,
+        sold_price: saleMap.get(u.id)?.sold_price ?? null,
+      };
+    });
 
     return NextResponse.json({ success: true, data: enriched });
   } catch (err) {

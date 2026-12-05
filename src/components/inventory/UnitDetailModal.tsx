@@ -50,8 +50,12 @@ interface Props {
      *  `canEdit` kalau tidak diisi, supaya pemanggil lama (halaman Units, dll)
      *  yang belum kirim prop ini tetap berperilaku persis sama seperti sebelumnya. */
     canManageUnit?: boolean;
-    /** Boleh lihat Sumber, Harga Modal, Margin, Tanggal Masuk */
+    /** Boleh lihat Sumber, Tanggal Masuk (data privat unit) */
     canSeePrivate: boolean;
+    /** Boleh lihat Harga Modal / Sparepart / Margin — lebih ketat dari
+     *  canSeePrivate (hanya ADMIN & KEPALA_ADMIN_BARANG). Default: canSeePrivate
+     *  supaya pemanggil lama yang belum kirim prop ini tidak berubah perilakunya. */
+    canSeeHargaModal?: boolean;
     /** Boleh isi/ubah checklist Tes Kondisi unit (default false kalau tidak dikirim) */
     canEditChecklist?: boolean;
     /** Boleh pindahkan unit antar folder atau ke etalase (SN Lepas).
@@ -116,7 +120,8 @@ const inputCls =
 const OFFICIAL_PRICE_MARKUP = 300_000;
 
 export default function UnitDetailModal({
-    unit, laptopName, laptopMeta, laptopSpecs, category, canEdit, canManageUnit, canSeePrivate, canEditChecklist = false,
+    unit, laptopName, laptopMeta, laptopSpecs, category, canEdit, canManageUnit, canSeePrivate, canSeeHargaModal,
+    canEditChecklist = false,
     canMoveUnit = false, onClose, onSaved, onEditLaptop,
     defaultSellingPrice, onCreated, onMoved, onBack,
 }: Props) {
@@ -125,6 +130,8 @@ export default function UnitDetailModal({
     //  EDIT_UNITS di backend) — beda dari canEdit yang khusus tombol "Info Laptop"
     //  (butuh EDIT_LAPTOP). Fallback ke canEdit kalau pemanggil belum kirim prop ini.
     const canManage = canManageUnit ?? canEdit;
+    // Fallback ke canSeePrivate kalau pemanggil belum kirim canSeeHargaModal.
+    const showHargaModal = canSeeHargaModal ?? canSeePrivate;
     const [isEditing, setIsEditing] = useState(false);
     //  State modal Pindah Unit (Step 1.5 — Rework 2026-11-20). Dibuka dari tombol
     //  "Pindah Unit" di footer mode VIEW. Admin Barang only (gated via canMoveUnit).
@@ -517,6 +524,7 @@ export default function UnitDetailModal({
                                         </div>
                                     </Section>
 
+                                    {showHargaModal && (
                                     <Section title="Keuangan Unit">
                                         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                                             <Field label="Harga Modal">
@@ -570,6 +578,7 @@ export default function UnitDetailModal({
                                             </div>
                                         </div>
                                     </Section>
+                                    )}
 
                                     <Section title="Kondisi & Catatan">
                                         <Field label="Kondisi Fisik & Catatan">

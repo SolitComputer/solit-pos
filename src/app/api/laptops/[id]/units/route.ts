@@ -1,7 +1,7 @@
   import { NextRequest, NextResponse } from "next/server";
   import { supabase } from "@/services/supabase";
   import { withAuth, AuthUser, PERMISSIONS } from "@/lib/auth";
-  import { expandRolesWithParents, BARANG_PRIVATE_VIEW_ROLES, hasAnyRole } from "@/lib/permissions";
+  import { expandRolesWithParents, canViewHargaModal, stripHargaModalFromUnit } from "@/lib/permissions";
   import { checkDynamicPageAccess } from "@/lib/dynamicPermissions";
   import { logActivity } from "@/lib/activityLogger";
   import { recalcLaptopParentQty } from "@/lib/laptopStock";
@@ -34,17 +34,15 @@
 
       if (error) throw error;
 
-      // ✅ SECURITY FIX: VIEW_UNITS mencakup role sales (CREW_SALES,
-      // KEPALA_SALES, dst) yang seharusnya TIDAK lihat harga modal — dulu
-      // select("*") dikirim mentah, sama seperti field sensitif yang sudah
-      // benar disaring di GET /api/laptops (list).
-      const canSeePrivate = hasAnyRole(user.roles ?? [user.role], BARANG_PRIVATE_VIEW_ROLES);
-      const safeData = canSeePrivate
+      // ✅ SECURITY FIX (update 2026-12-05): Harga Modal (purchase_price +
+      // sparepart_cost) sekarang pakai whitelist KHUSUS yang lebih ketat —
+      // hanya ADMIN & KEPALA_ADMIN_BARANG (canViewHargaModal), BUKAN lagi
+      // BARANG_PRIVATE_VIEW_ROLES yang masih memuat PENGELOLA_BARANG dkk.
+      // Disamakan dengan GET /api/laptops & /api/units.
+      const canSeeHargaModal = canViewHargaModal(user.roles ?? [user.role]);
+      const safeData = canSeeHargaModal
         ? data
-        : (data ?? []).map((u: Record<string, any>) => {
-            const { purchase_price, sparepart_cost, ...rest } = u;
-            return rest;
-          });
+        : (data ?? []).map((u: Record<string, any>) => stripHargaModalFromUnit(u));
 
       return NextResponse.json({ success: true, data: safeData });
     } catch (err) {

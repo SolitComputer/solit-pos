@@ -1580,14 +1580,49 @@ export const BARANG_FULL_ACCESS_ROLES: UserRole[] = [
   "KEPALA_PENGELOLA_BARANG",
 ];
 
-// ── Role yang boleh melihat data sensitif unit (sumber, harga modal, tgl masuk)
+// ── Role yang boleh melihat data sensitif unit (sumber, tgl masuk) ────────────
 // Sales & role lain di luar list ini hanya lihat SN + Status.
+// CATATAN: HARGA MODAL tidak lagi dikontrol di sini — lihat HARGA_MODAL_VIEW_ROLES
+// di bawah (whitelist lebih sempit). Role di list ini tetap boleh lihat Sumber &
+// Tgl Masuk, TAPI belum tentu boleh lihat Harga Modal.
 export const BARANG_PRIVATE_VIEW_ROLES: UserRole[] = [
   ...BARANG_FULL_ACCESS_ROLES,
   "ASISTEN_CEO",
   "ACCOUNTING",
   "KEPALA_TEKNISI",
 ];
+
+// ── Harga Modal (cost price) — WHITELIST KHUSUS, lebih ketat ──────────────────
+// Keputusan bisnis 2026-12-05: Harga Modal unit HANYA boleh dilihat ADMIN &
+// KEPALA_ADMIN_BARANG. Semua role lain — termasuk PENGELOLA_BARANG, ADMIN_BARANG,
+// PKL_ADMIN_BARANG, KEPALA_PENGELOLA_BARANG, PKL_PENGELOLA_BARANG, bahkan
+// ACCOUNTING/ASISTEN_CEO — TIDAK boleh. Pakai whitelist (bukan blacklist) supaya
+// role baru otomatis ketolak. SATU-SATUNYA sumber "siapa boleh lihat harga
+// modal" — dipakai di backend (strip data) & frontend (sembunyikan kolom).
+export const HARGA_MODAL_VIEW_ROLES: UserRole[] = [
+  "ADMIN",
+  "KEPALA_ADMIN_BARANG",
+];
+
+/** True kalau salah satu role user boleh lihat Harga Modal. */
+export function canViewHargaModal(userRoles: string[]): boolean {
+  return hasAnyRole(userRoles, HARGA_MODAL_VIEW_ROLES);
+}
+
+// Field pada laptop_units / accessory_units yang termasuk "harga modal" dan
+// WAJIB di-strip dari response untuk role yang tidak berhak. Kalau ternyata
+// Biaya Sparepart ditampilkan di kolom terpisah dan BOLEH dilihat role lain,
+// cukup hapus "sparepart_cost" dari array ini — berlaku ke semua endpoint.
+// Hanya purchase_price yang dibatasi. sparepart_cost (Modal Sparepart) sengaja
+// TIDAK di-strip — boleh dilihat role lain (keputusan 2026-12-05).
+export const HARGA_MODAL_UNIT_FIELDS = ["purchase_price"] as const;
+
+/** Hapus field harga modal dari satu object unit (dipakai di API route). */
+export function stripHargaModalFromUnit<T extends Record<string, any>>(unit: T): T {
+  const copy: T = { ...unit };
+  for (const f of HARGA_MODAL_UNIT_FIELDS) delete (copy as any)[f];
+  return copy;
+}
 
 // ── Data Barang: Role "lihat kolom dasar saja" ───────────────────────────────
 // KEPALA_PENYEDIA_BARANG boleh buka halaman Data Barang TAPI hanya kolom
