@@ -23,7 +23,8 @@ import { recalcLaptopParentQty } from "@/lib/laptopStock";
 
 const TEAM_QC_ROLES: UserRole[] = [
   "ADMIN", "PROGRAMMER", "ASISTEN_CEO",
-  "KEPALA_ADMIN_BARANG", "ADMIN_BARANG", "PKL_ADMIN_BARANG",
+  "KEPALA_ADMIN_BARANG", "ADMIN_BARANG", "PENYEDIA_BARANG",
+  "PENGELOLA_BARANG", "KEPALA_PENGELOLA_BARANG", "PKL_PENGELOLA_BARANG", "PKL_ADMIN_BARANG",
 ] as UserRole[];
 
 // ─── GET /api/laptops/qc ───────────────────────────────────────────────

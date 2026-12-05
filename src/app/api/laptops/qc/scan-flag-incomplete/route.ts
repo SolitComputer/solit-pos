@@ -24,7 +24,7 @@ import { logActivity } from "@/lib/activityLogger";
 // Role yang boleh trigger scan — selaras dgn akses halaman Team QC
 const ALLOWED_ROLES: UserRole[] = [
     "ADMIN", "PROGRAMMER", "ASISTEN_CEO",
-    "KEPALA_ADMIN_BARANG", "ADMIN_BARANG",
+    "KEPALA_ADMIN_BARANG", "ADMIN_BARANG", "PKL_ADMIN_BARANG",
 ];
 
 // Status "sudah pergi dari stok aktif" — JANGAN di-scan.

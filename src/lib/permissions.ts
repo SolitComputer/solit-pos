@@ -683,7 +683,7 @@ export const ROUTE_PERMISSIONS: Record<string, UserRole[]> = {
   // ROUTE_PERMISSIONS di file ini (lihat komentar dekat SO_ROLES di bawah).
    "/dashboard/laptops/so-history": ["ADMIN", "PROGRAMMER", "KEPALA_PENGELOLA_BARANG", "PENGELOLA_BARANG", "KEPALA_ADMIN_BARANG", "ADMIN_BARANG", "PKL_ADMIN_BARANG"],
 
-    "/dashboard/data-barang": ["ADMIN", "PROGRAMMER", "ACCOUNTING", "PENGELOLA_BARANG", "KEPALA_ADMIN_BARANG", "ADMIN_BARANG", "PKL_ADMIN_BARANG", "KEPALA_PENGELOLA_BARANG", "KEPALA_SOTECH", "KEPALA_SALES", "KEPALA_ONPOINT", "KEPALA_ZENITH", "PKL_PENGELOLA_BARANG", "KEPALA_MARKETING", "MARKETING", "KEPALA_PENYEDIA_BARANG"],
+    "/dashboard/data-barang": ["ADMIN", "PROGRAMMER", "ACCOUNTING", "PENGELOLA_BARANG", "KEPALA_ADMIN_BARANG", "ADMIN_BARANG", "PKL_ADMIN_BARANG", "KEPALA_PENGELOLA_BARANG", "KEPALA_SOTECH", "KEPALA_SALES", "KEPALA_ONPOINT", "KEPALA_ZENITH", "PKL_PENGELOLA_BARANG", "KEPALA_MARKETING", "MARKETING", "PENYEDIA_BARANG", "KEPALA_PENYEDIA_BARANG"],
   "/dashboard/audit-barang-keluar": [...ITEM_OUTFLOW_ROLES],
 
   "/dashboard/warranty": [
@@ -765,8 +765,7 @@ export const ROUTE_PERMISSIONS: Record<string, UserRole[]> = {
   // Prefix ini menutup /api/laptops/qc & /api/laptops/qc/mark-minus. Ditulis
   // literal karena TEAM_QC_ROLES didefinisikan sebelum ROUTE_PERMISSIONS, jadi
   // sebenarnya bisa pakai spread — tapi biar konsisten dengan entry lain di sini.
-  "/api/laptops/qc": ["ADMIN", "PROGRAMMER", "ASISTEN_CEO", "KEPALA_ADMIN_BARANG", "ADMIN_BARANG"],
-  // Kelompok MSJ — ditulis literal (bukan spread) karena MSJ_GROUP_VIEW_ROLES
+  "/api/laptops/qc": ["ADMIN", "PROGRAMMER", "ASISTEN_CEO", "KEPALA_ADMIN_BARANG", "ADMIN_BARANG", "PKL_ADMIN_BARANG", "PENYEDIA_BARANG", "PENGELOLA_BARANG", "KEPALA_PENGELOLA_BARANG", "PKL_PENGELOLA_BARANG"],  // Kelompok MSJ — ditulis literal (bukan spread) karena MSJ_GROUP_VIEW_ROLES
   // didefinisikan SETELAH ROUTE_PERMISSIONS. Samakan manual kalau daftar diubah.
   // Prefix ini menutup /api/msj-groups, /api/msj-groups/[id], /api/msj-groups/search-sn.
    "/api/msj-groups": ["ADMIN", "PROGRAMMER", "KEPALA_SALES", "CREW_SALES", "PENGELOLA_BARANG", "KEPALA_ADMIN_BARANG", "KEPALA_PENGELOLA_BARANG", "PKL_SALES", "SOLIT_JOGJA"],

@@ -37,7 +37,7 @@ type TabKey = "barang" | "team-qc" | "so-laptop" | "arsip" | "return" | "outflow
       // Team QC = Kepala Admin Barang + Admin Barang + FULL_ACCESS.
       // Dipakai untuk isi kriteria QC unit yang baru di-SN sampai lengkap
       // → otomatis naik ke SIAP_JUAL. Lihat lib/permissions.ts → TEAM_QC_ROLES.
-      roles: ["ADMIN", "PROGRAMMER", "ASISTEN_CEO", "KEPALA_ADMIN_BARANG", "ADMIN_BARANG"],
+      roles: ["ADMIN", "PROGRAMMER", "ASISTEN_CEO", "KEPALA_ADMIN_BARANG", "ADMIN_BARANG", "PKL_ADMIN_BARANG", "PENYEDIA_BARANG", "PENGELOLA_BARANG", "KEPALA_PENGELOLA_BARANG", "PKL_PENGELOLA_BARANG"],
       icon: "ti-clipboard-check-green",
     },
     {
@@ -205,13 +205,17 @@ type TabKey = "barang" | "team-qc" | "so-laptop" | "arsip" | "return" | "outflow
       if (t && TABS.some((tab) => tab.key === t)) setActiveTab(t);
     }, []);
 
-    const visibleTabs = useMemo(
-      () =>
-        TABS.filter(
-          (t) => rolesLoaded && hasAnyRole(userRoles, t.roles)
-        ),
-      [userRoles, rolesLoaded]
-    );
+    const visibleTabs = useMemo(() => {
+      const base = TABS.filter(
+        (t) => rolesLoaded && hasAnyRole(userRoles, t.roles)
+      );
+      // PENYEDIA_BARANG (tanpa role inventaris penuh lain) → cuma tab Team QC.
+      // Bisa print + isi QC, tapi tab Data Barang / SO / Kategori disembunyikan.
+      const penyediaQcOnly =
+        hasAnyRole(userRoles, ["PENYEDIA_BARANG"] as UserRole[]) &&
+        !hasAnyRole(userRoles, BARANG_FULL_ACCESS_ROLES);
+      return penyediaQcOnly ? base.filter((t) => t.key === "team-qc") : base;
+    }, [userRoles, rolesLoaded]);
 
     // ── Fallback ke tab pertama kalau tab aktif tidak visible
     useEffect(() => {

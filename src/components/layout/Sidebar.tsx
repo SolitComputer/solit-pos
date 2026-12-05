@@ -1061,8 +1061,8 @@ const DATA_BARANG_ALLOWED_ROLES = new Set<UserRole>([
   "KEPALA_MARKETING", "MARKETING", "KEPALA_PENYEDIA_BARANG",
   "PKL_PENGELOLA_BARANG", // samakan tampilan dgn Pengelola Barang: munculkan menu Data Barang
   "KEPALA_ADMIN_BARANG", "ADMIN_BARANG", "PKL_ADMIN_BARANG", // role baru — munculkan menu Data Barang
+  "PENYEDIA_BARANG", // munculkan menu Data Barang (khusus buat akses tab Team QC)
 ]);
-
 (Object.keys(ROLE_MENUS) as UserRole[]).forEach((role) => {
   if (DATA_BARANG_ALLOWED_ROLES.has(role)) return;
   ROLE_MENUS[role] = ROLE_MENUS[role]
