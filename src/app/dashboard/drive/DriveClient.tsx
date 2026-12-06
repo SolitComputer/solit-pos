@@ -1565,14 +1565,14 @@ function LaptopPickerField({ divisionId, selected, onChange }: {
     );
   }
   return (
-    <div className="relative">
+    <div>
       <input
         value={q} onChange={(e) => { setQ(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)}
         placeholder="Cari model laptop siap jual…"
         className="w-full px-3 py-2.5 border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500/20 outline-none text-sm"
       />
       {open && results.length > 0 && (
-        <div className="absolute z-10 mt-1 w-full bg-white border border-slate-100 rounded-lg shadow-lg max-h-56 overflow-auto">
+        <div className="mt-1.5 w-full bg-white border border-slate-200 rounded-lg max-h-48 overflow-y-auto divide-y divide-slate-50">
           {results.map((l) => (
             <button key={l.id} type="button"
               onClick={() => { onChange({ id: l.id, label: l.meta ? `${l.name} · ${l.meta}` : l.name }); setOpen(false); setQ(""); }}
@@ -1584,7 +1584,7 @@ function LaptopPickerField({ divisionId, selected, onChange }: {
         </div>
       )}
       {open && results.length === 0 && q.trim() && (
-        <div className="absolute z-10 mt-1 w-full bg-white border border-slate-100 rounded-lg shadow-lg px-3 py-2 text-xs text-slate-400">Tidak ada barang siap jual yang cocok.</div>
+        <div className="mt-1.5 px-3 py-2 text-xs text-slate-400 border border-slate-200 rounded-lg">Tidak ada barang siap jual yang cocok.</div>
       )}
     </div>
   );
