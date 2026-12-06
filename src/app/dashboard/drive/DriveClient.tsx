@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useSearchParams, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { createClient } from "@supabase/supabase-js";
 import { canAdminDrive, formatBytes, youtubeEmbedUrl, DRIVE_PIPELINE_STAGES, DRIVE_PIPELINE_CUSTOM_STAGES, type DriveFolder, type DriveFile, type DriveDivision, type DrivePipelineStage, type DrivePipelineOption, type DriveAwarenessAccount } from "@/lib/drive";
@@ -19,6 +19,7 @@ type AdminUser = { id: string; name: string; role: string; max_bytes: number; us
 
 export default function DriveClient() {
   const sp = useSearchParams();
+  const router = useRouter();
   const [me, setMe] = useState<Me | null>(null);
   const isAdmin = !!me && canAdminDrive(me.roles);
 
@@ -59,6 +60,8 @@ export default function DriveClient() {
   const [pipeOptions, setPipeOptions] = useState<DrivePipelineOption[]>([]);
   const [awAccounts, setAwAccounts] = useState<DriveAwarenessAccount[]>([]);
   const [optionsModalOpen, setOptionsModalOpen] = useState(false);
+  const [folderCreateOpen, setFolderCreateOpen] = useState(false);
+  const [linkModal, setLinkModal] = useState<{ folderId: string; name: string; current: { id: string; label: string } | null } | null>(null);
 
   const [prompt, setPrompt] = useState<{ title: string; label: string; value: string; onSubmit: (v: string) => void } | null>(null);
   const [pinModal, setPinModal] = useState<{ folderId: string; mode: "set" | "verify"; name: string } | null>(null);
@@ -196,19 +199,49 @@ export default function DriveClient() {
   // ── Divisi: aksi (butuh canEdit) ──
   const reloadDiv = () => { loadDivContents(); };
 
-  const createDivFolder = () => setPrompt({
-    title: "Folder Baru", label: "Nama folder", value: "",
-    onSubmit: async (name) => {
-      if (!divView) return;
-      const r = await fetch(`/api/drive/divisions/${divView.id}/folders`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, parentId: divFolderId }),
-      });
-      const j = await r.json();
-      if (j.success) { toast.success("Folder dibuat (+ folder channel)"); reloadDiv(); }
-      else toast.error(j.message ?? "Gagal");
-    },
-  });
+  const createDivFolder = () => {
+    // Folder ROOT (level 1) → modal + picker barang. Folder nested → prompt biasa.
+    if (divFolderId === null) { setFolderCreateOpen(true); return; }
+    setPrompt({
+      title: "Folder Baru", label: "Nama folder", value: "",
+      onSubmit: async (name) => {
+        if (!divView) return;
+        const r = await fetch(`/api/drive/divisions/${divView.id}/folders`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name, parentId: divFolderId }),
+        });
+        const j = await r.json();
+        if (j.success) { toast.success("Folder dibuat (+ folder channel)"); reloadDiv(); }
+        else toast.error(j.message ?? "Gagal");
+      },
+    });
+  };
+
+  const submitDivRootFolder = async (name: string, laptop: { id: string; label: string } | null) => {
+    if (!divView) return;
+    const r = await fetch(`/api/drive/divisions/${divView.id}/folders`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, parentId: null, linkedLaptopId: laptop?.id ?? null, linkedLaptopLabel: laptop?.label ?? null }),
+    });
+    const j = await r.json();
+    if (j.success) { toast.success("Folder dibuat (+ folder channel)"); reloadDiv(); }
+    else { toast.error(j.message ?? "Gagal"); throw new Error(j.message); }
+  };
+
+  const openLaptopOfFolder = (f: DriveFolder) => {
+    if (f.linked_laptop_id) router.push(`/dashboard/laptops/${f.linked_laptop_id}`);
+  };
+
+  const saveFolderLink = async (folderId: string, v: { id: string; label: string } | null) => {
+    if (!divView) return;
+    const r = await fetch(`/api/drive/divisions/${divView.id}/folders/${folderId}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ linkedLaptopId: v?.id ?? null, linkedLaptopLabel: v?.label ?? null }),
+    });
+    const j = await r.json();
+    if (j.success) { toast.success(v ? "Barang terhubung" : "Link barang dilepas"); reloadDiv(); }
+    else { toast.error(j.message ?? "Gagal"); throw new Error(j.message); }
+  };
 
   const doDivUpload = async (fileList: FileList | null) => {
     if (!divView || !fileList || fileList.length === 0) return;
@@ -609,7 +642,10 @@ export default function DriveClient() {
                         </span>
                         <span className="min-w-0 flex-1">
                           <span className="block text-sm font-semibold text-slate-800 truncate">{f.name}</span>
-                          {f.info_youtube_url && <span className="text-[9px] uppercase font-bold text-violet-600 bg-violet-50 px-1 rounded mt-0.5 inline-block">info</span>}
+                          <span className="flex items-center gap-1 mt-0.5">
+                            {f.info_youtube_url && <span className="text-[9px] uppercase font-bold text-violet-600 bg-violet-50 px-1 rounded inline-block">info</span>}
+                            {f.linked_laptop_id && <span className="text-[9px] uppercase font-bold text-emerald-600 bg-emerald-50 px-1 rounded inline-block">barang</span>}
+                          </span>
                         </span>
                       </button>
                       {(divView.canEdit || divView.canManage) && (
@@ -618,7 +654,9 @@ export default function DriveClient() {
                           onToggle={() => setOpenMenuId(openMenuId === `df-${f.id}` ? null : `df-${f.id}`)}
                           items={[
                             { label: "Buka", onClick: () => setDivFolderId(f.id) },
+                            ...(f.linked_laptop_id ? [{ label: "Buka di Data Barang", onClick: () => openLaptopOfFolder(f) }] : []),
                             ...(divView.canManage ? [{ label: "Info / video (i)", onClick: () => editDivFolderInfo(f) }] : []),
+                            ...(!f.parent_id && divView.canEdit ? [{ label: f.linked_laptop_id ? "Ubah Barang Terhubung" : "Hubungkan ke Barang", onClick: () => setLinkModal({ folderId: f.id, name: f.name, current: f.linked_laptop_id ? { id: f.linked_laptop_id, label: f.linked_laptop_label ?? "Barang" } : null }) }] : []),
                             ...(divView.canEdit ? [
                               { label: "Ganti nama", onClick: () => renameDivFolder(f.id, f.name) },
                               { label: "Hapus", danger: true, onClick: () => deleteDivFolder(f.id, f.name) },
@@ -921,6 +959,8 @@ export default function DriveClient() {
           {accessDiv && <DivisionAccessModal division={accessDiv} onClose={() => setAccessDiv(null)} />}
           {noteModal && <NoteModal {...noteModal} onSave={saveDivNote} onClose={() => setNoteModal(null)} />}
       {optionsModalOpen && divView && <DivisionOptionsModal divisionId={divView.id} options={pipeOptions} onClose={() => setOptionsModalOpen(false)} onChanged={loadPipeline} />}
+      {folderCreateOpen && divView && <DivFolderCreateModal divisionId={divView.id} onClose={() => setFolderCreateOpen(false)} onSubmit={submitDivRootFolder} />}
+      {linkModal && divView && <LaptopLinkModal divisionId={divView.id} folderName={linkModal.name} current={linkModal.current} onClose={() => setLinkModal(null)} onSave={(v) => saveFolderLink(linkModal.folderId, v)} />}
     </div>
     </DashboardLayout>
   );
@@ -1491,6 +1531,120 @@ function DivisionOptionsModal({ divisionId, options, onClose, onChanged }: {
             </div>
           </div>
         ))}
+      </div>
+    </ModalShell>
+  );
+}
+
+// ── Picker Barang Siap Jual (buat link folder Marketing) ──────────────────────
+function LaptopPickerField({ divisionId, selected, onChange }: {
+  divisionId: string;
+  selected: { id: string; label: string } | null;
+  onChange: (v: { id: string; label: string } | null) => void;
+}) {
+  const [q, setQ] = useState("");
+  const [results, setResults] = useState<{ id: string; name: string; meta: string; siap_count: number }[]>([]);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(async () => {
+      try {
+        const r = await fetch(`/api/drive/divisions/${divisionId}/laptops?q=${encodeURIComponent(q.trim())}`, { cache: "no-store" });
+        const j = await r.json();
+        if (j.success) setResults(j.laptops ?? []);
+      } catch { /* abaikan */ }
+    }, 250);
+    return () => clearTimeout(t);
+  }, [q, divisionId]);
+
+  if (selected) {
+    return (
+      <div className="flex items-center justify-between gap-2 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+        <span className="text-sm text-emerald-800 truncate">{selected.label}</span>
+        <button type="button" onClick={() => onChange(null)} className="text-xs text-rose-600 hover:underline flex-shrink-0">Lepas</button>
+      </div>
+    );
+  }
+  return (
+    <div className="relative">
+      <input
+        value={q} onChange={(e) => { setQ(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)}
+        placeholder="Cari model laptop siap jual…"
+        className="w-full px-3 py-2.5 border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500/20 outline-none text-sm"
+      />
+      {open && results.length > 0 && (
+        <div className="absolute z-10 mt-1 w-full bg-white border border-slate-100 rounded-lg shadow-lg max-h-56 overflow-auto">
+          {results.map((l) => (
+            <button key={l.id} type="button"
+              onClick={() => { onChange({ id: l.id, label: l.meta ? `${l.name} · ${l.meta}` : l.name }); setOpen(false); setQ(""); }}
+              className="w-full text-left px-3 py-2 hover:bg-indigo-50">
+              <span className="block text-sm text-slate-800 truncate">{l.name}</span>
+              <span className="block text-[11px] text-slate-400 truncate">{l.meta}{l.meta ? " · " : ""}{l.siap_count} siap jual</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {open && results.length === 0 && q.trim() && (
+        <div className="absolute z-10 mt-1 w-full bg-white border border-slate-100 rounded-lg shadow-lg px-3 py-2 text-xs text-slate-400">Tidak ada barang siap jual yang cocok.</div>
+      )}
+    </div>
+  );
+}
+
+// ── Modal bikin folder root Marketing (nama + link barang opsional) ────────────
+function DivFolderCreateModal({ divisionId, onClose, onSubmit }: {
+  divisionId: string; onClose: () => void;
+  onSubmit: (name: string, laptop: { id: string; label: string } | null) => Promise<void>;
+}) {
+  const [name, setName] = useState("");
+  const [laptop, setLaptop] = useState<{ id: string; label: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const submit = async () => {
+    if (!name.trim()) { toast.error("Nama folder wajib diisi"); return; }
+    setBusy(true);
+    try { await onSubmit(name.trim(), laptop); onClose(); } catch { } finally { setBusy(false); }
+  };
+  return (
+    <ModalShell title="Folder Baru" onClose={onClose}>
+      <div className="space-y-4">
+        <div>
+          <label className="text-xs font-semibold text-slate-700 uppercase tracking-wider">Nama folder</label>
+          <input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={120}
+            className="w-full mt-1.5 px-3 py-2.5 border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500/20 outline-none text-sm" />
+          <p className="text-[11px] text-slate-400 mt-1">Otomatis dibuatkan 5 folder channel (WhatsApp, Instagram, dll) di dalamnya.</p>
+        </div>
+        <div>
+          <label className="text-xs font-semibold text-slate-700 uppercase tracking-wider">Hubungkan ke Barang Siap Jual <span className="text-slate-400 normal-case font-normal">(opsional)</span></label>
+          <div className="mt-1.5"><LaptopPickerField divisionId={divisionId} selected={laptop} onChange={setLaptop} /></div>
+          <p className="text-[11px] text-slate-400 mt-1">Cuma model yang masih ada unit <b>Siap Jual</b> yang muncul.</p>
+        </div>
+        <div className="flex gap-2">
+          <button type="button" onClick={onClose} className="flex-1 py-2.5 border border-slate-200 text-slate-700 font-medium rounded-lg hover:bg-slate-50 text-sm">Batal</button>
+          <button type="button" onClick={submit} disabled={busy} className="flex-1 py-2.5 bg-indigo-600 text-white font-semibold rounded-lg hover:bg-indigo-700 text-sm disabled:opacity-50">{busy ? "…" : "Buat Folder"}</button>
+        </div>
+      </div>
+    </ModalShell>
+  );
+}
+
+// ── Modal hubungkan / ubah barang pada folder yang sudah ada ───────────────────
+function LaptopLinkModal({ divisionId, folderName, current, onClose, onSave }: {
+  divisionId: string; folderName: string; current: { id: string; label: string } | null;
+  onClose: () => void; onSave: (v: { id: string; label: string } | null) => Promise<void>;
+}) {
+  const [laptop, setLaptop] = useState<{ id: string; label: string } | null>(current);
+  const [busy, setBusy] = useState(false);
+  const save = async () => { setBusy(true); try { await onSave(laptop); onClose(); } catch { } finally { setBusy(false); } };
+  return (
+    <ModalShell title={`Hubungkan Barang — ${folderName}`} onClose={onClose}>
+      <div className="space-y-4">
+        <div>
+          <label className="text-xs font-semibold text-slate-700 uppercase tracking-wider">Barang Siap Jual</label>
+          <div className="mt-1.5"><LaptopPickerField divisionId={divisionId} selected={laptop} onChange={setLaptop} /></div>
+        </div>
+        <div className="flex gap-2">
+          <button type="button" onClick={onClose} className="flex-1 py-2.5 border border-slate-200 text-slate-700 font-medium rounded-lg hover:bg-slate-50 text-sm">Batal</button>
+          <button type="button" onClick={save} disabled={busy} className="flex-1 py-2.5 bg-indigo-600 text-white font-semibold rounded-lg hover:bg-indigo-700 text-sm disabled:opacity-50">{busy ? "…" : "Simpan"}</button>
+        </div>
       </div>
     </ModalShell>
   );

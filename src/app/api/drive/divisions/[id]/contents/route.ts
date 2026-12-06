@@ -29,7 +29,7 @@ async function getHandler(req: NextRequest, ctx: any, user: AuthUser) {
 
     let fq = supabaseAdmin
       .from("drive_folders")
-      .select("id, owner_id, parent_id, name, is_public, pin_hash, division_id, info_youtube_url, created_at, updated_at")
+      .select("id, owner_id, parent_id, name, is_public, pin_hash, division_id, info_youtube_url, linked_laptop_id, linked_laptop_label, created_at, updated_at")
       .eq("division_id", divisionId)
       .is("deleted_at", null);
     fq = folderId ? fq.eq("parent_id", folderId) : fq.is("parent_id", null);
@@ -49,6 +49,7 @@ async function getHandler(req: NextRequest, ctx: any, user: AuthUser) {
       id: f.id, owner_id: f.owner_id, parent_id: f.parent_id, name: f.name,
       is_public: f.is_public, has_pin: !!f.pin_hash,
       division_id: f.division_id, info_youtube_url: f.info_youtube_url,
+      linked_laptop_id: f.linked_laptop_id, linked_laptop_label: f.linked_laptop_label,
       created_at: f.created_at, updated_at: f.updated_at,
     }));
 

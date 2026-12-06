@@ -21,7 +21,8 @@ async function patchHandler(req: NextRequest, ctx: any, user: AuthUser) {
     const acc = await resolveDivisionAccess(divisionId, user.id, roles);
     if (!acc.division) return NextResponse.json({ success: false, message: "Divisi tidak ditemukan" }, { status: 404 });
     if (!acc.canEdit) return NextResponse.json({ success: false, message: "Tidak boleh mengubah" }, { status: 403 });
-    if (!(await ensureFolder(divisionId, folderId)))
+    const folder = await ensureFolder(divisionId, folderId);
+    if (!folder)
       return NextResponse.json({ success: false, message: "Folder tidak ada di divisi ini" }, { status: 404 });
 
     const body = await req.json();
@@ -31,6 +32,11 @@ async function patchHandler(req: NextRequest, ctx: any, user: AuthUser) {
       if (!acc.canManage) return NextResponse.json({ success: false, message: "Hanya kepala divisi/admin yang bisa set info" }, { status: 403 });
       const raw = body.infoYoutubeUrl;
       patch.info_youtube_url = raw === null || raw === "" ? null : String(raw).trim();
+    }
+    if ("linkedLaptopId" in body) {
+      if (folder.parent_id !== null) return NextResponse.json({ success: false, message: "Hanya folder utama (level 1) yang bisa dihubungkan ke barang" }, { status: 400 });
+      patch.linked_laptop_id = body.linkedLaptopId ? String(body.linkedLaptopId) : null;
+      patch.linked_laptop_label = body.linkedLaptopLabel ? String(body.linkedLaptopLabel) : null;
     }
 
     const { error } = await supabaseAdmin.from("drive_folders").update(patch).eq("id", folderId);

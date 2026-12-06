@@ -27,6 +27,8 @@ export interface DriveFolder {
   has_pin: boolean;        // turunan dari (pin_hash != null) — JANGAN kirim hash ke client
   division_id: string | null;       // null = folder drive biasa; terisi = milik divisi
   info_youtube_url: string | null;  // link (i) per folder
+  linked_laptop_id?: string | null;    // model laptop (Barang Siap Jual) yg di-link — hanya folder utama
+  linked_laptop_label?: string | null; // teks tampilan barang terhubung
   created_at: string;
   updated_at: string;
 }
