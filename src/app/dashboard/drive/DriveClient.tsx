@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { createClient } from "@supabase/supabase-js";
-import { canAdminDrive, formatBytes, type DriveFolder, type DriveFile } from "@/lib/drive";
+import { canAdminDrive, formatBytes, youtubeEmbedUrl, DRIVE_PIPELINE_STAGES, DRIVE_PIPELINE_CUSTOM_STAGES, type DriveFolder, type DriveFile, type DriveDivision, type DrivePipelineStage, type DrivePipelineOption, type DriveAwarenessAccount } from "@/lib/drive";
 import { isPKLRole } from "@/lib/permissions";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 
@@ -38,6 +38,27 @@ export default function DriveClient() {
   const [uploading, setUploading] = useState<{ done: number; total: number } | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [homeSearch, setHomeSearch] = useState("");
+
+  // ── Drive Divisi ──
+  const [divisions, setDivisions] = useState<DriveDivision[]>([]);
+  const [divView, setDivView] = useState<{ id: string; name: string; canEdit: boolean; canManage: boolean } | null>(null);
+  const [divFolderId, setDivFolderId] = useState<string | null>(null);
+  const [divFolders, setDivFolders] = useState<DriveFolder[]>([]);
+  const [divFiles, setDivFiles] = useState<DriveFile[]>([]);
+  const [divBreadcrumb, setDivBreadcrumb] = useState<Crumb[]>([]);
+  const [divLoading, setDivLoading] = useState(false);
+  const [infoModal, setInfoModal] = useState<{ title: string; url: string | null; canManage: boolean; onSave: (u: string | null) => Promise<void> } | null>(null);
+  const [accessDiv, setAccessDiv] = useState<{ id: string; name: string } | null>(null);
+  const [divUploading, setDivUploading] = useState<{ done: number; total: number } | null>(null);
+  const [divDragOver, setDivDragOver] = useState(false);
+  const [noteModal, setNoteModal] = useState<{ mode: "create" | "edit"; id?: string; name: string; content: string; canEdit: boolean } | null>(null);
+  const divFileRef = useRef<HTMLInputElement>(null);
+  const divCamRef = useRef<HTMLInputElement>(null);
+  const [divViewMode, setDivViewMode] = useState<"grid" | "pipeline">("grid");
+  const [pipeStatus, setPipeStatusState] = useState<Record<string, { checked: boolean; value: string | null; value_ref: string | null }>>({});
+  const [pipeOptions, setPipeOptions] = useState<DrivePipelineOption[]>([]);
+  const [awAccounts, setAwAccounts] = useState<DriveAwarenessAccount[]>([]);
+  const [optionsModalOpen, setOptionsModalOpen] = useState(false);
 
   const [prompt, setPrompt] = useState<{ title: string; label: string; value: string; onSubmit: (v: string) => void } | null>(null);
   const [pinModal, setPinModal] = useState<{ folderId: string; mode: "set" | "verify"; name: string } | null>(null);
@@ -109,6 +130,33 @@ export default function DriveClient() {
   useEffect(() => { if (entered && viewOwnerId) { loadList(); loadQuota(); } }, [entered, viewOwnerId, currentFolderId, loadList, loadQuota]);
   useEffect(() => { if (isAdmin) loadAdminUsers(); }, [isAdmin, loadAdminUsers]);
 
+  // ── Divisi: daftar kartu + isi folder ──
+  const loadDivisions = useCallback(async () => {
+    try {
+      const r = await fetch("/api/drive/divisions", { cache: "no-store" });
+      const j = await r.json();
+      if (j.success) setDivisions(j.divisions ?? []);
+    } catch { /* abaikan */ }
+  }, []);
+
+  const loadDivContents = useCallback(async () => {
+    if (!divView) return;
+    setDivLoading(true); setOpenMenuId(null);
+    try {
+      const qs = new URLSearchParams();
+      if (divFolderId) qs.set("folderId", divFolderId);
+      const r = await fetch(`/api/drive/divisions/${divView.id}/contents?${qs.toString()}`, { cache: "no-store" });
+      const j = await r.json();
+      if (!j.success) { toast.error(j.message ?? "Gagal memuat"); return; }
+      setDivFolders(j.folders ?? []); setDivFiles(j.files ?? []); setDivBreadcrumb(j.breadcrumb ?? []);
+    } catch (e: any) {
+      toast.error("Gagal memuat: " + (e?.message ?? "unknown"));
+    } finally { setDivLoading(false); }
+  }, [divView, divFolderId]);
+
+   useEffect(() => { loadDivisions(); }, [loadDivisions]);
+  useEffect(() => { if (divView) loadDivContents(); }, [divView, divFolderId, loadDivContents]);
+
   const nearFull = quota && quota.max > 0 && quota.used / quota.max >= 0.9;
 
   // ── Navigasi beranda <-> drive ─────────────────────────────────────────────
@@ -119,6 +167,216 @@ export default function DriveClient() {
   };
   const openFolder = (f: DriveFolder) => setCurrentFolderId(f.id);
   const goCrumb = (id: string | null) => setCurrentFolderId(id);
+
+  // ── Divisi nav ──
+  const enterDivision = (d: DriveDivision) => {
+    setDivView({ id: d.id, name: d.name, canEdit: !!d.can_edit, canManage: !!d.can_manage });
+    setDivFolderId(null); setDivFolders([]); setDivFiles([]); setDivBreadcrumb([]);
+  };
+  const goHomeFromDiv = () => {
+    setDivView(null); setDivFolderId(null);
+    setDivFolders([]); setDivFiles([]); setDivBreadcrumb([]);
+    loadDivisions();
+  };
+  const openDivInfo = (d: DriveDivision) => setInfoModal({
+    title: `Info — ${d.name}`,
+    url: d.info_youtube_url ?? null,
+    canManage: !!d.can_manage,
+    onSave: async (u) => {
+      const r = await fetch(`/api/drive/divisions/${d.id}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ infoYoutubeUrl: u }),
+      });
+      const j = await r.json();
+      if (j.success) { toast.success("Info disimpan"); loadDivisions(); }
+      else { toast.error(j.message ?? "Gagal"); throw new Error(j.message); }
+    },
+  });
+
+  // ── Divisi: aksi (butuh canEdit) ──
+  const reloadDiv = () => { loadDivContents(); };
+
+  const createDivFolder = () => setPrompt({
+    title: "Folder Baru", label: "Nama folder", value: "",
+    onSubmit: async (name) => {
+      if (!divView) return;
+      const r = await fetch(`/api/drive/divisions/${divView.id}/folders`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, parentId: divFolderId }),
+      });
+      const j = await r.json();
+      if (j.success) { toast.success("Folder dibuat (+ folder channel)"); reloadDiv(); }
+      else toast.error(j.message ?? "Gagal");
+    },
+  });
+
+  const doDivUpload = async (fileList: FileList | null) => {
+    if (!divView || !fileList || fileList.length === 0) return;
+    const list = Array.from(fileList);
+    setDivUploading({ done: 0, total: list.length });
+    let ok = 0;
+    for (const file of list) {
+      try {
+        const ur = await fetch(`/api/drive/divisions/${divView.id}/files/upload-url`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ folderId: divFolderId }),
+        });
+        const uj = await ur.json();
+        if (!uj.success) { toast.error(`${file.name}: ${uj.message ?? "gagal"}`); continue; }
+        const up = await storage.storage.from("drive").uploadToSignedUrl(uj.path, uj.token, file, { contentType: file.type || undefined });
+        if (up.error) { toast.error(`${file.name}: ${up.error.message}`); continue; }
+        const cr = await fetch(`/api/drive/divisions/${divView.id}/files`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ fileId: uj.fileId, folderId: divFolderId, name: file.name, mimeType: file.type, size: file.size }),
+        });
+        const cj = await cr.json();
+        if (cj.success) ok++; else toast.error(`${file.name}: ${cj.message ?? "gagal"}`);
+      } catch (e: any) {
+        toast.error(`${file.name}: ${e?.message ?? "error"}`);
+      } finally {
+        setDivUploading((p) => (p ? { ...p, done: p.done + 1 } : p));
+      }
+    }
+    setDivUploading(null);
+    if (ok > 0) toast.success(`${ok} file terupload`);
+    reloadDiv();
+    if (divFileRef.current) divFileRef.current.value = "";
+    if (divCamRef.current) divCamRef.current.value = "";
+  };
+
+  const onDivDrop = (e: React.DragEvent) => {
+    e.preventDefault(); setDivDragOver(false);
+    if (divView?.canEdit) doDivUpload(e.dataTransfer.files);
+  };
+
+  const openDivFile = async (f: DriveFile) => {
+    if (!divView) return;
+    if (f.kind === "note") {
+      setNoteModal({ mode: "edit", id: f.id, name: f.name, content: f.content ?? "", canEdit: divView.canEdit });
+      return;
+    }
+    const r = await fetch(`/api/drive/divisions/${divView.id}/files/${f.id}`, { cache: "no-store" });
+    const j = await r.json();
+    if (j.success && j.url) window.open(j.url, "_blank");
+    else toast.error(j.message ?? "Gagal membuka file");
+  };
+
+  const renameDivFolder = (id: string, current: string) => setPrompt({
+    title: "Ganti Nama Folder", label: "Nama baru", value: current,
+    onSubmit: async (name) => {
+      if (!divView) return;
+      const r = await fetch(`/api/drive/divisions/${divView.id}/folders/${id}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }),
+      });
+      const j = await r.json();
+      if (j.success) { toast.success("Nama diubah"); reloadDiv(); } else toast.error(j.message ?? "Gagal");
+    },
+  });
+
+  const renameDivFile = (id: string, current: string) => setPrompt({
+    title: "Ganti Nama", label: "Nama baru", value: current,
+    onSubmit: async (name) => {
+      if (!divView) return;
+      const r = await fetch(`/api/drive/divisions/${divView.id}/files/${id}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }),
+      });
+      const j = await r.json();
+      if (j.success) { toast.success("Nama diubah"); reloadDiv(); } else toast.error(j.message ?? "Gagal");
+    },
+  });
+
+  const deleteDivFolder = async (id: string, name: string) => {
+    if (!divView || !confirm(`Hapus folder "${name}" beserta isinya? Tidak bisa dibatalkan.`)) return;
+    const r = await fetch(`/api/drive/divisions/${divView.id}/folders/${id}`, { method: "DELETE" });
+    const j = await r.json();
+    if (j.success) { toast.success("Dihapus"); reloadDiv(); } else toast.error(j.message ?? "Gagal");
+  };
+
+  const deleteDivFile = async (id: string, name: string, isNote: boolean) => {
+    if (!divView || !confirm(`Hapus ${isNote ? "catatan" : "file"} "${name}"? Tidak bisa dibatalkan.`)) return;
+    const r = await fetch(`/api/drive/divisions/${divView.id}/files/${id}`, { method: "DELETE" });
+    const j = await r.json();
+    if (j.success) { toast.success("Dihapus"); reloadDiv(); } else toast.error(j.message ?? "Gagal");
+  };
+
+  const editDivFolderInfo = (f: DriveFolder) => setInfoModal({
+    title: `Info — ${f.name}`,
+    url: f.info_youtube_url ?? null,
+    canManage: !!divView?.canManage,
+    onSave: async (u) => {
+      if (!divView) return;
+      const r = await fetch(`/api/drive/divisions/${divView.id}/folders/${f.id}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ infoYoutubeUrl: u }),
+      });
+      const j = await r.json();
+      if (j.success) { toast.success("Info disimpan"); reloadDiv(); }
+      else { toast.error(j.message ?? "Gagal"); throw new Error(j.message); }
+    },
+  });
+
+  const createDivNote = () => setNoteModal({ mode: "create", name: "", content: "", canEdit: true });
+
+  const saveDivNote = async (data: { mode: "create" | "edit"; id?: string; name: string; content: string }) => {
+    if (!divView) return;
+    if (data.mode === "create") {
+      const r = await fetch(`/api/drive/divisions/${divView.id}/notes`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: data.name, content: data.content, folderId: divFolderId }),
+      });
+      const j = await r.json();
+      if (j.success) { toast.success("Catatan dibuat"); reloadDiv(); } else { toast.error(j.message ?? "Gagal"); throw new Error(j.message); }
+    } else {
+      const r = await fetch(`/api/drive/divisions/${divView.id}/files/${data.id}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: data.name, content: data.content }),
+      });
+      const j = await r.json();
+      if (j.success) { toast.success("Catatan disimpan"); reloadDiv(); } else { toast.error(j.message ?? "Gagal"); throw new Error(j.message); }
+    }
+  };
+
+  // ── Divisi: pipeline (status + opsi custom + akun Awareness) ──
+  const loadPipeline = useCallback(async () => {
+    if (!divView) return;
+    try {
+      const [sr, or, ar] = await Promise.all([
+        fetch(`/api/drive/divisions/${divView.id}/pipeline`, { cache: "no-store" }),
+        fetch(`/api/drive/divisions/${divView.id}/pipeline-options`, { cache: "no-store" }),
+        fetch(`/api/drive/divisions/${divView.id}/awareness-accounts`, { cache: "no-store" }),
+      ]);
+      const sj = await sr.json(); const oj = await or.json(); const aj = await ar.json();
+      if (sj.success) {
+        const map: Record<string, { checked: boolean; value: string | null; value_ref: string | null }> = {};
+        for (const s of sj.statuses ?? []) map[`${s.resource_type}:${s.resource_id}:${s.stage}`] = { checked: s.checked, value: s.value, value_ref: s.value_ref };
+        setPipeStatusState(map);
+      }
+      if (oj.success) setPipeOptions(oj.options ?? []);
+      if (aj.success) setAwAccounts(aj.accounts ?? []);
+    } catch { /* abaikan */ }
+  }, [divView]);
+
+  const setPipeStatus = async (
+    resourceType: "folder" | "file", resourceId: string, stage: DrivePipelineStage,
+    patch: { checked?: boolean; value?: string | null; valueRef?: string | null }
+  ) => {
+    if (!divView) return;
+    const key = `${resourceType}:${resourceId}:${stage}`;
+    const cur = pipeStatus[key] ?? { checked: false, value: null, value_ref: null };
+    const next = {
+      checked: patch.checked ?? cur.checked,
+      value: patch.value !== undefined ? patch.value : cur.value,
+      value_ref: patch.valueRef !== undefined ? patch.valueRef : cur.value_ref,
+    };
+    setPipeStatusState((prev) => ({ ...prev, [key]: next }));
+    const r = await fetch(`/api/drive/divisions/${divView.id}/pipeline`, {
+      method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ resourceType, resourceId, stage, checked: next.checked, value: next.value, valueRef: next.value_ref }),
+    });
+    const j = await r.json();
+    if (!j.success) { toast.error(j.message ?? "Gagal simpan"); loadPipeline(); }
+  };
+
+  useEffect(() => { if (divView) loadPipeline(); }, [divView, loadPipeline]);
 
   // ── Aksi: buat folder / upload ─────────────────────────────────────────────
   const createFolder = () => setPrompt({
@@ -262,7 +520,164 @@ export default function DriveClient() {
       <div className="max-w-6xl mx-auto py-4 lg:py-8 space-y-3 sm:space-y-4 lg:space-y-6">
         <input ref={fileInputRef} type="file" multiple hidden onChange={(e) => doUpload(e.target.files)} />
 
-        {!entered ? (
+        {divView ? (
+          /* ───────────────── ISI DRIVE DIVISI ───────────────── */
+          <>
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <button onClick={goHomeFromDiv} className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 flex-shrink-0" title="Kembali ke beranda" aria-label="Kembali">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
+                </button>
+                <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight truncate">Drive {divView.name}</h1>
+                <button
+                  onClick={() => { const d = divisions.find((x) => x.id === divView.id); if (d) openDivInfo(d); }}
+                  title="Info / video divisi"
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-violet-600 hover:bg-violet-50 flex-shrink-0"
+                >
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4M12 8h.01" /></svg>
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-2 items-center">
+                {divView.canEdit && (
+                  <>
+                    <button onClick={createDivFolder} className="px-3 py-2 text-sm font-medium bg-white border border-slate-200 text-slate-700 rounded-lg hover:bg-slate-50 transition whitespace-nowrap">+ Folder</button>
+                    <button onClick={createDivNote} className="px-3 py-2 text-sm font-medium bg-white border border-slate-200 text-slate-700 rounded-lg hover:bg-slate-50 transition whitespace-nowrap">+ Catatan</button>
+                    <button onClick={() => divCamRef.current?.click()} className="px-3 py-2 text-sm font-medium bg-white border border-slate-200 text-slate-700 rounded-lg hover:bg-slate-50 transition whitespace-nowrap">Kamera</button>
+                    <button onClick={() => divFileRef.current?.click()} className="px-4 py-2 text-sm font-semibold bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition shadow-sm shadow-indigo-500/20 whitespace-nowrap">Upload</button>
+                  </>
+                )}
+                {divView.canManage && (
+                  <button onClick={() => setAccessDiv({ id: divView.id, name: divView.name })} className="px-3 py-2 text-sm font-medium bg-white border border-slate-200 text-slate-700 rounded-lg hover:bg-slate-50 transition whitespace-nowrap">Atur Akses</button>
+                )}
+              </div>
+            </div>
+            <input ref={divFileRef} type="file" multiple hidden onChange={(e) => doDivUpload(e.target.files)} />
+            <input ref={divCamRef} type="file" accept="image/*,video/*" capture="environment" hidden onChange={(e) => doDivUpload(e.target.files)} />
+
+            <div className="flex items-center gap-1 text-sm flex-wrap">
+              <button onClick={goHomeFromDiv} className="px-2 py-1 rounded-lg text-slate-600 hover:bg-slate-100 font-medium">Beranda</button>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 18l6-6-6-6" /></svg>
+              <button onClick={() => setDivFolderId(null)} className="px-2 py-1 rounded-lg text-slate-600 hover:bg-slate-100 font-medium truncate max-w-[40vw]">{divView.name}</button>
+              {divBreadcrumb.map((c) => (
+                <span key={c.id} className="flex items-center gap-1">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 18l6-6-6-6" /></svg>
+                  <button onClick={() => setDivFolderId(c.id)} className="px-2 py-1 rounded-lg text-slate-600 hover:bg-slate-100 font-medium truncate max-w-[40vw]">{c.name}</button>
+                </span>
+              ))}
+            </div>
+
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="inline-flex bg-slate-100 rounded-lg p-0.5">
+                <button onClick={() => setDivViewMode("grid")} className={`px-3 py-1.5 text-xs font-semibold rounded-md transition ${divViewMode === "grid" ? "bg-white text-slate-800 shadow-sm" : "text-slate-500"}`}>Grid</button>
+                <button onClick={() => setDivViewMode("pipeline")} className={`px-3 py-1.5 text-xs font-semibold rounded-md transition ${divViewMode === "pipeline" ? "bg-white text-slate-800 shadow-sm" : "text-slate-500"}`}>Pipeline</button>
+              </div>
+              {divViewMode === "pipeline" && divView.canEdit && (
+                <button onClick={() => setOptionsModalOpen(true)} className="px-3 py-1.5 text-xs font-semibold text-indigo-600 border border-indigo-200 rounded-lg hover:bg-indigo-50">Kelola Opsi Dropdown</button>
+              )}
+            </div>
+
+            {divViewMode === "grid" ? (
+            <>
+            {divUploading && (
+              <div className="bg-indigo-50 border border-indigo-100 rounded-xl px-4 py-2.5 text-sm text-indigo-700 font-medium">
+                Mengupload {divUploading.done}/{divUploading.total}…
+              </div>
+            )}
+            <div
+              onDragOver={(e) => { if (divView.canEdit) { e.preventDefault(); setDivDragOver(true); } }}
+              onDragLeave={() => setDivDragOver(false)}
+              onDrop={onDivDrop}
+              className={`bg-white rounded-2xl shadow-sm border min-h-[240px] transition ${divDragOver ? "border-indigo-400 ring-2 ring-indigo-300/40" : "border-slate-100"}`}
+            >
+              {divLoading ? (
+                <div className="p-10 text-center text-sm text-slate-500">Memuat…</div>
+              ) : divFolders.length === 0 && divFiles.length === 0 ? (
+                <div className="p-10 sm:p-14 text-center">
+                  <div className="w-16 h-16 mx-auto bg-slate-100 rounded-full flex items-center justify-center mb-3">
+                    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
+                  </div>
+                  <p className="text-sm text-slate-600 font-medium">Folder kosong</p>
+                  {divView.canEdit && <p className="text-xs text-slate-400 mt-1">Buat folder, tulis catatan, atau tarik file ke sini untuk upload.</p>}
+                </div>
+              ) : (
+                <div className="p-3 sm:p-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3">
+                  {divFolders.map((f) => (
+                    <div key={f.id} className="relative group border border-slate-100 rounded-xl p-3 hover:border-indigo-200 hover:bg-indigo-50/30 transition">
+                      <button onClick={() => setDivFolderId(f.id)} className="w-full flex items-center gap-2.5 text-left">
+                        <span className="w-10 h-10 rounded-lg bg-violet-50 flex items-center justify-center flex-shrink-0">
+                          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-sm font-semibold text-slate-800 truncate">{f.name}</span>
+                          {f.info_youtube_url && <span className="text-[9px] uppercase font-bold text-violet-600 bg-violet-50 px-1 rounded mt-0.5 inline-block">info</span>}
+                        </span>
+                      </button>
+                      {(divView.canEdit || divView.canManage) && (
+                        <ItemMenu
+                          open={openMenuId === `df-${f.id}`}
+                          onToggle={() => setOpenMenuId(openMenuId === `df-${f.id}` ? null : `df-${f.id}`)}
+                          items={[
+                            { label: "Buka", onClick: () => setDivFolderId(f.id) },
+                            ...(divView.canManage ? [{ label: "Info / video (i)", onClick: () => editDivFolderInfo(f) }] : []),
+                            ...(divView.canEdit ? [
+                              { label: "Ganti nama", onClick: () => renameDivFolder(f.id, f.name) },
+                              { label: "Hapus", danger: true, onClick: () => deleteDivFolder(f.id, f.name) },
+                            ] : []),
+                          ]}
+                        />
+                      )}
+                    </div>
+                  ))}
+                  {divFiles.map((f) => {
+                    const isNote = f.kind === "note";
+                    return (
+                      <div key={f.id} className="relative group border border-slate-100 rounded-xl p-3 hover:border-indigo-200 hover:bg-indigo-50/30 transition">
+                        <button onClick={() => openDivFile(f)} className="w-full flex items-center gap-2.5 text-left">
+                          <span className={`w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 ${isNote ? "bg-amber-50" : "bg-slate-100"}`}>
+                            {isNote ? (
+                              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6M8 13h8M8 17h5" /></svg>
+                            ) : <FileIcon mime={f.mime_type} />}
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-sm font-medium text-slate-800 truncate">{f.name}</span>
+                            <span className="block text-[11px] text-slate-400 mt-0.5">{isNote ? "Catatan" : formatBytes(Number(f.size_bytes))}</span>
+                          </span>
+                        </button>
+                        <ItemMenu
+                          open={openMenuId === `dx-${f.id}`}
+                          onToggle={() => setOpenMenuId(openMenuId === `dx-${f.id}` ? null : `dx-${f.id}`)}
+                          items={[
+                            { label: isNote ? "Buka / Edit" : "Buka / Unduh", onClick: () => openDivFile(f) },
+                            ...(divView.canEdit ? [
+                              { label: "Ganti nama", onClick: () => renameDivFile(f.id, f.name) },
+                              { label: "Hapus", danger: true, onClick: () => deleteDivFile(f.id, f.name, isNote) },
+                            ] : []),
+                          ]}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+            </>
+            ) : (
+              <DivisionPipeline
+                items={[
+                  ...divFolders.map((f) => ({ type: "folder" as const, id: f.id, name: f.name, isNote: false, mime: null as string | null, raw: f })),
+                  ...divFiles.map((f) => ({ type: "file" as const, id: f.id, name: f.name, isNote: f.kind === "note", mime: f.mime_type, raw: f })),
+                ]}
+                loading={divLoading}
+                canEdit={divView.canEdit}
+                statuses={pipeStatus}
+                options={pipeOptions}
+                accounts={awAccounts}
+                onOpen={(it) => (it.type === "folder" ? setDivFolderId(it.id) : openDivFile(it.raw))}
+                onSet={setPipeStatus}
+              />
+            )}
+          </>
+        ) : !entered ? (
           /* ───────────────── BERANDA (kartu drive) ───────────────── */
               <>
             <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">Selamat Datang di Drive Solit</h1>
@@ -302,6 +717,37 @@ export default function DriveClient() {
                     {otherFiltered.map((u) => driveCard(u, true))}
                   </div>
                 )}
+              </div>
+            )}
+
+            {divisions.length > 0 && (
+              <div>
+                <p className="text-sm font-semibold text-slate-700 mb-3">Drive Divisi</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {divisions.map((d) => (
+                    <div key={d.id} className="relative flex items-center gap-3 bg-white border border-slate-100 rounded-2xl p-4 hover:border-indigo-200 hover:bg-indigo-50/30 transition shadow-sm">
+                      <button onClick={() => enterDivision(d)} className="flex items-center gap-3 flex-1 min-w-0 text-left">
+                        <span className="w-11 h-11 rounded-xl bg-violet-50 flex items-center justify-center flex-shrink-0">
+                          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><circle cx="12" cy="13" r="2.5" /></svg>
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-sm font-semibold text-slate-800 truncate">Drive {d.name}</span>
+                          <span className="block text-[11px] text-slate-400 mt-0.5">Divisi{d.can_manage ? " · Kelola" : ""}</span>
+                        </span>
+                      </button>
+                      <div className="flex items-center gap-1 flex-shrink-0">
+                        <button onClick={() => openDivInfo(d)} title="Info / video" className="p-1.5 rounded-lg text-slate-400 hover:text-violet-600 hover:bg-violet-50">
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4M12 8h.01" /></svg>
+                        </button>
+                        {d.can_manage && (
+                          <button onClick={() => setAccessDiv({ id: d.id, name: d.name })} title="Atur akses" className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" /></svg>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
           </>
@@ -470,7 +916,11 @@ export default function DriveClient() {
       {prompt && <PromptModal {...prompt} onClose={() => setPrompt(null)} />}
       {pinModal && <PinModal {...pinModal} onClose={() => setPinModal(null)} onDone={() => { setPinModal(null); loadList(); }} />}
       {shareItem && <ShareModal item={shareItem} onClose={() => setShareItem(null)} />}
-      {quotaModal && <QuotaModal {...quotaModal} onClose={() => setQuotaModal(null)} onSaved={() => { setQuotaModal(null); loadQuota(); loadAdminUsers(); }} />}
+        {quotaModal && <QuotaModal {...quotaModal} onClose={() => setQuotaModal(null)} onSaved={() => { setQuotaModal(null); loadQuota(); loadAdminUsers(); }} />}
+      {infoModal && <InfoYoutubeModal {...infoModal} onClose={() => setInfoModal(null)} />}
+          {accessDiv && <DivisionAccessModal division={accessDiv} onClose={() => setAccessDiv(null)} />}
+          {noteModal && <NoteModal {...noteModal} onSave={saveDivNote} onClose={() => setNoteModal(null)} />}
+      {optionsModalOpen && divView && <DivisionOptionsModal divisionId={divView.id} options={pipeOptions} onClose={() => setOptionsModalOpen(false)} onChanged={loadPipeline} />}
     </div>
     </DashboardLayout>
   );
@@ -721,6 +1171,327 @@ function QuotaModal({ userId, name, currentGb, onClose, onSaved }: {
           <button type="submit" disabled={busy} className="flex-1 py-2.5 bg-indigo-600 text-white font-semibold rounded-lg hover:bg-indigo-700 text-sm disabled:opacity-50">{busy ? "…" : "Simpan"}</button>
         </div>
       </form>
+    </ModalShell>
+  );
+}
+
+// ── Info Divisi/Folder: popup video YouTube (embed) + edit link (canManage) ───
+function InfoYoutubeModal({ title, url, canManage, onSave, onClose }: {
+  title: string; url: string | null; canManage: boolean;
+  onSave: (u: string | null) => Promise<void>; onClose: () => void;
+}) {
+  const [val, setVal] = useState(url ?? "");
+  const [busy, setBusy] = useState(false);
+  const embed = youtubeEmbedUrl(url);
+  const save = async () => {
+    setBusy(true);
+    try { await onSave(val.trim() ? val.trim() : null); onClose(); } catch { } finally { setBusy(false); }
+  };
+  const remove = async () => {
+    setBusy(true);
+    try { await onSave(null); onClose(); } catch { } finally { setBusy(false); }
+  };
+  return (
+    <ModalShell title={title} onClose={onClose}>
+      <div className="space-y-4">
+        {embed ? (
+          <div className="relative w-full rounded-xl overflow-hidden bg-black" style={{ paddingTop: "56.25%" }}>
+            <iframe src={embed} title="YouTube" className="absolute inset-0 w-full h-full"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowFullScreen />
+          </div>
+        ) : (
+          <p className="text-sm text-slate-400 text-center py-6">
+            {url ? "Link bukan URL YouTube yang valid." : "Belum ada video info."}
+          </p>
+        )}
+        {canManage && (
+          <div className="space-y-2 border-t border-slate-100 pt-4">
+            <label className="text-xs font-semibold text-slate-700 uppercase tracking-wider">Link YouTube</label>
+            <input value={val} onChange={(e) => setVal(e.target.value)} placeholder="https://youtube.com/watch?v=…"
+              className="w-full px-3 py-2.5 border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500/20 outline-none text-sm" />
+            <div className="flex gap-2">
+              {url && (
+                <button type="button" onClick={remove} disabled={busy} className="py-2.5 px-3 border border-rose-200 text-rose-600 font-medium rounded-lg hover:bg-rose-50 text-sm disabled:opacity-50">Hapus</button>
+              )}
+              <button type="button" onClick={save} disabled={busy} className="flex-1 py-2.5 bg-indigo-600 text-white font-semibold rounded-lg hover:bg-indigo-700 text-sm disabled:opacity-50">{busy ? "…" : "Simpan"}</button>
+            </div>
+          </div>
+        )}
+      </div>
+    </ModalShell>
+  );
+}
+
+// ── Atur Akses Divisi (Kepala Divisi/Admin: "kasih akses siapa saja") ─────────
+function DivisionAccessModal({ division, onClose }: {
+  division: { id: string; name: string }; onClose: () => void;
+}) {
+  const [members, setMembers] = useState<{ id: string; user_id: string; user_name: string; permission: string }[]>([]);
+  const [q, setQ] = useState("");
+  const [results, setResults] = useState<{ id: string; name: string }[]>([]);
+  const [perm, setPerm] = useState<"view" | "edit">("view");
+
+  const loadMembers = useCallback(async () => {
+    const r = await fetch(`/api/drive/divisions/${division.id}/access`, { cache: "no-store" });
+    const j = await r.json();
+    if (j.success) setMembers(j.members ?? []);
+  }, [division.id]);
+  useEffect(() => { loadMembers(); }, [loadMembers]);
+
+  useEffect(() => {
+    const t = setTimeout(async () => {
+      if (!q.trim()) { setResults([]); return; }
+      const r = await fetch(`/api/drive/users?q=${encodeURIComponent(q.trim())}`, { cache: "no-store" });
+      const j = await r.json();
+      if (j.success) setResults(j.users ?? []);
+    }, 250);
+    return () => clearTimeout(t);
+  }, [q]);
+
+  const addPerson = async (userId: string) => {
+    const r = await fetch(`/api/drive/divisions/${division.id}/access`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userId, permission: perm }),
+    });
+    const j = await r.json();
+    if (j.success) { toast.success("Ditambahkan"); setQ(""); setResults([]); loadMembers(); }
+    else toast.error(j.message ?? "Gagal");
+  };
+  const removePerson = async (userId: string) => {
+    const r = await fetch(`/api/drive/divisions/${division.id}/access/${userId}`, { method: "DELETE" });
+    const j = await r.json();
+    if (j.success) loadMembers(); else toast.error(j.message ?? "Gagal");
+  };
+
+  return (
+    <ModalShell title={`Atur Akses — Drive ${division.name}`} onClose={onClose}>
+      <div className="space-y-4">
+        <div className="flex gap-2">
+          <select value={perm} onChange={(e) => setPerm(e.target.value as "view" | "edit")} className="px-3 py-2 text-sm border border-slate-200 rounded-lg outline-none">
+            <option value="view">Boleh lihat</option>
+            <option value="edit">Boleh edit</option>
+          </select>
+          <div className="relative flex-1">
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari nama karyawan…"
+              className="w-full px-3 py-2.5 border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500/20 outline-none text-sm" />
+            {results.length > 0 && (
+              <div className="absolute z-10 mt-1 w-full bg-white border border-slate-100 rounded-lg shadow-lg max-h-48 overflow-auto">
+                {results.map((u) => (
+                  <button key={u.id} onClick={() => addPerson(u.id)} className="w-full text-left px-3 py-2 text-sm hover:bg-indigo-50 text-slate-700">{u.name}</button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+        <div>
+          <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Punya akses ({members.length})</p>
+          {members.length === 0 ? (
+            <p className="text-xs text-slate-400">Belum ada yang diberi akses. Kepala divisi &amp; admin otomatis bisa akses.</p>
+          ) : (
+            <ul className="space-y-1.5">
+              {members.map((m) => (
+                <li key={m.id} className="flex items-center justify-between bg-slate-50 rounded-lg px-3 py-2">
+                  <span className="text-sm text-slate-700">{m.user_name} <span className="text-[10px] uppercase font-semibold text-slate-400 ml-1">{m.permission}</span></span>
+                  <button onClick={() => removePerson(m.user_id)} className="text-xs text-rose-600 hover:underline">Hapus</button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </ModalShell>
+  );
+}
+
+// ── Note (catatan teks / caption) — buat, edit, salin ─────────────────────────
+function NoteModal({ mode, id, name, content, canEdit, onSave, onClose }: {
+  mode: "create" | "edit"; id?: string; name: string; content: string; canEdit: boolean;
+  onSave: (d: { mode: "create" | "edit"; id?: string; name: string; content: string }) => Promise<void>;
+  onClose: () => void;
+}) {
+  const [nm, setNm] = useState(name);
+  const [body, setBody] = useState(content);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    if (!nm.trim()) { toast.error("Judul wajib diisi"); return; }
+    setBusy(true);
+    try { await onSave({ mode, id, name: nm.trim(), content: body }); onClose(); }
+    catch { /* toast di handler */ } finally { setBusy(false); }
+  };
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(body); toast.success("Caption disalin"); }
+    catch { toast.error("Gagal menyalin"); }
+  };
+  return (
+    <ModalShell title={mode === "create" ? "Catatan Baru" : (canEdit ? "Edit Catatan" : nm)} onClose={onClose}>
+      <div className="space-y-4">
+        <div>
+          <label className="text-xs font-semibold text-slate-700 uppercase tracking-wider">Judul</label>
+          <input value={nm} onChange={(e) => setNm(e.target.value)} readOnly={!canEdit} maxLength={120}
+            className="w-full mt-1.5 px-3 py-2.5 border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500/20 outline-none text-sm read-only:bg-slate-50" />
+        </div>
+        <div>
+          <label className="text-xs font-semibold text-slate-700 uppercase tracking-wider">Isi (caption)</label>
+          <textarea value={body} onChange={(e) => setBody(e.target.value)} readOnly={!canEdit} rows={8}
+            placeholder="Tulis caption di sini…"
+            className="w-full mt-1.5 px-3 py-2.5 border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500/20 outline-none text-sm resize-y read-only:bg-slate-50" />
+        </div>
+        <div className="flex gap-2">
+          <button type="button" onClick={copy} className="py-2.5 px-3 border border-slate-200 text-slate-700 font-medium rounded-lg hover:bg-slate-50 text-sm">Salin</button>
+          {canEdit ? (
+            <button type="button" onClick={save} disabled={busy} className="flex-1 py-2.5 bg-indigo-600 text-white font-semibold rounded-lg hover:bg-indigo-700 text-sm disabled:opacity-50">{busy ? "…" : "Simpan"}</button>
+          ) : (
+            <button type="button" onClick={onClose} className="flex-1 py-2.5 border border-slate-200 text-slate-700 font-medium rounded-lg hover:bg-slate-50 text-sm">Tutup</button>
+          )}
+        </div>
+      </div>
+    </ModalShell>
+  );
+}
+
+
+// ── Pipeline: daftar item memanjang ke samping + rantai checklist/aksi ─────────
+function DivisionPipeline({ items, loading, canEdit, statuses, options, accounts, onOpen, onSet }: {
+  items: { type: "folder" | "file"; id: string; name: string; isNote: boolean; mime: string | null; raw: any }[];
+  loading: boolean; canEdit: boolean;
+  statuses: Record<string, { checked: boolean; value: string | null; value_ref: string | null }>;
+  options: DrivePipelineOption[];
+  accounts: DriveAwarenessAccount[];
+  onOpen: (it: any) => void;
+  onSet: (type: "folder" | "file", id: string, stage: DrivePipelineStage, patch: { checked?: boolean; value?: string | null; valueRef?: string | null }) => void;
+}) {
+  const optionsByStage = (stage: string) => options.filter((o) => o.stage === stage);
+  if (loading) return <div className="bg-white rounded-2xl border border-slate-100 p-10 text-center text-sm text-slate-500">Memuat…</div>;
+  if (items.length === 0) return (
+    <div className="bg-white rounded-2xl border border-slate-100 p-10 sm:p-14 text-center">
+      <p className="text-sm text-slate-600 font-medium">Belum ada item</p>
+      <p className="text-xs text-slate-400 mt-1">Buat folder/catatan atau upload dulu di tampilan Grid.</p>
+    </div>
+  );
+  return (
+    <div className="bg-white rounded-2xl border border-slate-100 divide-y divide-slate-100 overflow-hidden">
+      {items.map((it) => (
+        <PipelineRow key={`${it.type}-${it.id}`} item={it} canEdit={canEdit}
+          statuses={statuses} optionsByStage={optionsByStage} accounts={accounts}
+          onOpen={() => onOpen(it)} onSet={(stage, patch) => onSet(it.type, it.id, stage, patch)} />
+      ))}
+    </div>
+  );
+}
+
+function PipelineRow({ item, canEdit, statuses, optionsByStage, accounts, onOpen, onSet }: {
+  item: { type: "folder" | "file"; id: string; name: string; isNote: boolean; mime: string | null };
+  canEdit: boolean;
+  statuses: Record<string, { checked: boolean; value: string | null; value_ref: string | null }>;
+  optionsByStage: (stage: string) => DrivePipelineOption[];
+  accounts: DriveAwarenessAccount[];
+  onOpen: () => void;
+  onSet: (stage: DrivePipelineStage, patch: { checked?: boolean; value?: string | null; valueRef?: string | null }) => void;
+}) {
+  const st = (stage: string) => statuses[`${item.type}:${item.id}:${stage}`] ?? { checked: false, value: null, value_ref: null };
+  return (
+    <div className="flex items-stretch gap-3 p-3 overflow-x-auto">
+      <button onClick={onOpen} className="flex items-center gap-2.5 min-w-[170px] max-w-[200px] text-left flex-shrink-0">
+        <span className={`w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 ${item.type === "folder" ? "bg-violet-50" : item.isNote ? "bg-amber-50" : "bg-slate-100"}`}>
+          {item.type === "folder" ? (
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
+          ) : item.isNote ? (
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6" /></svg>
+          ) : <FileIcon mime={item.mime} />}
+        </span>
+        <span className="text-sm font-semibold text-slate-800 truncate">{item.name}</span>
+      </button>
+
+      <div className="flex items-stretch gap-2 flex-shrink-0">
+        {DRIVE_PIPELINE_STAGES.map((stageDef, i) => {
+          const prevChecked = i === 0 ? true : st(DRIVE_PIPELINE_STAGES[i - 1].key).checked;
+          if (!prevChecked) return null;
+          const cur = st(stageDef.key);
+
+          if (stageDef.source === "none") {
+            return (
+              <label key={stageDef.key} className={`flex items-center gap-1.5 px-3 rounded-lg border text-xs font-semibold cursor-pointer select-none ${cur.checked ? "bg-emerald-50 border-emerald-200 text-emerald-700" : "bg-white border-slate-200 text-slate-600"}`}>
+                <input type="checkbox" checked={cur.checked} disabled={!canEdit} onChange={(e) => onSet(stageDef.key, { checked: e.target.checked })} />
+                {stageDef.label}
+              </label>
+            );
+          }
+
+          const opts = stageDef.source === "awareness"
+            ? accounts.map((a) => ({ value: a.name, ref: a.id as string | null, label: a.platform ? `${a.name} · ${a.platform}` : a.name }))
+            : optionsByStage(stageDef.key).map((o) => ({ value: o.label, ref: null as string | null, label: o.label }));
+
+          return (
+            <div key={stageDef.key} className={`flex flex-col gap-1 px-2.5 py-2 rounded-lg border min-w-[170px] ${cur.checked ? "bg-emerald-50/50 border-emerald-200" : "bg-slate-50 border-slate-200"}`}>
+              <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500">{stageDef.label}</span>
+              <select
+                value={cur.value ?? ""}
+                disabled={!canEdit}
+                onChange={(e) => {
+                  const sel = opts.find((o) => o.value === e.target.value);
+                  onSet(stageDef.key, { value: e.target.value || null, valueRef: sel?.ref ?? null });
+                }}
+                className="text-xs bg-white border border-slate-200 rounded-md px-2 py-1 outline-none"
+              >
+                <option value="">— pilih —</option>
+                {opts.map((o, idx) => <option key={idx} value={o.value}>{o.label}</option>)}
+              </select>
+              <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 cursor-pointer select-none">
+                <input type="checkbox" checked={cur.checked} disabled={!canEdit} onChange={(e) => onSet(stageDef.key, { checked: e.target.checked })} />
+                Selesai
+              </label>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ── Kelola opsi dropdown custom (Promo WA / E-commerce / Sosmed) ──────────────
+function DivisionOptionsModal({ divisionId, options, onClose, onChanged }: {
+  divisionId: string; options: DrivePipelineOption[]; onClose: () => void; onChanged: () => void;
+}) {
+  const labelOf: Record<string, string> = { promo_wa: "Promo WA Internal", promosi_ecom: "Promosi E-commerce", promosi_sosmed: "Promosi Sosmed" };
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const add = async (stage: string) => {
+    const label = (draft[stage] ?? "").trim();
+    if (!label) return;
+    const r = await fetch(`/api/drive/divisions/${divisionId}/pipeline-options`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ stage, label }),
+    });
+    const j = await r.json();
+    if (j.success) { setDraft((d) => ({ ...d, [stage]: "" })); onChanged(); } else toast.error(j.message ?? "Gagal");
+  };
+  const remove = async (id: string) => {
+    const r = await fetch(`/api/drive/divisions/${divisionId}/pipeline-options/${id}`, { method: "DELETE" });
+    const j = await r.json();
+    if (j.success) onChanged(); else toast.error(j.message ?? "Gagal");
+  };
+  return (
+    <ModalShell title="Kelola Opsi Dropdown" onClose={onClose}>
+      <div className="space-y-5">
+        {DRIVE_PIPELINE_CUSTOM_STAGES.map((stage) => (
+          <div key={stage}>
+            <p className="text-xs font-bold uppercase tracking-wide text-slate-500 mb-2">{labelOf[stage]}</p>
+            <div className="flex flex-wrap gap-1.5 mb-2">
+              {options.filter((o) => o.stage === stage).map((o) => (
+                <span key={o.id} className="inline-flex items-center gap-1 bg-slate-100 text-slate-700 text-xs rounded-full pl-3 pr-1.5 py-1">
+                  {o.label}
+                  <button onClick={() => remove(o.id)} className="w-4 h-4 inline-flex items-center justify-center rounded-full text-slate-400 hover:text-rose-600 hover:bg-rose-50">×</button>
+                </span>
+              ))}
+              {options.filter((o) => o.stage === stage).length === 0 && <span className="text-xs text-slate-400">Belum ada opsi.</span>}
+            </div>
+            <div className="flex gap-2">
+              <input value={draft[stage] ?? ""} onChange={(e) => setDraft((d) => ({ ...d, [stage]: e.target.value }))}
+                onKeyDown={(e) => { if (e.key === "Enter") add(stage); }} placeholder="Tambah opsi…"
+                className="flex-1 px-3 py-2 border border-slate-200 rounded-lg outline-none text-sm focus:ring-2 focus:ring-indigo-500/20" />
+              <button onClick={() => add(stage)} className="px-3 py-2 text-sm font-semibold bg-indigo-600 text-white rounded-lg hover:bg-indigo-700">Tambah</button>
+            </div>
+          </div>
+        ))}
+      </div>
     </ModalShell>
   );
 }

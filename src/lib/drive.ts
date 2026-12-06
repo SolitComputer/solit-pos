@@ -6,6 +6,9 @@ import { DRIVE_ADMIN_ROLES, DRIVE_QUOTA_MANAGE_ROLES, isPKLRole } from "@/lib/pe
 // ── Storage ──────────────────────────────────────────────────────────────────
 export const DRIVE_BUCKET = "drive";
 
+// Folder channel yang otomatis dibuat tiap bikin folder baru di Drive Divisi.
+export const DRIVE_DIVISION_CHANNELS = ["WhatsApp", "Instagram", "E-Commerce", "Katalog", "Website"] as const;
+
 // ── Kuota ────────────────────────────────────────────────────────────────────
 const GB = 1024 ** 3;
 export const DEFAULT_QUOTA_BYTES = 10 * GB; // 10 GB default
@@ -22,6 +25,8 @@ export interface DriveFolder {
   name: string;
   is_public: boolean;
   has_pin: boolean;        // turunan dari (pin_hash != null) — JANGAN kirim hash ke client
+  division_id: string | null;       // null = folder drive biasa; terisi = milik divisi
+  info_youtube_url: string | null;  // link (i) per folder
   created_at: string;
   updated_at: string;
 }
@@ -33,6 +38,8 @@ export interface DriveFile {
   name: string;
   mime_type: string | null;
   size_bytes: number;
+  kind?: "file" | "note";       // 'note' = catatan teks (caption), tanpa byte storage
+  content?: string | null;      // isi note
   created_at: string;
   updated_at: string;
 }
@@ -57,6 +64,26 @@ export interface DriveShareLink {
   resource_id: string;
   permission: DrivePermission;
   expires_at: string | null;
+}
+
+// ── Drive Divisi ───────────────────────────────────────────────────────────
+export interface DriveDivision {
+  id: string;
+  slug: string;
+  name: string;
+  info_youtube_url: string | null;
+  manage_role: string | null;
+  // diisi server per-request (hak user yang login):
+  can_view?: boolean;
+  can_edit?: boolean;
+  can_manage?: boolean;
+}
+
+export interface DriveDivisionMember {
+  id: string;            // id baris drive_division_access
+  user_id: string;
+  user_name: string;
+  permission: DrivePermission;
 }
 
 // ── Gating role ──────────────────────────────────────────────────────────────
@@ -95,3 +122,48 @@ export function quotaPercent(used: number, max: number): number {
 export function isQuotaNearFull(used: number, max: number): boolean {
   return max > 0 && used / max >= QUOTA_WARN_RATIO;
 }
+
+// ── YouTube: ubah link apa pun jadi URL embed (buat popup iframe, BUKAN redirect) ──
+/** Terima watch?v=, youtu.be/, /shorts/, /embed/ → kembalikan URL embed. null kalau bukan YouTube valid. */
+export function youtubeEmbedUrl(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const url = raw.trim();
+  const patterns = [
+    /(?:youtube\.com\/watch\?[^]*?\bv=)([A-Za-z0-9_-]{11})/,
+    /youtu\.be\/([A-Za-z0-9_-]{11})/,
+    /youtube\.com\/shorts\/([A-Za-z0-9_-]{11})/,
+    /youtube\.com\/embed\/([A-Za-z0-9_-]{11})/,
+  ];
+  for (const p of patterns) {
+    const m = url.match(p);
+    if (m) return `https://www.youtube.com/embed/${m[1]}`;
+  }
+  return null;
+}
+
+// ── Drive Divisi: Pipeline checklist per item ─────────────────────────────────
+export type DrivePipelineStage =
+  | "checklist" | "promo_wa" | "rawat_akun" | "promosi_fb" | "promosi_ecom" | "promosi_sosmed";
+
+// Urutan bertahap: tiap stage kebuka kalau stage sebelumnya sudah di-checklist.
+// source: 'none' = cuma checkbox; 'custom' = dropdown opsi divisi; 'awareness' = dropdown akun Awareness.
+export const DRIVE_PIPELINE_STAGES: { key: DrivePipelineStage; label: string; source: "none" | "custom" | "awareness" }[] = [
+  { key: "checklist",      label: "Checklist",          source: "none" },
+  { key: "promo_wa",       label: "Promo WA Internal",  source: "custom" },
+  { key: "rawat_akun",     label: "Rawat Akun",         source: "awareness" },
+  { key: "promosi_fb",     label: "Promosi FB",         source: "awareness" },
+  { key: "promosi_ecom",   label: "Promosi E-commerce", source: "custom" },
+  { key: "promosi_sosmed", label: "Promosi Sosmed",     source: "custom" },
+];
+export const DRIVE_PIPELINE_CUSTOM_STAGES: DrivePipelineStage[] = ["promo_wa", "promosi_ecom", "promosi_sosmed"];
+
+export interface DrivePipelineStatus {
+  resource_type: "folder" | "file";
+  resource_id: string;
+  stage: DrivePipelineStage;
+  checked: boolean;
+  value: string | null;
+  value_ref: string | null;
+}
+export interface DrivePipelineOption { id: string; stage: DrivePipelineStage; label: string; }
+export interface DriveAwarenessAccount { id: string; name: string; platform: string | null; brand: string | null; }

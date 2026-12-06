@@ -55,12 +55,12 @@ async function getHandler(req: NextRequest, _ctx: any, user: AuthUser) {
   // Query folder + file di level ini
   let fq = supabaseAdmin.from("drive_folders")
     .select("id, owner_id, parent_id, name, is_public, pin_hash, created_at, updated_at")
-    .eq("owner_id", effectiveOwner).is("deleted_at", null);
+    .eq("owner_id", effectiveOwner).is("deleted_at", null).is("division_id", null);
   fq = folderId ? fq.eq("parent_id", folderId) : fq.is("parent_id", null);
 
   let flq = supabaseAdmin.from("drive_files")
     .select("id, owner_id, folder_id, name, mime_type, size_bytes, created_at, updated_at")
-    .eq("owner_id", effectiveOwner).is("deleted_at", null);
+    .eq("owner_id", effectiveOwner).is("deleted_at", null).is("division_id", null);
   flq = folderId ? flq.eq("folder_id", folderId) : flq.is("folder_id", null);
 
   const [{ data: folderRows }, { data: fileRows }] = await Promise.all([

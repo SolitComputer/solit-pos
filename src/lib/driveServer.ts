@@ -59,6 +59,7 @@ export const PIN_COOKIE_MAX_AGE = PIN_COOKIE_TTL_SEC;
 export interface FolderRow {
   id: string; owner_id: string; parent_id: string | null; name: string;
   is_public: boolean; pin_hash: string | null; deleted_at: string | null;
+  division_id: string | null; info_youtube_url: string | null;
 }
 
 // ── Rantai folder (self → ... → root) ────────────────────────────────────────
@@ -69,7 +70,7 @@ export async function getFolderChain(folderId: string): Promise<FolderRow[]> {
   while (cur && guard++ < 60) {
     const res = await supabaseAdmin
       .from("drive_folders")
-      .select("id, owner_id, parent_id, name, is_public, pin_hash, deleted_at")
+      .select("id, owner_id, parent_id, name, is_public, pin_hash, deleted_at, division_id, info_youtube_url")
       .eq("id", cur)
       .maybeSingle();
     const data = res.data as FolderRow | null;
@@ -91,6 +92,14 @@ export async function resolveFolderAccess(folderId: string, userId: string, role
   if (chain.length === 0) return { folder: null as FolderRow | null, chain, canView: false, canEdit: false };
   const folder = chain[0];
   if (canAdminDrive(roles)) return { folder, chain, canView: true, canEdit: true };
+
+  // Folder divisi: akses ditentukan keanggotaan divisi, BUKAN owner/PIN/share biasa.
+  const divisionId = chain.map((f) => f.division_id).find((d) => !!d) ?? null;
+  if (divisionId) {
+    const acc = await resolveDivisionAccess(divisionId, userId, roles);
+    return { folder, chain, canView: acc.canView, canEdit: acc.canEdit };
+  }
+
   if (folder.owner_id === userId) return { folder, chain, canView: true, canEdit: true };
 
   const isPublic = chain.some((f) => f.is_public);
@@ -161,4 +170,71 @@ export async function collectSubtree(rootFolderId: string) {
     for (const f of fs ?? []) files.push(f as any);
   }
   return { folderIds, files };
+}
+
+
+// ── Drive Divisi ─────────────────────────────────────────────────────────────
+export interface DivisionRow {
+  id: string; slug: string; name: string;
+  info_youtube_url: string | null; manage_role: string | null;
+}
+
+export async function getDivisionById(divisionId: string): Promise<DivisionRow | null> {
+  const res = await supabaseAdmin
+    .from("drive_divisions")
+    .select("id, slug, name, info_youtube_url, manage_role")
+    .eq("id", divisionId)
+    .maybeSingle();
+  return (res.data as DivisionRow | null) ?? null;
+}
+
+/** Hak user atas satu divisi. Admin & kepala divisi = manage penuh; sisanya lewat grant. */
+export async function resolveDivisionAccess(divisionId: string, userId: string, roles: string[]) {
+  const division = await getDivisionById(divisionId);
+  if (!division) return { division: null as DivisionRow | null, canView: false, canEdit: false, canManage: false };
+
+  if (canAdminDrive(roles)) return { division, canView: true, canEdit: true, canManage: true };
+  if (division.manage_role && roles.includes(division.manage_role))
+    return { division, canView: true, canEdit: true, canManage: true };
+
+  const res = await supabaseAdmin
+    .from("drive_division_access")
+    .select("permission")
+    .eq("division_id", divisionId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  const perm = (res.data as { permission: string } | null)?.permission ?? null;
+  if (!perm) return { division, canView: false, canEdit: false, canManage: false };
+  return { division, canView: true, canEdit: perm === "edit", canManage: false };
+}
+
+/** Semua divisi yang BOLEH dilihat user (buat kartu "Drive Divisi" di beranda). */
+export async function getAccessibleDivisions(userId: string, roles: string[]) {
+  const all = await supabaseAdmin
+    .from("drive_divisions")
+    .select("id, slug, name, info_youtube_url, manage_role")
+    .order("name", { ascending: true });
+  const divisions = (all.data as DivisionRow[] | null) ?? [];
+  if (divisions.length === 0) return [];
+
+  const isAdmin = canAdminDrive(roles);
+
+  const grantRes = await supabaseAdmin
+    .from("drive_division_access")
+    .select("division_id, permission")
+    .eq("user_id", userId);
+  const grants = new Map<string, string>();
+  for (const g of (grantRes.data as { division_id: string; permission: string }[] | null) ?? [])
+    grants.set(g.division_id, g.permission);
+
+  const out: (DivisionRow & { can_view: boolean; can_edit: boolean; can_manage: boolean })[] = [];
+  for (const d of divisions) {
+    const isHead = !!d.manage_role && roles.includes(d.manage_role);
+    const grant = grants.get(d.id) ?? null;
+    const canManage = isAdmin || isHead;
+    const canView = canManage || !!grant;
+    if (!canView) continue;
+    out.push({ ...d, can_view: true, can_edit: canManage || grant === "edit", can_manage: canManage });
+  }
+  return out;
 }
