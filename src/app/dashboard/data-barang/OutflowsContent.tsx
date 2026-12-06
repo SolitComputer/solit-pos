@@ -544,10 +544,10 @@ function OutflowFormModal({
     onClose: () => void;
     onSuccess: () => void;
 }) {
-    // Sumber: SN aksesoris yang keluar
+    // Sumber: SN aksesoris yang keluar — ✅ MULTI: bisa pilih lebih dari 1 unit
     const [accSearch, setAccSearch] = useState("");
     const [accResults, setAccResults] = useState<AccOpt[]>([]);
-    const [accSel, setAccSel] = useState<AccOpt | null>(null);
+    const [accList, setAccList] = useState<AccOpt[]>([]);
     const [accSearching, setAccSearching] = useState(false);
 
     // Tujuan: SN laptop yang menerima modal
@@ -564,9 +564,8 @@ function OutflowFormModal({
     const [mode, setMode] = useState<"KEBUTUHAN" | "LAIN">("KEBUTUHAN");
     const [keterangan, setKeterangan] = useState("");
 
-    // Debounced search aksesoris (by SN)
+    // Debounced search aksesoris (by SN) — ✅ exclude unit yang sudah masuk daftar
     useEffect(() => {
-        if (accSel) return;
         const q = accSearch.trim();
         if (q.length < 2) { setAccResults([]); return; }
         const t = setTimeout(async () => {
@@ -575,18 +574,21 @@ function OutflowFormModal({
                 const res = await fetch(`/api/accessory-units/search-sn?q=${encodeURIComponent(q)}`);
                 const json = await res.json();
                 if (json.success) {
-                    setAccResults((json.data as any[]).map(d => ({
-                        unit_id: d.id,
-                        serial_number: d.serial_number,
-                        accessory_id: d.accessory_id,
-                        accessory_name: d.accessory_name ?? "Aksesoris",
-                        buy_price: Math.round(Number(d.buy_price ?? 0)),
-                    })));
+                    const pickedIds = new Set(accList.map(a => a.unit_id));
+                    setAccResults((json.data as any[])
+                        .map(d => ({
+                            unit_id: d.id,
+                            serial_number: d.serial_number,
+                            accessory_id: d.accessory_id,
+                            accessory_name: d.accessory_name ?? "Aksesoris",
+                            buy_price: Math.round(Number(d.buy_price ?? 0)),
+                        }))
+                        .filter(o => !pickedIds.has(o.unit_id)));
                 }
             } catch { /* abaikan */ } finally { setAccSearching(false); }
         }, 400);
         return () => clearTimeout(t);
-    }, [accSearch, accSel]);
+    }, [accSearch, accList]);
 
     // Debounced search laptop tujuan (by SN)
     useEffect(() => {
@@ -604,28 +606,33 @@ function OutflowFormModal({
         return () => clearTimeout(t);
     }, [lapSearch, lapSel]);
 
+    // ✅ Ringkasan multi-aksesoris
+    const totalModal = accList.reduce((s, a) => s + a.buy_price, 0);
+    const adaModalNol = accList.some(a => a.buy_price <= 0);
+
     const handleSubmit = async () => {
-        if (!accSel) return toast.error("SN aksesoris (keluar) wajib dipilih");
+        if (accList.length === 0) return toast.error("Minimal pilih 1 SN aksesoris (keluar)");
         if (mode === "KEBUTUHAN" && !lapSel) return toast.error("SN laptop tujuan wajib dipilih");
         if (mode === "LAIN" && !keterangan.trim()) return toast.error("Keterangan wajib diisi");
 
         setSubmitting(true);
         try {
+            // ✅ MULTI: kirim array accessories — backend tetap kompatibel format lama
+            const accessories = accList.map(a => ({
+                accessory_id: a.accessory_id,
+                accessory_unit_id: a.unit_id,
+                accessory_name: a.accessory_name,
+                accessory_sn: a.serial_number,
+            }));
             const payload = mode === "LAIN"
                 ? {
                     outflow_type: "LAIN",
-                    accessory_id: accSel.accessory_id,
-                    accessory_unit_id: accSel.unit_id,
-                    accessory_name: accSel.accessory_name,
-                    accessory_sn: accSel.serial_number,
+                    accessories,
                     keterangan: keterangan.trim(),
                 }
                 : {
                     outflow_type: "KEBUTUHAN",
-                    accessory_id: accSel.accessory_id,
-                    accessory_unit_id: accSel.unit_id,
-                    accessory_name: accSel.accessory_name,
-                    accessory_sn: accSel.serial_number,
+                    accessories,
                     laptop_id: lapSel!.laptop_id,
                     laptop_unit_id: lapSel!.unit_id,
                     laptop_name: lapSel!.laptop_name,
@@ -644,8 +651,8 @@ function OutflowFormModal({
             try { sessionStorage.removeItem("unified-barang-cache-v1"); } catch { /* storage diblokir — abaikan */ }
             toast.success(
                 mode === "LAIN"
-                    ? "Aksesoris ditandai keluar — stok diperbarui"
-                    : "Kebutuhan dicatat — modal aksesoris pindah ke laptop"
+                    ? `${accList.length} aksesoris ditandai keluar — stok diperbarui`
+                    : `Kebutuhan dicatat — modal ${accList.length} aksesoris pindah ke laptop`
             );
                         onSuccess();
         } catch (e) {
@@ -698,31 +705,29 @@ function OutflowFormModal({
                         </div>
                     </div>
 
-                    {/* SN Aksesoris (keluar) */}
+                    {/* SN Aksesoris (keluar) — ✅ multi-pilih */}
                     <div className="relative">
                         <label className="block text-[12px] font-semibold text-gray-600 mb-1.5">
                             SN Aksesoris (keluar) <span className="text-red-500">*</span>
-                        </label>
-                        <div className="relative">
-                            <input
-                                value={accSearch}
-                                onChange={e => { setAccSearch(e.target.value); setAccSel(null); }}
-                                placeholder="Cari SN aksesoris…"
-                                className="w-full px-3.5 py-2.5 pr-8 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-zinc-400"
-                            />
-                            {accSel && (
-                                <button onClick={() => { setAccSel(null); setAccSearch(""); }}
-                                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 text-sm">✕</button>
+                            {accList.length > 0 && (
+                                <span className="ml-1.5 text-[11px] font-bold text-emerald-600">{accList.length} dipilih</span>
                             )}
-                        </div>
-                        {!accSel && accSearch.trim().length >= 2 && (
+                        </label>
+                        <input
+                            value={accSearch}
+                            onChange={e => setAccSearch(e.target.value)}
+                            placeholder="Cari SN aksesoris, klik hasil untuk menambah…"
+                            className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-zinc-400"
+                        />
+                        {accSearch.trim().length >= 2 && (
                             <div className="absolute z-20 mt-1 w-full max-h-52 overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-lg">
                                 {accSearching ? (
                                     <div className="px-3.5 py-3 text-sm text-gray-400">Mencari…</div>
                                 ) : accResults.length === 0 ? (
-                                    <div className="px-3.5 py-3 text-sm text-gray-400">SN tidak ditemukan / stok habis</div>
+                                    <div className="px-3.5 py-3 text-sm text-gray-400">SN tidak ditemukan / stok habis / sudah dipilih</div>
                                 ) : accResults.map(o => (
-                                    <button key={o.unit_id} type="button" onClick={() => { setAccSel(o); setAccSearch(`${o.accessory_name} - ${o.serial_number}`); setAccResults([]); }}
+                                    <button key={o.unit_id} type="button"
+                                        onClick={() => { setAccList(prev => [...prev, o]); setAccSearch(""); setAccResults([]); }}
                                         className="w-full text-left px-3.5 py-2.5 hover:bg-gray-50 transition">
                                         <span className="block text-sm text-gray-800">{o.serial_number}</span>
                                         <span className="block text-[11px] text-gray-400">{o.accessory_name} · Modal {rupiah(o.buy_price)}</span>
@@ -730,10 +735,25 @@ function OutflowFormModal({
                                 ))}
                             </div>
                         )}
-                        {accSel && (
-                            <p className="mt-1 text-[11px] text-emerald-600 font-medium">
-                                {accSel.accessory_name} — SN {accSel.serial_number} · Modal {rupiah(accSel.buy_price)}
-                            </p>
+                        {accList.length > 0 && (
+                            <div className="mt-2 space-y-1.5">
+                                {accList.map(a => (
+                                    <div key={a.unit_id} className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50">
+                                        <div className="min-w-0">
+                                            <p className="text-[12px] font-semibold text-emerald-700 truncate">{a.accessory_name} — SN {a.serial_number}</p>
+                                            <p className="text-[11px] text-emerald-600">Modal {rupiah(a.buy_price)}</p>
+                                        </div>
+                                        <button type="button"
+                                            onClick={() => setAccList(prev => prev.filter(x => x.unit_id !== a.unit_id))}
+                                            className="flex-shrink-0 text-emerald-400 hover:text-red-500 text-sm transition" title="Hapus dari daftar">
+                                            ✕
+                                        </button>
+                                    </div>
+                                ))}
+                                <p className="text-[11px] text-gray-500 text-right font-medium">
+                                    Total modal: <b className="text-gray-700">{rupiah(totalModal)}</b>
+                                </p>
+                            </div>
                         )}
                     </div>
 
@@ -794,13 +814,13 @@ function OutflowFormModal({
                         </div>
                     )}
 
-                    {/* Preview transfer */}
-                    {mode === "KEBUTUHAN" && accSel && lapSel && (
-                        <div className={`text-[12px] rounded-xl px-3 py-2.5 border ${accSel.buy_price > 0 ? "bg-zinc-50 border-zinc-200 text-zinc-700" : "bg-amber-50 border-amber-200 text-amber-700"}`}>
-                            {accSel.buy_price > 0 ? (
-                                <>Modal <b>{rupiah(accSel.buy_price)}</b> akan pindah dari aksesoris → ditambahkan ke modal laptop tujuan. Jurnal: <b>D130 / K170</b>.</>
+                    {/* Preview transfer — ✅ total semua aksesoris */}
+                    {mode === "KEBUTUHAN" && accList.length > 0 && lapSel && (
+                        <div className={`text-[12px] rounded-xl px-3 py-2.5 border ${!adaModalNol ? "bg-zinc-50 border-zinc-200 text-zinc-700" : "bg-amber-50 border-amber-200 text-amber-700"}`}>
+                            {!adaModalNol ? (
+                                <>Total modal <b>{rupiah(totalModal)}</b> ({accList.length} aksesoris) akan pindah → ditambahkan ke modal laptop tujuan. Jurnal: <b>D130 / K170</b> per unit.</>
                             ) : (
-                                <>Modal SN aksesoris ini <b>Rp0</b> — transfer modal & jurnal tidak akan terbuat. Cek harga modal unit aksesoris dulu.</>
+                                <>Ada SN aksesoris dengan modal <b>Rp0</b> — unit itu akan pakai modal induknya (fallback). Cek harga modal unit dulu kalau mau akurat.</>
                             )}
                         </div>
                     )}

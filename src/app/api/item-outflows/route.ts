@@ -8,11 +8,10 @@ import { checkDynamicPageAccess } from "@/lib/dynamicPermissions";
 import { recalcAccessoryParentStock } from "@/lib/accessoryStock";
 
 const VALID_TYPES = ["SERVICE", "KEBUTUHAN", "LAIN"] as const;
-type OutflowType = (typeof VALID_TYPES)[number];
 
 
 async function getHandler(req: NextRequest, _ctx: unknown, _user: AuthUser) {
-        try {
+    try {
         const { searchParams } = new URL(req.url);
         const type = searchParams.get("type");
 
@@ -51,7 +50,7 @@ async function getHandler(req: NextRequest, _ctx: unknown, _user: AuthUser) {
         if (wantsTransaksi) {
             const { data: accOutflows, error: accErr } = await supabaseAdmin
                 .from("accessory_outflows")
-               .select("id, accessory_id, unit_id, qty, status, transaction_invoice, notes, created_at, is_audited, audited_by, audited_at, audit_cancel_reason, audit_cancelled_by, audit_cancelled_at")
+                .select("id, accessory_id, unit_id, qty, status, transaction_invoice, notes, created_at, is_audited, audited_by, audited_at, audit_cancel_reason, audit_cancelled_by, audit_cancelled_at")
                 .eq("source_type", "transaction")
                 .order("created_at", { ascending: false });
 
@@ -240,7 +239,7 @@ async function getHandler(req: NextRequest, _ctx: unknown, _user: AuthUser) {
         }
 
         const combined = [...manualRows, ...transaksiRows, ...transaksiLaptopRows, ...serviceRows].sort(
-                        (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+            (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
         );
 
         return NextResponse.json({ success: true, data: combined });
@@ -250,7 +249,17 @@ async function getHandler(req: NextRequest, _ctx: unknown, _user: AuthUser) {
     }
 }
 
-// ── POST — Kebutuhan: aksesoris keluar → modal pindah ke laptop tujuan ──────
+// ── POST — Kebutuhan / Lain-lain: 1..N aksesoris keluar dalam sekali submit ──
+// ✅ MULTI-AKSESORIS: terima body.accessories[] (array), tetap kompatibel
+// dengan payload lama (field tunggal accessory_id dkk). Satu unit = satu row
+// item_outflows, jadi audit & restore per-unit tetap jalan seperti biasa.
+interface AccItemInput {
+    accessory_id: string;
+    accessory_unit_id: string;
+    accessory_name: string;
+    accessory_sn: string | null;
+}
+
 async function postHandler(req: NextRequest, _ctx: unknown, user: AuthUser) {
     try {
         const effectiveRoles = expandRolesWithParents(user.roles ?? [user.role]);
@@ -263,270 +272,226 @@ async function postHandler(req: NextRequest, _ctx: unknown, user: AuthUser) {
         }
 
         const body = await req.json();
-        const accessory_id = body.accessory_id || null;
-        const accessory_unit_id = body.accessory_unit_id || null;
-        const accessory_name = String(body.accessory_name ?? "").trim();
-        const accessory_sn = body.accessory_sn ? String(body.accessory_sn).trim() : null;
+
+        // ── Normalisasi payload: MULTI (accessories[]) atau format lama (1 item) ──
+        const rawItems: any[] =
+            Array.isArray(body.accessories) && body.accessories.length > 0
+                ? body.accessories
+                : [{
+                    accessory_id: body.accessory_id,
+                    accessory_unit_id: body.accessory_unit_id,
+                    accessory_name: body.accessory_name,
+                    accessory_sn: body.accessory_sn,
+                }];
+
+        const accItems: AccItemInput[] = rawItems.map((it: any) => ({
+            accessory_id: it?.accessory_id ?? "",
+            accessory_unit_id: it?.accessory_unit_id ?? "",
+            accessory_name: String(it?.accessory_name ?? "").trim(),
+            accessory_sn: it?.accessory_sn ? String(it.accessory_sn).trim() : null,
+        }));
+
+        if (accItems.some(it => !it.accessory_unit_id || !it.accessory_id)) {
+            return NextResponse.json({ success: false, message: "Unit aksesoris (SN) wajib dipilih" }, { status: 400 });
+        }
+        // Anti duplikat: 1 unit tidak boleh muncul 2x dalam satu request
+        if (new Set(accItems.map(it => it.accessory_unit_id)).size !== accItems.length) {
+            return NextResponse.json({ success: false, message: "Ada SN aksesoris yang dipilih lebih dari sekali" }, { status: 400 });
+        }
+
         const laptop_id = body.laptop_id || null;
         const laptop_unit_id = body.laptop_unit_id || null;
         const laptop_name = String(body.laptop_name ?? "").trim();
         const laptop_sn = body.laptop_sn ? String(body.laptop_sn).trim() : null;
 
-        if (!accessory_unit_id || !accessory_id) {
-            return NextResponse.json({ success: false, message: "Unit aksesoris (SN) wajib dipilih" }, { status: 400 });
+        const outflowMode = body.outflow_type === "LAIN" ? "LAIN" : "KEBUTUHAN";
+
+        // ── Validasi ringan DULU, sebelum klaim unit apa pun (biar tidak perlu
+        //    kompensasi hanya karena salah input form) ──
+        const keterangan = String(body.keterangan ?? body.purpose ?? "").trim();
+        if (outflowMode === "LAIN" && !keterangan) {
+            return NextResponse.json({ success: false, message: "Keterangan wajib diisi" }, { status: 400 });
         }
 
-        // ── MODE "LAIN-LAIN": aksesoris keluar TANPA laptop tujuan ──────────────
-        // Menandai unit yang fisiknya sudah keluar tapi tak lewat alur mana pun
-        // (mis. RAM yang nyangkut TERSEDIA padahal sudah hilang). TIDAK memindah
-        // modal & TIDAK membuat jurnal — murni koreksi stok keluar + catatan.
-        // Unit diklaim KELUAR secara ATOMIK (guard TERSEDIA) = anti double-give,
-        // pola sama persis dgn alur Kebutuhan di bawah.
-        const outflowMode = body.outflow_type === "LAIN" ? "LAIN" : "KEBUTUHAN";
-        if (outflowMode === "LAIN") {
-            const keterangan = String(body.keterangan ?? body.purpose ?? "").trim();
-            if (!keterangan) {
-                return NextResponse.json({ success: false, message: "Keterangan wajib diisi" }, { status: 400 });
+        // KEBUTUHAN: validasi laptop tujuan (harus aktif) — sama seperti versi lama.
+        // sparepart_cost ikut di-select karena field INI yang nanti ditambah,
+        // bukan purchase_price (purchase_price = modal dasar, TIDAK berubah).
+        // ✅ FIX TS: hasil validasi disimpan sebagai angka biasa (bukan object
+        // nullable), supaya tidak ada error "possibly null" di bawah.
+        let lapOldSparepartCost = 0;
+        let lapPurchasePrice: number | null = null;
+        if (outflowMode === "KEBUTUHAN") {
+            if (!laptop_unit_id || !laptop_id) {
+                return NextResponse.json({ success: false, message: "Unit laptop tujuan (SN) wajib dipilih" }, { status: 400 });
             }
-
-            const { data: claimedLain } = await supabaseAdmin
-                .from("accessory_units")
-                .update({ status: "KELUAR" })
-                .eq("id", accessory_unit_id)
-                .eq("status", "TERSEDIA")
-                .select("id, buy_price")
-                .maybeSingle();
-            if (!claimedLain) {
-                return NextResponse.json(
-                    { success: false, message: "Unit aksesoris sudah tidak tersedia / sudah diambil" },
-                    { status: 400 }
-                );
-            }
-            await recalcAccessoryParentStock(supabaseAdmin, accessory_id);
-
-            // Nominal = modal unit (fallback ke induk) — cuma buat ditampilkan,
-            // tidak dipindah ke mana-mana.
-            let modalLain = Math.round(Number(claimedLain.buy_price ?? 0));
-            if (modalLain <= 0) {
-                const { data: accParent } = await supabaseAdmin.from("accessories").select("buy_price").eq("id", accessory_id).single();
-                modalLain = Math.round(Number(accParent?.buy_price ?? 0));
-            }
-
-            const purposeLain = `${accessory_name || "Aksesoris"} - ${accessory_sn ?? "—"} · ${keterangan}`;
-
-            const { data: lainRow, error: lainErr } = await supabase
-                .from("item_outflows")
-                .insert({
-                    outflow_type: "LAIN",
-                    person_name: user.name,
-                    item_kind: "ACCESSORY",
-                    item_ref_id: accessory_id,
-                    item_name: accessory_name || "Aksesoris",
-                    unit_id: accessory_unit_id,
-                    serial_number: accessory_sn,
-                    purpose: purposeLain,
-                    nominal: modalLain,
-                    created_by: user.id,
-                    created_by_name: user.name,
-                    created_by_role: user.role,
-                })
-                .select()
+            const { data: lapData } = await supabaseAdmin
+                .from("laptop_units")
+                .select("id, status, purchase_price, sparepart_cost")
+                .eq("id", laptop_unit_id)
                 .single();
+            const lap: any = lapData;
+            if (!lap || lap.status === "SOLD" || lap.status === "KELUAR") {
+                return NextResponse.json({ success: false, message: "Unit laptop tujuan tidak valid / sudah keluar" }, { status: 400 });
+            }
+            lapOldSparepartCost = Math.round(Number(lap.sparepart_cost ?? 0));
+            lapPurchasePrice = lap.purchase_price != null ? Number(lap.purchase_price) : null;
+        }
 
-            if (lainErr) {
-                // Insert gagal setelah unit di-claim → balikin ke TERSEDIA (kompensasi).
+        // ── Helper kompensasi: lepas kembali unit yang terlanjur diklaim ──
+        const releaseClaims = async (items: AccItemInput[]) => {
+            for (const it of items) {
                 await supabaseAdmin
                     .from("accessory_units")
                     .update({ status: "TERSEDIA" })
-                    .eq("id", accessory_unit_id)
+                    .eq("id", it.accessory_unit_id)
                     .eq("status", "KELUAR");
-                await recalcAccessoryParentStock(supabaseAdmin, accessory_id);
-                return NextResponse.json({ success: false, message: lainErr.message }, { status: 400 });
             }
+            for (const accId of [...new Set(items.map(i => i.accessory_id))]) {
+                await recalcAccessoryParentStock(supabaseAdmin, accId);
+            }
+        };
 
+        // ── KLAIM semua unit SECARA ATOMIK per-unit (anti double-give) ──
+        // Pola sama dgn versi lama: UPDATE status=KELUAR dengan guard TERSEDIA.
+        // Kalau satu unit gagal di tengah → semua klaim sebelumnya dilepas.
+        const claimedSoFar: AccItemInput[] = [];
+        const modalMap = new Map<string, number>(); // accessory_unit_id → modal
+        for (const it of accItems) {
+            const { data: claimed } = await supabaseAdmin
+                .from("accessory_units")
+                .update({ status: "KELUAR" })
+                .eq("id", it.accessory_unit_id)
+                .eq("status", "TERSEDIA")
+                .select("id, buy_price")
+                .maybeSingle();
+            if (!claimed) {
+                await releaseClaims(claimedSoFar);
+                return NextResponse.json(
+                    { success: false, message: `Unit ${it.accessory_name || "Aksesoris"} - ${it.accessory_sn ?? "—"} sudah tidak tersedia / sudah diambil` },
+                    { status: 400 }
+                );
+            }
+            claimedSoFar.push(it);
+            modalMap.set(it.accessory_unit_id, Math.round(Number((claimed as any).buy_price ?? 0)));
+        }
+        // Recalc stok induk sekali per accessory_id unik (lebih hemat query)
+        for (const accId of [...new Set(accItems.map(i => i.accessory_id))]) {
+            await recalcAccessoryParentStock(supabaseAdmin, accId);
+        }
+
+        // ── Fallback modal 0 → ambil buy_price induk (sama seperti versi lama) ──
+        const zeroUnits = accItems.filter(it => (modalMap.get(it.accessory_unit_id) ?? 0) <= 0);
+        if (zeroUnits.length > 0) {
+            const zeroAccIds = [...new Set(zeroUnits.map(it => it.accessory_id))];
+            const { data: parents } = await supabaseAdmin
+                .from("accessories")
+                .select("id, buy_price")
+                .in("id", zeroAccIds);
+            const parentMap = new Map((parents ?? []).map((p: any) => [p.id, Math.round(Number(p.buy_price ?? 0))]));
+            for (const it of zeroUnits) {
+                modalMap.set(it.accessory_unit_id, parentMap.get(it.accessory_id) ?? 0);
+            }
+        }
+
+        // ── Insert item_outflows: SATU ROW per unit aksesoris ──
+        const rowsToInsert: any[] = accItems.map(it => {
+            const modal = modalMap.get(it.accessory_unit_id) ?? 0;
+            const base = {
+                person_name: user.name,
+                item_kind: "ACCESSORY",
+                item_ref_id: it.accessory_id,
+                item_name: it.accessory_name || "Aksesoris",
+                unit_id: it.accessory_unit_id,
+                serial_number: it.accessory_sn,
+                nominal: modal,
+                created_by: user.id,
+                created_by_name: user.name,
+                created_by_role: user.role,
+            };
+            return outflowMode === "LAIN"
+                ? {
+                    ...base,
+                    outflow_type: "LAIN",
+                    purpose: `${it.accessory_name || "Aksesoris"} - ${it.accessory_sn ?? "—"} · ${keterangan}`,
+                }
+                : {
+                    ...base,
+                    outflow_type: "KEBUTUHAN",
+                    purpose: `${it.accessory_name || "Aksesoris"} - ${it.accessory_sn ?? "—"} · Pindah ke ${laptop_name || "Laptop"} - ${laptop_sn ?? "—"}`,
+                    dest_unit_id: laptop_unit_id,
+                    dest_serial_number: laptop_sn,
+                    dest_item_name: laptop_name || "Laptop",
+                    dest_laptop_id: laptop_id,
+                };
+        });
+
+        const { data: insertedRows, error: insErr } = await supabase
+            .from("item_outflows")
+            .insert(rowsToInsert)
+            .select();
+
+        if (insErr || !insertedRows) {
+            // Insert gagal setelah klaim → balikin SEMUA unit (kompensasi).
+            await releaseClaims(accItems);
+            return NextResponse.json({ success: false, message: insErr?.message ?? "Gagal menyimpan" }, { status: 400 });
+        }
+
+        // ── KEBUTUHAN: sparepart_cost laptop += TOTAL modal semua unit ──
+        if (outflowMode === "KEBUTUHAN" && laptop_unit_id) {
+            const totalModal = accItems.reduce((s, it) => s + (modalMap.get(it.accessory_unit_id) ?? 0), 0);
+            const newSparepartCost = lapOldSparepartCost + totalModal;
+
+            console.log("[item-outflows][POST] Update sparepart_cost laptop (multi):", {
+                laptop_unit_id,
+                laptop_sn,
+                jumlah_aksesoris: accItems.length,
+                total_modal: totalModal,
+                purchase_price_tetap: lapPurchasePrice,
+                old_sparepart_cost: lapOldSparepartCost,
+                expected_new_sparepart_cost: newSparepartCost,
+            });
+
+            const { data: updatedUnit, error: updateErr } = await supabaseAdmin
+                .from("laptop_units")
+                .update({ sparepart_cost: newSparepartCost })
+                .eq("id", laptop_unit_id)
+                .select("id, sparepart_cost, purchase_price")
+                .single();
+
+            if (updateErr || !updatedUnit) {
+                console.error("[item-outflows][POST] ❌ GAGAL update sparepart_cost laptop:", {
+                    laptop_unit_id,
+                    expected_new_sparepart_cost: newSparepartCost,
+                    error: updateErr?.message,
+                });
+                // Rollback penuh: hapus semua outflow barusan + balikin semua unit
+                await supabaseAdmin.from("item_outflows").delete().in("id", (insertedRows as any[]).map((r: any) => r.id));
+                await releaseClaims(accItems);
+                return NextResponse.json(
+                    { success: false, message: `Gagal update biaya sparepart laptop: ${updateErr?.message ?? "unknown"}` },
+                    { status: 500 }
+                );
+            }
+        }
+
+        // Jurnal TIDAK dibuat instan di sini — tiap row Kebutuhan muncul sebagai
+        // draft PENDING di Jurnal Umum (buildItemOutflowKebutuhanDrafts) per unit.
+
+        // ── Activity log per row ──
+        for (const row of insertedRows as any[]) {
             await logActivity({
                 userId: user.id,
                 userName: user.name,
                 userRole: user.role,
                 action: "CREATE",
                 entity: "item_outflow",
-                entityId: lainRow.id,
-                entityLabel: purposeLain,
-                afterData: lainRow,
-            });
-
-            return NextResponse.json({ success: true, data: lainRow });
-        }
-
-        if (!laptop_unit_id || !laptop_id) {
-            return NextResponse.json({ success: false, message: "Unit laptop tujuan (SN) wajib dipilih" }, { status: 400 });
-        }
-
-        // ── Validasi unit laptop tujuan (harus aktif) — cek dulu sebelum klaim ──
-        // ✅ FIX: tambah sparepart_cost di select karena nanti kita update field INI,
-        // bukan purchase_price. Schema laptop_units punya 2 field terpisah:
-        //   - purchase_price = HARGA MODAL dasar (beli laptop awal) → TIDAK berubah
-        //   - sparepart_cost = BIAYA SPAREPART (upgrade/tambahan)   → NAMBAH DI SINI
-        // TOTAL MODAL di UI = purchase_price + sparepart_cost (computed).
-        const { data: lapUnit } = await supabaseAdmin
-            .from("laptop_units")
-            .select("id, status, purchase_price, sparepart_cost")
-            .eq("id", laptop_unit_id)
-            .single();
-        if (!lapUnit || lapUnit.status === "SOLD" || lapUnit.status === "KELUAR") {
-            return NextResponse.json({ success: false, message: "Unit laptop tujuan tidak valid / sudah keluar" }, { status: 400 });
-        }
-
-        // ── KLAIM unit aksesoris SECARA ATOMIK & PALING AWAL (anti double-give) ──
-        // Update status=KELUAR dengan guard status=TERSEDIA sekaligus, lalu CEK
-        // apakah ada baris yang ter-update. Kalau `claimed` null → unit sudah
-        // KELUAR/terpakai → berhenti SEBELUM insert outflow & SEBELUM modal
-        // ditambah. Ini akar fix bug double RAM-407: dulu insert & modal jalan
-        // lebih dulu tanpa mengecek klaim, jadi unit yang salah "TERSEDIA" bisa
-        // diambil dua kali.
-        const { data: claimed } = await supabaseAdmin
-            .from("accessory_units")
-            .update({ status: "KELUAR" })
-            .eq("id", accessory_unit_id)
-            .eq("status", "TERSEDIA")
-            .select("id, buy_price")
-            .maybeSingle();
-        if (!claimed) {
-            return NextResponse.json(
-                { success: false, message: "Unit aksesoris sudah tidak tersedia / sudah diambil" },
-                { status: 400 }
-            );
-        }
-        await recalcAccessoryParentStock(supabaseAdmin, accessory_id);
-
-        // Modal diambil dari unit yang BARU di-claim (fallback ke induk kalau 0)
-        let modal = Math.round(Number(claimed.buy_price ?? 0));
-        if (modal <= 0) {
-            const { data: accParent } = await supabaseAdmin.from("accessories").select("buy_price").eq("id", accessory_id).single();
-            modal = Math.round(Number(accParent?.buy_price ?? 0));
-        }
-
-        const purpose = `${accessory_name || "Aksesoris"} - ${accessory_sn ?? "—"} · Pindah ke ${laptop_name || "Laptop"} - ${laptop_sn ?? "—"}`;
-
-        // ── Catat pengambilan (item_outflows) ──
-        const { data, error } = await supabase
-            .from("item_outflows")
-            .insert({
-                outflow_type: "KEBUTUHAN",
-                person_name: user.name,
-                item_kind: "ACCESSORY",
-                item_ref_id: accessory_id,
-                item_name: accessory_name || "Aksesoris",
-                unit_id: accessory_unit_id,
-                serial_number: accessory_sn,
-                purpose,
-                nominal: modal,
-                dest_unit_id: laptop_unit_id,
-                dest_serial_number: laptop_sn,
-                dest_item_name: laptop_name || "Laptop",
-                dest_laptop_id: laptop_id,
-                created_by: user.id,
-                created_by_name: user.name,
-                created_by_role: user.role,
-            })
-            .select()
-            .single();
-
-        if (error) {
-            // Insert gagal SETELAH unit di-claim → balikin unit ke TERSEDIA
-            // supaya tidak "hilang" tanpa catatan (kompensasi karena Supabase
-            // REST tidak punya transaksi lintas tabel).
-            await supabaseAdmin
-                .from("accessory_units")
-                .update({ status: "TERSEDIA" })
-                .eq("id", accessory_unit_id)
-                .eq("status", "KELUAR");
-            await recalcAccessoryParentStock(supabaseAdmin, accessory_id);
-            return NextResponse.json({ success: false, message: error.message }, { status: 400 });
-        }
-
-        // ── BIAYA SPAREPART laptop tujuan BERTAMBAH (sparepart_cost += modal) ──
-        // ✅ FIX ULANG (13 Nov 2026): dulu code ini update purchase_price — SALAH TARGET!
-        // Schema laptop_units punya 2 field terpisah:
-        //   - purchase_price = HARGA MODAL dasar (beli laptop awal) → TIDAK berubah
-        //   - sparepart_cost = BIAYA SPAREPART (upgrade/tambahan)   → NAMBAH DI SINI
-        //   - TOTAL MODAL (di UI) = purchase_price + sparepart_cost (computed)
-        // Bug lama: SSD 424rb di-add ke purchase_price (HARGA MODAL berubah tanpa
-        // sebab, ATAU silent fail). Akibatnya sparepart_cost tetap 0 & modal
-        // "hilang" dari laporan. Contoh: SN 0008093 ambil SSD SATA-024 tanggal
-        // 05 Nov 2026 — modal tidak nambah 424rb.
-        const oldSparepartCost = Math.round(Number(lapUnit.sparepart_cost ?? 0));
-        const newSparepartCost = oldSparepartCost + modal;
-
-        console.log("[item-outflows][POST] Update sparepart_cost laptop:", {
-            laptop_unit_id,
-            laptop_sn,
-            purchase_price_tetap: lapUnit.purchase_price,
-            old_sparepart_cost: oldSparepartCost,
-            sparepart_modal: modal,
-            expected_new_sparepart_cost: newSparepartCost,
-            outflow_id: data.id,
-        });
-
-        const { data: updatedUnit, error: updateErr } = await supabaseAdmin
-            .from("laptop_units")
-            .update({ sparepart_cost: newSparepartCost })
-            .eq("id", laptop_unit_id)
-            .select("id, sparepart_cost, purchase_price")
-            .single();
-
-        if (updateErr || !updatedUnit) {
-            console.error("[item-outflows][POST] ❌ GAGAL update sparepart_cost laptop:", {
-                laptop_unit_id,
-                expected_new_sparepart_cost: newSparepartCost,
-                error: updateErr?.message,
-            });
-            // Rollback: hapus outflow + balikin unit aksesoris
-            await supabaseAdmin.from("item_outflows").delete().eq("id", data.id);
-            await supabaseAdmin
-                .from("accessory_units")
-                .update({ status: "TERSEDIA" })
-                .eq("id", accessory_unit_id);
-            await recalcAccessoryParentStock(supabaseAdmin, accessory_id);
-            return NextResponse.json(
-                { success: false, message: `Gagal update biaya sparepart laptop: ${updateErr?.message ?? "unknown"}` },
-                { status: 500 }
-            );
-        }
-
-        const actualNewSparepartCost = Math.round(Number(updatedUnit.sparepart_cost ?? 0));
-        if (actualNewSparepartCost !== newSparepartCost) {
-            console.warn("[item-outflows][POST] ⚠️ sparepart_cost tidak sesuai ekspektasi:", {
-                laptop_unit_id,
-                expected: newSparepartCost,
-                actual: actualNewSparepartCost,
-                diff: actualNewSparepartCost - newSparepartCost,
-            });
-        } else {
-            console.log("[item-outflows][POST] ✅ Biaya sparepart laptop berhasil update:", {
-                laptop_unit_id,
-                from: oldSparepartCost,
-                to: actualNewSparepartCost,
-                total_modal_now: Number(updatedUnit.purchase_price ?? 0) + actualNewSparepartCost,
+                entityId: row.id,
+                entityLabel: row.purpose,
+                afterData: row,
             });
         }
 
-        // Jurnal TIDAK dibuat instan di sini — entry Kebutuhan ini muncul sebagai
-        // draft PENDING di Jurnal Umum (buildItemOutflowKebutuhanDrafts), baru
-        // masuk jurnal umum setelah dikonfirmasi.
-
-        await logActivity({
-            userId: user.id,
-            userName: user.name,
-            userRole: user.role,
-            action: "CREATE",
-            entity: "item_outflow",
-            entityId: data.id,
-            entityLabel: purpose,
-            afterData: data,
-        });
-
-        return NextResponse.json({ success: true, data });
+        return NextResponse.json({ success: true, data: insertedRows });
     } catch (err) {
         console.error("[item-outflows][POST]", err);
         return NextResponse.json({ success: false, message: "Terjadi kesalahan server" }, { status: 500 });
