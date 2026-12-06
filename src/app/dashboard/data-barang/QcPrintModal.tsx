@@ -66,9 +66,6 @@ const str = (v: unknown): string | null => {
     const s = String(v).trim();
     return s === "" ? null : s;
 };
-const fmt = (n: number | null) => (n == null ? "—" : "Rp " + n.toLocaleString("id-ID"));
-const fmtDate = (iso: string | null | undefined) =>
-    iso ? new Date(iso).toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" }) : "—";
 const esc = (v: unknown): string =>
     v == null ? "" : String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -113,27 +110,6 @@ function compareBySn(a: QcPrintUnit, b: QcPrintUnit): number {
     if (sb === "") return -1;
     if (/^\d+$/.test(sa) && /^\d+$/.test(sb)) return Number(sa) - Number(sb);
     return sa.localeCompare(sb, undefined, { numeric: true });
-}
-
-// Render tes kondisi secara defensif (bentuk ConditionChecks belum pasti).
-// ⚠️ Nanti aku rapiin sesuai conditionChecks.ts + foto referensi.
-function flattenChecks(checks: unknown): Array<{ label: string; val: string }> {
-    const out: Array<{ label: string; val: string }> = [];
-    if (!checks || typeof checks !== "object") return out;
-    for (const [k, v] of Object.entries(checks as Record<string, unknown>)) {
-        if (v == null) continue;
-        if (typeof v === "boolean") out.push({ label: k, val: v ? "OK" : "Tidak" });
-        else if (typeof v === "string" || typeof v === "number") out.push({ label: k, val: String(v) });
-        else if (typeof v === "object") {
-            const parts: string[] = [];
-            for (const [sk, sv] of Object.entries(v as Record<string, unknown>)) {
-                if (sv == null) continue;
-                parts.push(typeof sv === "boolean" ? `${sk}: ${sv ? "OK" : "X"}` : `${sk}: ${String(sv)}`);
-            }
-            if (parts.length) out.push({ label: k, val: parts.join(", ") });
-        }
-    }
-    return out;
 }
 
 const chunk = <T,>(arr: T[], size: number): T[][] => {
@@ -252,10 +228,10 @@ function buildCellHtml(u: QcPrintUnit): string {
 
 // Dokumen A4 penuh: tiap halaman grid 2×2, sisa sel dibiarkan kosong.
 function buildPrintDocument(units: QcPrintUnit[]): string {
-    const pages = chunk(units, 6)
+    const pages = chunk(units, 8)
         .map((group) => {
             const cells = group.map((u) => `<div class="cell">${buildCellHtml(u)}</div>`).join("");
-            const empties = Array.from({ length: 6 - group.length })
+            const empties = Array.from({ length: 8 - group.length })
                 .map(() => `<div class="cell"></div>`)
                 .join("");
             return `<div class="page">${cells}${empties}</div>`;
@@ -269,17 +245,17 @@ function buildPrintDocument(units: QcPrintUnit[]): string {
   * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   html, body { margin: 0; padding: 0; background:#fff; font-family: Arial, Helvetica, sans-serif; color:#000; }
   .page { width: 297mm; height: 210mm; background:#fff; display: grid;
-    grid-template-columns: 1fr 1fr 1fr; grid-template-rows: 1fr 1fr;
+    grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr 1fr 1fr;
     overflow: hidden; page-break-after: always; break-after: page; }
   .page:last-child { page-break-after: auto; break-after: auto; }
-  .cell { padding: 2.3mm; background:#fff; overflow: hidden; min-width: 0; min-height: 0; }
+  .cell { padding: 1.5mm; background:#fff; overflow: hidden; min-width: 0; min-height: 0; }
   .sheet { width:100%; height:100%; background:#fff; }
   table.qc { width:100%; height:100%; border-collapse:collapse; table-layout:fixed; background:#fff; }
-  table.qc td { border:0.35mm solid #000; padding:0.3mm 1mm; font-size:6.2pt; line-height:1.05; vertical-align:middle; overflow:hidden; background:#fff; }
-  td.lbl { font-weight:800; font-size:6.6pt; background:#f3f3f3; white-space:nowrap; }
+  table.qc td { border:0.35mm solid #000; padding:0.2mm 1.2mm; font-size:7.5pt; line-height:1.05; vertical-align:middle; overflow:hidden; background:#fff; }
+  td.lbl { font-weight:800; font-size:7.5pt; background:#f3f3f3; white-space:nowrap; }
   td.val { font-weight:600; word-break:break-word; background:#fff; }
   td.minus { color:#e00000; }
-  .mk { display:block; text-align:center; font-weight:900; font-size:8.5pt; line-height:1; }
+  .mk { display:block; text-align:center; font-weight:900; font-size:9pt; line-height:1; }
   .mk.ok { color:#0a7a28; }
   .mk.no { color:#c00000; }
   .note { display:block; text-align:center; font-size:5pt; line-height:1.1; font-style:italic; color:#333; margin-top:0.4mm; word-break:break-word; white-space:normal; }
@@ -326,7 +302,7 @@ export default function QcPrintModal({ onClose }: { onClose: () => void }) {
             // ⬅️ Cek status HTTP dulu. Kalau 404 (endpoint belum ada) atau 500,
             // res.json() bisa error diam-diam. Ini bikin penyebab aslinya kebaca.
             if (!res.ok) {
-                toast.error(`Endpoint QC error ${res.status} — cek QC_DONE_ENDPOINT (baris 16)`);
+                toast.error(`Endpoint QC error ${res.status} — cek QC_DONE_ENDPOINT`);
                 setUnits([]);
                 return;
             }
@@ -421,7 +397,7 @@ export default function QcPrintModal({ onClose }: { onClose: () => void }) {
     };
 
     const selectedCount = selected.size;
-    const pageCount = Math.ceil(selectedCount / 6);
+    const pageCount = Math.ceil(selectedCount / 8);
 
     // ── Tema: modal ikut light/dark (cabang DARK = kelas asli → dark mode identik) ──
     const isDark = useIsDark();
@@ -470,8 +446,7 @@ export default function QcPrintModal({ onClose }: { onClose: () => void }) {
                 <div className="px-5 flex-shrink-0">
                     <div className={`rounded-xl border ${banner} px-3.5 py-2.5`}>
                         <p className={`text-[11px] leading-relaxed ${bannerTxt}`}>
-                            Centang satu atau beberapa laptop. Daftar <b>urut otomatis berdasarkan SN</b>. Hasil dicetak di kertas <b>A4 dibagi 6 bagian</b> (3×2) per halaman..
-                        </p>
+                            Centang satu atau beberapa laptop. Daftar <b>urut otomatis berdasarkan SN</b>. Hasil dicetak di kertas <b>A4 dibagi 8 bagian</b> (2×4) per halaman.</p>
                     </div>
                 </div>
 
@@ -592,7 +567,7 @@ export default function QcPrintModal({ onClose }: { onClose: () => void }) {
                         <div className={`flex items-center gap-2 ${tPrimary} min-w-0`}>
                             <Printer className="w-5 h-5 text-indigo-300 flex-shrink-0" />
                             <div className="min-w-0">
-                                <p className="font-bold text-sm truncate">Preview Hasil QC — 6 per A4</p>
+                                <p className="font-bold text-sm truncate">Preview Hasil QC — 8 per A4</p>
                                 <p className="text-[11px] text-gray-400">{selectedCount} laptop · {pageCount} halaman A4</p>
                             </div>
                         </div>

@@ -1,7 +1,7 @@
 // src/app/api/service/[id]/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { verifyToken } from "@/lib/auth";
-import { SERVICE_VIEW_ROLES, SERVICE_TEKNISI_ROLES, expandRolesWithParents, hasAnyRole } from "@/lib/permissions";
+import { SERVICE_VIEW_ROLES, SERVICE_TEKNISI_ROLES, SERVICE_CREATE_ROLES, expandRolesWithParents, hasAnyRole } from "@/lib/permissions";
 import { createClient } from "@supabase/supabase-js";
 import type { ServiceStatus } from "@/types/service";
 import { recordOutflow } from "@/lib/accessoryOutflow";
@@ -608,6 +608,62 @@ export async function PATCH(
       newStatus = oldStatus;
       updatePayload = { estimasi_harga: Math.round(Number(estimasi_harga)) };
       logCatatan = `Estimasi biaya diperbarui: Rp ${Math.round(Number(estimasi_harga)).toLocaleString("id-ID")}`;
+      break;
+    }
+
+    //  NEW — Edit data formulir servis (nama, HP, laptop, keluhan, dll).
+    //  Boleh KAPAN SAJA termasuk status DONE/GAGAL. TIDAK mengubah status
+    //  perbaikan maupun data pembayaran — murni perbaikan data input.
+    case "edit": {
+      if (!hasAnyRole(getEffectiveRoles(user), SERVICE_CREATE_ROLES))
+        return NextResponse.json({ success: false, message: "Forbidden" }, { status: 403 });
+
+      const trimStr = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+      const namaEdit = trimStr(body.nama);
+      const noHpEdit = trimStr(body.no_hp);
+      const typeLaptopEdit = trimStr(body.type_laptop);
+      const keluhanEdit = trimStr(body.keluhan);
+
+      //  Validasi field wajib — konsisten dengan POST /api/service
+      if (!namaEdit || !noHpEdit || !typeLaptopEdit || !keluhanEdit)
+        return NextResponse.json({ success: false, message: "Nama, No HP, Type Laptop, dan Keluhan wajib diisi." }, { status: 400 });
+
+      //  Cabang — fail-safe ke UTAMA kalau bukan JOGJA (sama seperti POST)
+      const branchEdit = body.branch === "JOGJA" ? "JOGJA" : "UTAMA";
+
+      newStatus = oldStatus; //  status TIDAK berubah
+      updatePayload = {
+        nama: namaEdit,
+        no_hp: noHpEdit,
+        alamat: trimStr(body.alamat) || null,
+        type_laptop: typeLaptopEdit,
+        cpu: trimStr(body.cpu) || null,
+        ram: trimStr(body.ram) || null,
+        storage: trimStr(body.storage) || null,
+        kelengkapan: trimStr(body.kelengkapan) || null,
+        keluhan: keluhanEdit,
+        hasil_analisa: trimStr(body.hasil_analisa) || null,
+        branch: branchEdit,
+      };
+      logCatatan = "Data servis diperbarui (edit)";
+
+      //  NEW — Edit pembayaran (opsional). HANYA admin & HANYA kalau order sudah
+      //  punya catatan pembayaran. Tidak mengubah status servis & tidak menyentuh
+      //  foto bukti. Untuk LUNAS, total_tagihan ikut nominal (sisa = 0); DP dibiarkan.
+      const canEditPayment = hasAnyRole(getEffectiveRoles(user), ["ADMIN", "PROGRAMMER", "ASISTEN_CEO"]);
+      if (body.edit_payment === true && canEditPayment && current.payment_confirmed_at != null) {
+        const amt = Math.round(Number(body.payment_amount));
+        if (!Number.isFinite(amt) || amt < 0)
+          return NextResponse.json({ success: false, message: "Nominal pembayaran tidak valid" }, { status: 400 });
+        updatePayload = {
+          ...updatePayload,
+          payment_amount: amt,
+          payment_method: trimStr(body.payment_method) || "CASH",
+          payment_note: trimStr(body.payment_note) || null,
+          ...(current.payment_status === "DP" ? {} : { total_tagihan: amt }),
+        };
+        logCatatan = `${logCatatan} · payment → Rp ${amt.toLocaleString("id-ID")}`;
+      }
       break;
     }
 
