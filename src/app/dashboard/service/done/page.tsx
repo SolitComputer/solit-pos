@@ -9,10 +9,11 @@ import ServiceCicilanModal from "@/components/service/ServiceCicilanModal";
 import ServiceSparepartDialog from "@/components/service/ServiceSparepartDialog"; //  NEW
 import ServicePriceDialog from "@/components/service/ServicePriceDialog"; //  NEW — dipakai tombol Estimasi
 import ServicePrepaymentModal from "@/components/service/ServicePrepaymentModal"; //  NEW — Bayar di muka
+import ServiceFormModal from "@/components/service/ServiceFormModal"; //  NEW — Edit data servis
 import { useAuthUser } from "@/hooks/useAuthUser"; //  NEW — cek role admin utk nominal sparepart
 import type { ServiceOrder, ServiceStatus } from "@/types/service";
 import DashboardLayout from "@/components/layout/DashboardLayout";
-import { SERVICE_WARNING_ROLES } from "@/lib/permissions";
+import { SERVICE_WARNING_ROLES, SERVICE_CREATE_ROLES } from "@/lib/permissions";
 
 //  CHANGED — Data Services = SEMUA order yang belum tuntas diambil/dibatalkan
 const DONE_STATUSES: ServiceStatus[] = [
@@ -176,6 +177,13 @@ const IconClock = () => (
 const IconPart = () => ( //  NEW
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
     <path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.7 2.7-2-2z" />
+  </svg>
+);
+
+const IconEdit = () => ( //  NEW — tombol Edit data servis
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+    <path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
   </svg>
 );
 
@@ -669,6 +677,7 @@ export default function DonePage() {
   const { user } = useAuthUser(); //  NEW
   const userRoles = user?.roles ?? (user?.role ? [user.role] : []); //  NEW
   const isAdmin = userRoles.some(r => ["ADMIN", "PROGRAMMER", "ASISTEN_CEO"].includes(r)); //  NEW
+  const canEdit = userRoles.some(r => (SERVICE_CREATE_ROLES as string[]).includes(r)); //  NEW — boleh edit data servis
   const canWarn = userRoles.some(r => (SERVICE_WARNING_ROLES as string[]).includes(r)); //  NEW — boleh beri/hapus penanda
   //  CHANGED (2026-11-14) — Hapus sparepart kini HANYA admin. CS dikeluarkan
   //  biar pembatalan sparepart & jurnal reversal sepenuhnya dikontrol admin.
@@ -687,6 +696,7 @@ export default function DonePage() {
   const [sparepartOrder, setSparepartOrder] = useState<ServiceOrder | null>(null); //  NEW — popup Sparepart
   const [estimasiOrder, setEstimasiOrder] = useState<ServiceOrder | null>(null); //  NEW — popup Estimasi
   const [prepaymentOrder, setPrepaymentOrder] = useState<ServiceOrder | null>(null); //  NEW — popup Bayar di muka
+  const [editOrder, setEditOrder] = useState<ServiceOrder | null>(null); //  NEW — popup Edit data servis
   const [estimasiChoice, setEstimasiChoice] = useState<ServiceOrder | null>(null); //  NEW — popup pilih Estimasi / Garansi
   const [pickupChoice, setPickupChoice] = useState<PickupChoiceState>({ open: false, order: null });
   const [search, setSearch] = useState(""); //  NEW — searchbar
@@ -966,6 +976,12 @@ export default function DonePage() {
     const actions: ActionItem[] = [
       { key: "sparepart", label: "Sparepart", color: "indigo", icon: <IconPart />, onClick: () => setSparepartOrder(o) },
     ];
+
+    //  NEW — Edit data servis. Selalu ada (termasuk status Selesai/DONE & Gagal),
+    //  tidak mengubah status/pembayaran. Hanya untuk role yang boleh buat servis.
+    if (canEdit) {
+      actions.push({ key: "edit", label: "Edit", color: "slate", icon: <IconEdit />, onClick: () => setEditOrder(o) });
+    }
 
     const sudahBayar = o.payment_status === "LUNAS" && !!o.payment_confirmed_at;
 
@@ -1476,13 +1492,21 @@ export default function DonePage() {
           onCancel={() => setEstimasiOrder(null)}
           onConfirm={handleEstimasiConfirm}
         />
-
         {/*  NEW — Bayar di muka (Lunas / DP) */}
         <ServicePrepaymentModal
           open={!!prepaymentOrder}
           order={prepaymentOrder}
           onClose={() => setPrepaymentOrder(null)}
           onConfirm={handlePrepaymentConfirm}
+        />
+
+        {/*  NEW — Edit data servis (reuse ServiceFormModal dalam mode edit) */}
+        <ServiceFormModal
+          open={!!editOrder}
+          editOrder={editOrder}
+          canEditPayment={isAdmin}
+          onClose={() => setEditOrder(null)}
+          onSuccess={() => { setEditOrder(null); showToast(" Data servis berhasil diperbarui."); refresh(); }}
         />
 
         {/*  NEW — Chooser: Estimasi Bayar / Klaim Garansi */}

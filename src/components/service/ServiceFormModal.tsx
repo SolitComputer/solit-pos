@@ -1,13 +1,38 @@
 "use client";
 // src/components/service/ServiceFormModal.tsx
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRegisterOverlay } from "@/contexts/OverlayContext";
+
+// Target edit — dibuat longgar (semua opsional) supaya objek ServiceOrder penuh
+// tetap bisa dioper langsung tanpa bentrok tipe.
+export interface ServiceEditTarget {
+  id: string;
+  nama?: string | null;
+  no_hp?: string | null;
+  alamat?: string | null;
+  type_laptop?: string | null;
+  cpu?: string | null;
+  ram?: string | null;
+  storage?: string | null;
+  kelengkapan?: string | null;
+  keluhan?: string | null;
+  hasil_analisa?: string | null;
+  branch?: string | null;
+  //  NEW — field pembayaran (buat mode edit payment)
+  payment_amount?: number | null;
+  payment_method?: string | null;
+  payment_note?: string | null;
+  payment_status?: string | null;
+  payment_confirmed_at?: string | null; //  NEW — penanda "sudah ada catatan pembayaran"
+}
 
 interface ServiceFormModalProps {
   open: boolean;
   onClose: () => void;
   onSuccess: () => void;
+  editOrder?: ServiceEditTarget | null; // ← kalau diisi → modal jadi mode EDIT
+  canEditPayment?: boolean; //  NEW — izinkan edit pembayaran (admin)
 }
 
 const EMPTY_FORM = {
@@ -50,14 +75,56 @@ const FIELDS: Array<{
   { key: "hasil_analisa", label: "Diagnosa Sementara",  type: "textarea", placeholder: "Opsional — bisa diisi teknisi nanti", cols: 2 },
 ];
 
-export default function ServiceFormModal({ open, onClose, onSuccess }: ServiceFormModalProps) {
+export default function ServiceFormModal({ open, onClose, onSuccess, editOrder, canEditPayment }: ServiceFormModalProps) {
   useRegisterOverlay(open);
+  const isEdit = !!editOrder;
+  //  NEW — payment cuma bisa diedit kalau: mode edit + role admin + order sudah ada pembayaran
+  //  CHANGED — pakai payment_confirmed_at, bukan nominal > 0, supaya order Klaim
+  //  Garansi (Rp 0) juga bisa diedit jadi berbayar (dan sebaliknya).
+  const canPay = isEdit && !!canEditPayment && !!editOrder?.payment_confirmed_at;
   const [form, setForm] = useState<FormData>(EMPTY_FORM);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
   // Step 1: preview / konfirmasi
   const [step, setStep] = useState<"form" | "confirm">("form");
+
+  //  NEW — state pembayaran (mode edit). amount disimpan sebagai string angka mentah.
+  const [pay, setPay] = useState<{ amount: string; method: string; note: string }>({
+    amount: "", method: "CASH", note: "",
+  });
+
+  // Prefill form saat modal dibuka. Mode edit → isi dari editOrder,
+  // mode tambah → reset ke EMPTY_FORM. Jalan tiap `open`/`editOrder` berubah.
+  useEffect(() => {
+    if (!open) return;
+    if (editOrder) {
+      setForm({
+        nama: editOrder.nama ?? "",
+        no_hp: editOrder.no_hp ?? "",
+        alamat: editOrder.alamat ?? "",
+        type_laptop: editOrder.type_laptop ?? "",
+        cpu: editOrder.cpu ?? "",
+        ram: editOrder.ram ?? "",
+        storage: editOrder.storage ?? "",
+        kelengkapan: editOrder.kelengkapan ?? "",
+        keluhan: editOrder.keluhan ?? "",
+        hasil_analisa: editOrder.hasil_analisa ?? "",
+        branch: editOrder.branch === "JOGJA" ? "JOGJA" : "UTAMA",
+      });
+      //  NEW — prefill payment buat mode edit
+      setPay({
+        amount: editOrder.payment_amount != null ? String(editOrder.payment_amount) : "",
+        method: editOrder.payment_method || "CASH",
+        note: editOrder.payment_note || "",
+      });
+    } else {
+      setForm(EMPTY_FORM);
+      setPay({ amount: "", method: "CASH", note: "" });
+    }
+    setStep("form");
+    setError("");
+  }, [open, editOrder]);
 
   if (!open) return null;
 
@@ -79,11 +146,28 @@ export default function ServiceFormModal({ open, onClose, onSuccess }: ServiceFo
     setLoading(true);
     setError("");
     try {
-      const res = await fetch("/api/service", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
-      });
+      const res = await fetch(
+        editOrder ? `/api/service/${editOrder.id}` : "/api/service",
+        {
+          method: editOrder ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          // Mode edit kirim action "edit"; mode tambah kirim form apa adanya.
+          body: JSON.stringify(
+            editOrder
+              ? {
+                  action: "edit",
+                  ...form,
+                  ...(canPay ? {
+                    edit_payment: true,
+                    payment_amount: Number(pay.amount || 0),
+                    payment_method: pay.method,
+                    payment_note: pay.note,
+                  } : {}),
+                }
+              : form
+          ),
+        }
+      );
       const json = await res.json();
       if (!json.success) throw new Error(json.message);
       setForm(EMPTY_FORM);
@@ -120,11 +204,13 @@ export default function ServiceFormModal({ open, onClose, onSuccess }: ServiceFo
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
           <div>
             <h2 className="text-base font-bold text-[#1a1a2e]">
-              {step === "form" ? "Buat Formulir Servis" : "Konfirmasi Formulir"}
+              {step === "form"
+                ? (isEdit ? "Edit Data Servis" : "Buat Formulir Servis")
+                : (isEdit ? "Konfirmasi Perubahan" : "Konfirmasi Formulir")}
             </h2>
             <p className="text-xs text-gray-400 mt-0.5">
               {step === "form"
-                ? "Isi data pelanggan dan laptop yang akan diservis"
+                ? (isEdit ? "Perbarui data pelanggan / laptop yang salah atau berubah" : "Isi data pelanggan dan laptop yang akan diservis")
                 : "Periksa kembali data sebelum menyimpan"}
             </p>
           </div>
@@ -239,6 +325,54 @@ export default function ServiceFormModal({ open, onClose, onSuccess }: ServiceFo
                   />
                 </div>
               ))}
+
+              {/*  NEW — Edit Pembayaran (admin, mode edit, order sudah ada pembayaran) */}
+              {canPay && (
+                <>
+                  <div className="col-span-2 pt-2">
+                    <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-3">
+                      Pembayaran
+                    </p>
+                  </div>
+                  <div className="col-span-1">
+                    <label className="block text-xs font-semibold text-gray-600 mb-1">Nominal</label>
+                    <input
+                      inputMode="numeric"
+                      value={pay.amount ? Number(pay.amount).toLocaleString("id-ID") : ""}
+                      onChange={e => setPay(p => ({ ...p, amount: e.target.value.replace(/\D/g, "") }))}
+                      placeholder="0"
+                      className="w-full px-3 py-2 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1a1a2e]/20 focus:border-[#1a1a2e] transition placeholder:text-gray-300"
+                    />
+                  </div>
+                  <div className="col-span-1">
+                    <label className="block text-xs font-semibold text-gray-600 mb-1">Metode</label>
+                    <select
+                      value={pay.method}
+                      onChange={e => setPay(p => ({ ...p, method: e.target.value }))}
+                      className="w-full px-3 py-2 text-sm border border-gray-200 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-[#1a1a2e]/20 focus:border-[#1a1a2e] transition"
+                    >
+                      <option value="CASH">Cash / Tunai</option>
+                      <option value="TRANSFER">Transfer Bank</option>
+                      <option value="QRIS">QRIS</option>
+                    </select>
+                  </div>
+                  <div className="col-span-2">
+                    <label className="block text-xs font-semibold text-gray-600 mb-1">Catatan Pembayaran</label>
+                    <input
+                      type="text"
+                      value={pay.note}
+                      onChange={e => setPay(p => ({ ...p, note: e.target.value }))}
+                      placeholder="Opsional"
+                      className="w-full px-3 py-2 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1a1a2e]/20 focus:border-[#1a1a2e] transition placeholder:text-gray-300"
+                    />
+                  </div>
+                  {editOrder?.payment_status === "DP" && (
+                    <div className="col-span-2 -mt-1">
+                      <p className="text-[11px] text-amber-600">Order status DP — ubah nominal di sini hanya memperbarui jumlah yang sudah dibayar; total tagihan & sisa tidak diubah.</p>
+                    </div>
+                  )}
+                </>
+              )}
             </div>
           ) : (
             /* STEP 2: Konfirmasi */
@@ -262,6 +396,13 @@ export default function ServiceFormModal({ open, onClose, onSuccess }: ServiceFo
                 { label: "Keluhan", value: form.keluhan },
                 { label: "Diagnosa Sementara", value: form.hasil_analisa || "—" },
               ]} />
+              {canPay && (
+                <ConfirmSection title="Pembayaran" rows={[
+                  { label: "Nominal", value: pay.amount ? `Rp ${Number(pay.amount).toLocaleString("id-ID")}` : "Rp 0" },
+                  { label: "Metode", value: pay.method },
+                  { label: "Catatan", value: pay.note || "—" },
+                ]} />
+              )}
             </div>
           )}
 
@@ -302,7 +443,7 @@ export default function ServiceFormModal({ open, onClose, onSuccess }: ServiceFo
                   <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"/>
                 </svg>
               )}
-              {loading ? "Menyimpan..." : " Simpan Formulir"}
+              {loading ? "Menyimpan..." : (isEdit ? " Simpan Perubahan" : " Simpan Formulir")}
             </button>
           )}
         </div>
