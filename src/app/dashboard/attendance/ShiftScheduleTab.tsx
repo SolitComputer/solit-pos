@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { pickSchedule, SHIFT_DEFAULTS, type ShiftScheduleRow } from "@/lib/shiftSchedule";
-import { AlertTriangle, Clock, Sunrise, Sunset, type LucideIcon } from "lucide-react";
+import { AlertTriangle, Clock, Search, Sunrise, Sunset, type LucideIcon } from "lucide-react";
 
 type UserInfo = { id: string; name: string; role: string; shift?: "PAGI" | "SORE" | null };
 
@@ -42,6 +42,7 @@ export function ShiftScheduleTab({
   const [error, setError] = useState("");
 
   const [search, setSearch] = useState("");
+  const [scheduleSearch, setScheduleSearch] = useState(""); // ✅ NEW — cari jadwal aktif by nama
   const [selectedUsers, setSelectedUsers] = useState<string[]>([]);
   const [range, setRange] = useState<{ start: string | null; end: string | null }>({ start: null, end: null });
   const [days, setDays] = useState<number[]>(ALL_DAYS);
@@ -101,6 +102,26 @@ export function ShiftScheduleTab({
     }
     return out;
   }, [range, days, calYear, calMonth, dim]);
+
+  // ✅ NEW — daftar nama karyawan yang sedang dipilih (buat ditampilkan di Preview)
+  const selectedNames = useMemo(
+    () =>
+      selectedUsers
+        .map(id => ({ id, name: userById[id]?.name }))
+        .filter((u): u is { id: string; name: string } => !!u.name),
+    [selectedUsers, userById]
+  );
+
+  // ✅ NEW — jadwal aktif yang sudah diurutkan + difilter by nama karyawan
+  const filteredSchedules = useMemo(() => {
+    const sorted = [...schedules].sort((a, b) => a.start_date.localeCompare(b.start_date));
+    const q = scheduleSearch.trim().toLowerCase();
+    if (!q) return sorted;
+    return sorted.filter(s => {
+      const nm = ((s as any).users?.name ?? userById[s.user_id]?.name ?? "").toLowerCase();
+      return nm.includes(q);
+    });
+  }, [schedules, scheduleSearch, userById]);
 
   // ── Actions ────────────────────────────────────────────────────────────────
   const clickDay = (d: number) => {
@@ -542,6 +563,19 @@ export function ShiftScheduleTab({
               );
             })}
           </div>
+                 {/* ✅ NEW — nama karyawan yang dipilih, biar kelihatan siapa aja */}
+          <p className="text-[9px] font-black text-violet-700/60 uppercase tracking-wide mb-1.5">
+            Karyawan terpilih
+          </p>
+          <div className="flex flex-wrap gap-1 mb-3 max-h-20 overflow-y-auto">
+            {selectedNames.map(u => (
+              <span key={u.id} className="text-[9px] font-black bg-white text-violet-700 border border-violet-200 px-2 py-0.5 rounded-lg">
+                {u.name}
+              </span>
+            ))}
+          </div>
+
+          <p className="text-[9px] font-black text-violet-700/60 uppercase tracking-wide mb-1.5">Tanggal kena</p>
           <div className="flex flex-wrap gap-1 mb-3 max-h-16 overflow-y-auto">
             {affectedDates.slice(0, 24).map(dk => (
               <span key={dk} className="text-[9px] font-black bg-white text-violet-600 border border-violet-200 px-2 py-0.5 rounded-lg">
@@ -568,10 +602,37 @@ export function ShiftScheduleTab({
 
       {/* ══ Jadwal aktif ══ */}
       <section>
-        <p className="text-[11px] font-black text-gray-500 uppercase tracking-wide mb-3">
+           <p className="text-[11px] font-black text-gray-500 uppercase tracking-wide mb-3">
           Jadwal Aktif Bulan Ini
           <span className="ml-2 text-violet-600 normal-case">· {schedules.length}</span>
+          {scheduleSearch.trim() && (
+            <span className="ml-1 text-gray-400 normal-case">({filteredSchedules.length} cocok)</span>
+          )}
         </p>
+
+        {/* ✅ NEW — search jadwal yang sudah di-set, by nama karyawan */}
+        {schedules.length > 0 && (
+          <div className="relative mb-3">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-300 pointer-events-none" />
+            <input
+              type="text"
+              value={scheduleSearch}
+              onChange={e => setScheduleSearch(e.target.value)}
+              placeholder="Cari nama karyawan yang sudah di-set..."
+              className="w-full h-10 border border-gray-200 rounded-xl pl-9 pr-9 text-sm bg-gray-50 focus:outline-none focus:ring-2 focus:ring-violet-400/20"
+            />
+            {scheduleSearch && (
+              <button
+                type="button"
+                onClick={() => setScheduleSearch("")}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-300 hover:text-red-500 font-black text-sm"
+                title="Reset pencarian"
+              >
+                ×
+              </button>
+            )}
+          </div>
+        )}
 
         {schedules.length === 0 ? (
           <div className="py-10 text-center bg-gray-50 rounded-2xl border border-gray-100">
@@ -579,11 +640,23 @@ export function ShiftScheduleTab({
             <p className="text-[11px] text-gray-400 font-semibold mt-2">Belum ada jadwal shift khusus</p>
             <p className="text-[10px] text-gray-300 mt-0.5">Semua karyawan pakai shift default</p>
           </div>
+          ) : filteredSchedules.length === 0 ? (
+          <div className="py-8 text-center bg-gray-50 rounded-2xl border border-gray-100">
+            <Search size={22} className="opacity-30 mx-auto" />
+            <p className="text-[11px] text-gray-400 font-semibold mt-2">
+              Tidak ada jadwal cocok untuk "{scheduleSearch}"
+            </p>
+            <button
+              type="button"
+              onClick={() => setScheduleSearch("")}
+              className="text-[10px] font-black text-violet-600 hover:text-violet-800 mt-1.5"
+            >
+              Reset pencarian
+            </button>
+          </div>
         ) : (
           <div className="space-y-2">
-            {[...schedules]
-              .sort((a, b) => a.start_date.localeCompare(b.start_date))
-              .map(s => {
+            {filteredSchedules.map(s => {
                const dows = s.days_of_week ?? ALL_DAYS;
                 const everyDay = dows.length === 7;
                 const custom = s.open_hour != null;
