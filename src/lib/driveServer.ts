@@ -176,13 +176,13 @@ export async function collectSubtree(rootFolderId: string) {
 // ── Drive Divisi ─────────────────────────────────────────────────────────────
 export interface DivisionRow {
   id: string; slug: string; name: string;
-  info_youtube_url: string | null; manage_role: string | null;
+  info_youtube_url: string | null; info_note: string | null; manage_role: string | null;
 }
 
 export async function getDivisionById(divisionId: string): Promise<DivisionRow | null> {
   const res = await supabaseAdmin
     .from("drive_divisions")
-    .select("id, slug, name, info_youtube_url, manage_role")
+    .select("id, slug, name, info_youtube_url, info_note, manage_role")
     .eq("id", divisionId)
     .maybeSingle();
   return (res.data as DivisionRow | null) ?? null;
@@ -212,7 +212,7 @@ export async function resolveDivisionAccess(divisionId: string, userId: string, 
 export async function getAccessibleDivisions(userId: string, roles: string[]) {
   const all = await supabaseAdmin
     .from("drive_divisions")
-    .select("id, slug, name, info_youtube_url, manage_role")
+    .select("id, slug, name, info_youtube_url, info_note, manage_role")
     .order("name", { ascending: true });
   const divisions = (all.data as DivisionRow[] | null) ?? [];
   if (divisions.length === 0) return [];

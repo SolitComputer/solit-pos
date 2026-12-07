@@ -29,7 +29,7 @@ async function getHandler(req: NextRequest, ctx: any, user: AuthUser) {
 
     let fq = supabaseAdmin
       .from("drive_folders")
-      .select("id, owner_id, parent_id, name, is_public, pin_hash, division_id, info_youtube_url, linked_laptop_id, linked_laptop_label, created_at, updated_at")
+      .select("id, owner_id, parent_id, name, is_public, pin_hash, division_id, info_youtube_url, info_note, linked_laptop_id, linked_laptop_label, created_at, updated_at")
       .eq("division_id", divisionId)
       .is("deleted_at", null);
     fq = folderId ? fq.eq("parent_id", folderId) : fq.is("parent_id", null);
@@ -38,19 +38,67 @@ async function getHandler(req: NextRequest, ctx: any, user: AuthUser) {
 
     let xq = supabaseAdmin
       .from("drive_files")
-      .select("id, owner_id, folder_id, name, mime_type, size_bytes, kind, content, created_at, updated_at")
+      .select("id, owner_id, folder_id, name, mime_type, size_bytes, kind, content, approval_status, approved_by_name, approved_at, created_at, updated_at")
       .eq("division_id", divisionId)
       .is("deleted_at", null);
     xq = folderId ? xq.eq("folder_id", folderId) : xq.is("folder_id", null);
     const { data: fileRows, error: xErr } = await xq.order("name", { ascending: true });
     if (xErr) throw new Error(xErr.message);
 
+    // ── Rollup status approval per folder campaign (cuma di level root) ──
+    // foto = folder "Mentahan Foto Produk"; edit = channel lain (WA/IG/E-com/dll)
+    const MENTAHAN = "Mentahan Foto Produk";
+    const statusByCampaign: Record<string, { foto: string; edit: string }> = {};
+    if (!folderId && (folderRows ?? []).length > 0) {
+      const campaignIds = (folderRows ?? []).map((f: any) => f.id);
+      const { data: chRows } = await supabaseAdmin
+        .from("drive_folders")
+        .select("id, parent_id, name")
+        .eq("division_id", divisionId)
+        .is("deleted_at", null)
+        .in("parent_id", campaignIds);
+      const channels = chRows ?? [];
+      const channelIds = channels.map((c: any) => c.id);
+
+      const approvalByFolder: Record<string, string[]> = {};
+      if (channelIds.length > 0) {
+        const { data: chFiles } = await supabaseAdmin
+          .from("drive_files")
+          .select("folder_id, approval_status")
+          .eq("division_id", divisionId)
+          .is("deleted_at", null)
+          .eq("kind", "file")
+          .in("folder_id", channelIds);
+        for (const cf of chFiles ?? []) {
+          (approvalByFolder[cf.folder_id] ??= []).push(cf.approval_status ?? "pending");
+        }
+      }
+
+      const rollup = (arr: string[]): string => {
+        if (arr.length === 0) return "empty";
+        return arr.every((s) => s === "approved") ? "approved" : "pending";
+      };
+
+      for (const cid of campaignIds) {
+        const mine = channels.filter((c: any) => c.parent_id === cid);
+        const foto: string[] = [];
+        const edit: string[] = [];
+        for (const ch of mine) {
+          const st = approvalByFolder[ch.id] ?? [];
+          if (ch.name === MENTAHAN) foto.push(...st);
+          else edit.push(...st);
+        }
+        statusByCampaign[cid] = { foto: rollup(foto), edit: rollup(edit) };
+      }
+    }
+
     const folders = (folderRows ?? []).map((f: any) => ({
       id: f.id, owner_id: f.owner_id, parent_id: f.parent_id, name: f.name,
       is_public: f.is_public, has_pin: !!f.pin_hash,
-      division_id: f.division_id, info_youtube_url: f.info_youtube_url,
+      division_id: f.division_id, info_youtube_url: f.info_youtube_url, info_note: f.info_note,
       linked_laptop_id: f.linked_laptop_id, linked_laptop_label: f.linked_laptop_label,
       created_at: f.created_at, updated_at: f.updated_at,
+      status: statusByCampaign[f.id] ?? null,
     }));
 
     return NextResponse.json({
