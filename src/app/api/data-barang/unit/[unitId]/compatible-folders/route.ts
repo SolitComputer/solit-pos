@@ -77,7 +77,9 @@ async function getHandler(_req: NextRequest, props: Props, _user: AuthUser) {
       let matchQuery = supabaseAdmin
         .from("laptops")
         .select("id, device_type, category, laptop_name, brand, cpu, ram, storage, gpu, display, selling_price, grade")
-        .ilike("category", lapUnit!.category ?? "")
+        // Kategori NULL-tolerant: folder tanpa kategori (null) tetap dianggap cocok,
+        // konsisten dgn move/route.ts yang skip cek kategori kalau folder null.
+        .or(`category.ilike."${(lapUnit!.category ?? "").replace(/"/g, "")}",category.is.null`)
         .eq("laptop_name", lapUnit!.name) // nama folder non-kosong selalu terisi
         .eq("selling_price", lapUnit!.selling_price ?? 0) // harga strict (Opsi A)
         .is("archived_at", null);
@@ -93,9 +95,14 @@ async function getHandler(_req: NextRequest, props: Props, _user: AuthUser) {
         matchQuery = matchQuery.eq("gpu", lapUnit!.gpu);
       }
 
-      // Grade: tolerate NULL==NULL (treated as match)
-      if (lapUnit!.grade !== null) matchQuery = matchQuery.eq("grade", lapUnit!.grade);
-      else matchQuery = matchQuery.is("grade", null);
+      // Grade NULL-tolerant: unit grade "A" boleh masuk folder yang grade-nya
+      // belum di-set (NULL) — konsisten dgn move/route.ts yg skip cek grade kalau
+      // folder null. (Grade disimpan per-unit; folder sering NULL walau unitnya A.)
+      if (lapUnit!.grade !== null) {
+        matchQuery = matchQuery.or(`grade.eq.${lapUnit!.grade},grade.is.null`);
+      } else {
+        matchQuery = matchQuery.is("grade", null);
+      }
 
       const { data: matching } = await matchQuery;
 
@@ -120,7 +127,8 @@ async function getHandler(_req: NextRequest, props: Props, _user: AuthUser) {
     let matchQuery = supabaseAdmin
       .from("accessories")
       .select("id, device_type, category, name, brand, spec, sell_price, grade")
-      .ilike("category", accUnit!.category ?? "")
+      // Kategori NULL-tolerant (sama seperti laptop).
+      .or(`category.ilike."${(accUnit!.category ?? "").replace(/"/g, "")}",category.is.null`)
       .eq("name", accUnit!.name)
       .eq("sell_price", accUnit!.sell_price ?? 0)
       .is("archived_at", null);
@@ -131,8 +139,11 @@ async function getHandler(_req: NextRequest, props: Props, _user: AuthUser) {
       matchQuery = val !== null ? matchQuery.eq(col, val) : matchQuery.is(col, null);
     }
 
-    if (accUnit!.grade !== null) matchQuery = matchQuery.eq("grade", accUnit!.grade);
-    else matchQuery = matchQuery.is("grade", null);
+    if (accUnit!.grade !== null) {
+      matchQuery = matchQuery.or(`grade.eq.${accUnit!.grade},grade.is.null`);
+    } else {
+      matchQuery = matchQuery.is("grade", null);
+    }
 
     const { data: matching } = await matchQuery;
 
