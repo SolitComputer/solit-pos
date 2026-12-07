@@ -195,7 +195,7 @@ function tesMark(checks: unknown, label: string): string {
     return mark + noteHtml;
 }
 
-// ─── Satu lembar QC (A6 = 1/4 A4) — layout tabel sesuai foto referensi ──
+// ─── Satu lembar QC (1/8 A4, grid 2×4) — layout tabel sesuai foto referensi ──
 function buildCellHtml(u: QcPrintUnit): string {
     const t = (label: string) => tesMark(u.condition_checks, label); // ✓ / ✗ / kosong 
     const v = (x: unknown) => esc(x == null || x === "" ? "" : String(x));
@@ -226,7 +226,7 @@ function buildCellHtml(u: QcPrintUnit): string {
   </div>`;
 }
 
-// Dokumen A4 penuh: tiap halaman grid 2×2, sisa sel dibiarkan kosong.
+// Dokumen A4 penuh: tiap halaman grid 2×4 (8 lembar), sisa sel dibiarkan kosong.
 function buildPrintDocument(units: QcPrintUnit[]): string {
     const pages = chunk(units, 8)
         .map((group) => {
@@ -251,11 +251,11 @@ function buildPrintDocument(units: QcPrintUnit[]): string {
   .cell { padding: 1.5mm; background:#fff; overflow: hidden; min-width: 0; min-height: 0; }
   .sheet { width:100%; height:100%; background:#fff; }
   table.qc { width:100%; height:100%; border-collapse:collapse; table-layout:fixed; background:#fff; }
-  table.qc td { border:0.35mm solid #000; padding:0.2mm 1.2mm; font-size:7.5pt; line-height:1.05; vertical-align:middle; overflow:hidden; background:#fff; }
-  td.lbl { font-weight:800; font-size:7.5pt; background:#f3f3f3; white-space:nowrap; }
+  table.qc td { border:0.35mm solid #000; padding:0.2mm 1.2mm; font-size:6.5pt; line-height:1.05; vertical-align:middle; overflow:hidden; background:#fff; }
+  td.lbl { font-weight:800; font-size:6.5pt; background:#f3f3f3; white-space:nowrap; }
   td.val { font-weight:600; word-break:break-word; background:#fff; }
   td.minus { color:#e00000; }
-  .mk { display:block; text-align:center; font-weight:900; font-size:9pt; line-height:1; }
+  .mk { display:block; text-align:center; font-weight:900; font-size:8pt; line-height:1; }
   .mk.ok { color:#0a7a28; }
   .mk.no { color:#c00000; }
   .note { display:block; text-align:center; font-size:5pt; line-height:1.1; font-style:italic; color:#333; margin-top:0.4mm; word-break:break-word; white-space:normal; }
@@ -315,10 +315,6 @@ export default function QcPrintModal({ onClose }: { onClose: () => void }) {
                 if (Array.isArray(o.data)) rawList = o.data;
                 else if (Array.isArray(o.units)) rawList = o.units;
             }
-
-            // 🔎 DEBUG (silent) — buka Console (F12) kalau ✓/✗ masih kosong.
-            console.log("[QC DEBUG] condition_checks semua unit:",
-                (rawList as Record<string, unknown>[]).map((r) => ({ sn: r.serial_number, cc: r.condition_checks })));
 
             // Endpoint kebaca tapi 0 data → berarti masalah filter/status di backend,
             // bukan koneksi. Bedanya penting buat debugging.
