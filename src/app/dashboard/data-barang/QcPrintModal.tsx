@@ -44,6 +44,7 @@ export interface QcPrintUnit {
     condition_checks?: ConditionChecks | null;
     created_at?: string | null;
     qc_printed_at?: string | null; // ⬅️ penanda: hasil QC unit ini sudah dicetak
+    qc_tested_by?: string | null;  // ⬅️ nama orang yang nyimpen tes kondisi
     laptop: {
         laptop_name: string | null;
         brand: string | null;
@@ -88,6 +89,7 @@ function mapToPrintUnit(raw: Record<string, unknown>): QcPrintUnit {
         condition_checks: (raw.condition_checks ?? null) as ConditionChecks | null,
         created_at: str(raw.created_at),
         qc_printed_at: str(raw.qc_printed_at), // ⬅️ dari kolom baru laptop_units
+        qc_tested_by: str(raw.qc_tested_by),   // ⬅️ penyimpan tes kondisi → "DI-QC OLEH"
         laptop: {
             // ready-units ngasih field effective_* (hybrid unit/folder) — pakai itu dulu.
                        laptop_name: str(raw.effective_laptop_name ?? lap.laptop_name ?? raw.name ?? raw.laptop_name),
@@ -221,6 +223,7 @@ function buildCellHtml(u: QcPrintUnit): string {
 
         <tr><td class="lbl minus">MINUS</td><td class="val" colspan="3">${v(u.condition_note)}</td></tr>
         <tr><td class="lbl">SN</td><td class="val">${v(u.serial_number)}</td><td class="lbl">NAMA</td><td class="val"></td></tr>
+        <tr><td class="lbl">DI-QC OLEH</td><td class="val" colspan="3">${v(u.qc_tested_by)}</td></tr>
       </tbody>
     </table>
   </div>`;
