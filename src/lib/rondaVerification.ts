@@ -3,7 +3,7 @@
 // SETELAH verifikasi wajah lolos. Disimpan di face_verifications pakai
 // direction RONDA_IN / RONDA_OUT. Jadwal ronda tanggal itu WAJIB ada.
 import { resolveBranchByLocation, type Branch } from "@/lib/attendanceLocations";
-import { toRondaDateKey } from "@/lib/rondaSchedule";
+import { toRondaDateKey, rondaWindowFor, findActiveRondaSchedule, type RondaScheduleRow } from "@/lib/rondaSchedule";
 
 function addDaysToDateStr(dateStr: string, days: number): string {
   const [y, m, d] = dateStr.split("-").map(Number);
@@ -33,18 +33,20 @@ export type RondaOutcome =
 export async function processRondaVerification(p: ProcessRondaParams): Promise<RondaOutcome> {
   const { supabaseAdmin, userId } = p;
   const nowISO = p.overrideNowISO ?? new Date().toISOString();
-  const rondaDate = toRondaDateKey(nowISO);
-  const dayStart = `${rondaDate}T04:00:00+07:00`;
-  const dayEnd = `${addDaysToDateStr(rondaDate, 1)}T03:59:59+07:00`;
+  const todayKey = toRondaDateKey(nowISO);
 
-  // 1) Wajib dijadwalkan ronda hari ini
-  const { data: sched } = await supabaseAdmin
+  // 1) Wajib ada jadwal yg WINDOW-nya lagi buka sekarang (buka → selesai).
+  //    Kandidat tanggal kemarin/hari ini/besok, karena window bisa nyebrang tengah malam.
+  const { data: scheds } = await supabaseAdmin
     .from("user_ronda_schedule")
-    .select("scheduled_start_hour, scheduled_start_minute")
-    .eq("user_id", userId).eq("ronda_date", rondaDate).maybeSingle();
+    .select("*")
+    .eq("user_id", userId)
+    .in("ronda_date", [addDaysToDateStr(todayKey, -1), todayKey, addDaysToDateStr(todayKey, 1)]);
+  const sched = findActiveRondaSchedule((scheds ?? []) as RondaScheduleRow[], nowISO);
   if (!sched) {
-    return { ok: false, status: 403, code: "NO_RONDA_SCHEDULE", message: "Hari ini kamu tidak dijadwalkan ronda." };
+    return { ok: false, status: 403, code: "NO_RONDA_SCHEDULE", message: "Absen ronda belum dibuka / kamu tidak dijadwalkan ronda sekarang." };
   }
+  const win = rondaWindowFor(sched);
 
   // 2) Geofence + cabang (sama seperti absen biasa)
   let branch: Branch = "UTAMA";
@@ -56,27 +58,26 @@ export async function processRondaVerification(p: ProcessRondaParams): Promise<R
     branch = geo.branch;
   }
 
-  // 3) Tentukan arah
+  // 3) Tentukan arah (dalam window aktif)
+  const winStartISO = new Date(win.openMs).toISOString();
+  const winEndISO = new Date(win.endMs).toISOString();
   const [{ data: rondaIn }, { data: rondaOut }] = await Promise.all([
     supabaseAdmin.from("face_verifications").select("id, created_at")
       .eq("user_id", userId).eq("status", "SUCCESS").eq("direction", "RONDA_IN")
-      .gte("created_at", dayStart).lte("created_at", dayEnd)
+      .gte("created_at", winStartISO).lte("created_at", winEndISO)
       .order("created_at", { ascending: false }).limit(1).maybeSingle(),
     supabaseAdmin.from("face_verifications").select("id, created_at")
       .eq("user_id", userId).eq("status", "SUCCESS").eq("direction", "RONDA_OUT")
-      .gte("created_at", dayStart).lte("created_at", dayEnd)
+      .gte("created_at", winStartISO).lte("created_at", winEndISO)
       .order("created_at", { ascending: false }).limit(1).maybeSingle(),
   ]);
   const direction: RondaDirection | null = !rondaIn ? "RONDA_IN" : (!rondaOut ? "RONDA_OUT" : null);
   if (direction === null) {
-    return { ok: false, status: 400, code: "RONDA_DONE", message: "Kamu sudah absen masuk & pulang ronda hari ini." };
+    return { ok: false, status: 400, code: "RONDA_DONE", message: "Kamu sudah absen masuk & pulang ronda ini." };
   }
 
-  // 4) Telat? (hanya saat masuk)
-  const wib = new Date(new Date(nowISO).getTime() + 7 * 60 * 60 * 1000);
-  const inTotal = wib.getUTCHours() * 60 + wib.getUTCMinutes();
-  const schedTotal = sched.scheduled_start_hour * 60 + sched.scheduled_start_minute;
-  const late = direction === "RONDA_IN" && inTotal > schedTotal;
+  // 4) Telat? (hanya saat masuk) — lewat batas tepat waktu
+  const late = direction === "RONDA_IN" && Date.parse(nowISO) > win.startMs;
 
   // 5) Simpan
   const payload: Record<string, any> = {

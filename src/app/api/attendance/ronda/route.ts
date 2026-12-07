@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { createClient } from "@supabase/supabase-js";
 import { getAttendanceScope } from "@/lib/attendanceScope";
-import { computeRondaSummary, toRondaDateKey, type RondaScheduleRow, type RondaSummary } from "@/lib/rondaSchedule";
+import { computeRondaSummary, toRondaDateKey, rondaWindowFor, findActiveRondaSchedule, type RondaScheduleRow, type RondaSummary } from "@/lib/rondaSchedule";
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -31,8 +31,9 @@ export async function GET(request: Request) {
     const lastDay = new Date(year, month, 0).getDate();
     const fromDate = `${year}-${pad}-01`;
     const toDate = `${year}-${pad}-${String(lastDay).padStart(2, "0")}`;
-    const winStart = `${fromDate}T04:00:00+07:00`;
-    const winEnd = `${addDaysToDateStr(toDate, 1)}T03:59:59+07:00`;
+    // pad ±1 hari: ronda bisa buka malam sebelumnya & selesai pagi berikutnya.
+    const winStart = `${addDaysToDateStr(fromDate, -1)}T00:00:00+07:00`;
+    const winEnd = `${addDaysToDateStr(toDate, 1)}T23:59:59+07:00`;
 
     const scope = await getAttendanceScope(supabase, user);
 
@@ -56,12 +57,12 @@ export async function GET(request: Request) {
     if (e1) return NextResponse.json({ success: false, message: e1.message }, { status: 500 });
     if (e2) return NextResponse.json({ success: false, message: e2.message }, { status: 500 });
 
-    const inByUserDate: Record<string, string> = {};
-    const outByUserDate: Record<string, string> = {};
+       // kumpulkan SEMUA event RONDA_IN / RONDA_OUT per user (dicocokkan via window).
+    const inEventsByUser: Record<string, string[]> = {};
+    const outEventsByUser: Record<string, string[]> = {};
     for (const r of (fvs ?? []) as any[]) {
-      const key = `${r.user_id}_${toRondaDateKey(r.created_at)}`;
-      if (r.direction === "RONDA_IN") { if (!inByUserDate[key]) inByUserDate[key] = r.created_at; }
-      else outByUserDate[key] = r.created_at;
+      if (r.direction === "RONDA_IN") (inEventsByUser[r.user_id] ??= []).push(r.created_at);
+      else (outEventsByUser[r.user_id] ??= []).push(r.created_at);
     }
 
     const schedByUser: Record<string, RondaScheduleRow[]> = {};
@@ -74,12 +75,11 @@ export async function GET(request: Request) {
     const summaryByUser: Record<string, RondaSummary> = {};
     const records: any[] = [];
     for (const uid of Object.keys(schedByUser)) {
-      const rondaInByDate: Record<string, string> = {};
-      for (const s of schedByUser[uid]) {
-        const hit = inByUserDate[`${uid}_${s.ronda_date}`];
-        if (hit) rondaInByDate[s.ronda_date] = hit;
-      }
-      const summary = computeRondaSummary(schedByUser[uid], rondaInByDate);
+      const summary = computeRondaSummary(
+        schedByUser[uid],
+        inEventsByUser[uid] ?? [],
+        outEventsByUser[uid] ?? []
+      );
       summaryByUser[uid] = summary;
       for (const d of summary.perDate) {
         records.push({
@@ -87,38 +87,48 @@ export async function GET(request: Request) {
           user_name: nameByUser[uid]?.name ?? "—",
           user_role: nameByUser[uid]?.role ?? "STAFF",
           ronda_date: d.ronda_date,
-          scheduled: d.scheduled,
+          open_time: d.openTime,          // ✅ NEW
+          scheduled: d.scheduled,         // batas tepat
+          scheduled_end: d.scheduledEnd,  // ✅ jam selesai
           in_at: d.checkedInAt,
-          out_at: outByUserDate[`${uid}_${d.ronda_date}`] ?? null,
+          out_at: d.checkedOutAt,         // ✅ dari window-matching
           late: d.late,
           credit: d.credit,
         });
       }
     }
 
-    // status ronda HARI INI utk user yg request (kartu Absen Ronda)
-    const todayDate = toRondaDateKey(new Date().toISOString());
-    const dayStart = `${todayDate}T04:00:00+07:00`;
-    const dayEnd = `${addDaysToDateStr(todayDate, 1)}T03:59:59+07:00`;
-    const [{ data: myToday }, { data: myFv }] = await Promise.all([
-      supabase.from("user_ronda_schedule")
-        .select("scheduled_start_hour, scheduled_start_minute")
-        .eq("user_id", user.id).eq("ronda_date", todayDate).maybeSingle(),
-      supabase.from("face_verifications")
-        .select("direction, created_at").eq("user_id", user.id).eq("status", "SUCCESS")
-        .in("direction", ["RONDA_IN", "RONDA_OUT"]).gte("created_at", dayStart).lte("created_at", dayEnd),
-    ]);
-    const myIn = (myFv ?? []).find((r: any) => r.direction === "RONDA_IN") ?? null;
-    const myOut = (myFv ?? []).find((r: any) => r.direction === "RONDA_OUT") ?? null;
+    // status ronda utk user yg request (kartu Absen Ronda) — pakai window aktif.
+    const nowISO = new Date().toISOString();
+    const todayKey = toRondaDateKey(nowISO);
     const p2 = (n: number) => String(n).padStart(2, "0");
-    const today = {
-      date: todayDate,
-      scheduled: !!myToday,
-      scheduledTime: myToday ? `${p2(myToday.scheduled_start_hour)}:${p2(myToday.scheduled_start_minute)}` : null,
-      rondaInAt: myIn?.created_at ?? null,
-      rondaOutAt: myOut?.created_at ?? null,
-      nextAction: !myToday ? "NOT_SCHEDULED" : (!myIn ? "IN" : (!myOut ? "OUT" : "DONE")),
-    };
+
+    // kandidat jadwal: kemarin / hari ini / besok (window bisa nyebrang tengah malam)
+    const { data: myScheds } = await supabase.from("user_ronda_schedule")
+      .select("*").eq("user_id", user.id)
+      .in("ronda_date", [addDaysToDateStr(todayKey, -1), todayKey, addDaysToDateStr(todayKey, 1)]);
+    const active = findActiveRondaSchedule((myScheds ?? []) as RondaScheduleRow[], nowISO);
+
+    let today: any = { date: todayKey, scheduled: false, nextAction: "NOT_SCHEDULED" };
+    if (active) {
+      const w = rondaWindowFor(active);
+      const { data: myFv } = await supabase.from("face_verifications")
+        .select("direction, created_at").eq("user_id", user.id).eq("status", "SUCCESS")
+        .in("direction", ["RONDA_IN", "RONDA_OUT"])
+        .gte("created_at", new Date(w.openMs).toISOString()).lte("created_at", new Date(w.endMs).toISOString());
+      const myIn = (myFv ?? []).find((r: any) => r.direction === "RONDA_IN") ?? null;
+      const myOut = (myFv ?? []).find((r: any) => r.direction === "RONDA_OUT") ?? null;
+      today = {
+        date: active.ronda_date,
+        scheduled: true,
+        openTime: `${p2(active.open_hour)}:${p2(active.open_minute)}`,
+        scheduledTime: `${p2(active.scheduled_start_hour)}:${p2(active.scheduled_start_minute)}`,
+        scheduledEndTime: `${p2(active.scheduled_end_hour)}:${p2(active.scheduled_end_minute)}`,
+        rondaInAt: myIn?.created_at ?? null,
+        rondaOutAt: myOut?.created_at ?? null,
+        nextAction: !myIn ? "IN" : (!myOut ? "OUT" : "DONE"),
+      };
+    }
 
     return NextResponse.json({ success: true, data: { records, summaryByUser, today } });
   } catch (err: any) {

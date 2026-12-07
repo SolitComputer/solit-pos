@@ -69,15 +69,27 @@ export async function POST(request: Request) {
       ? body.user_ids
       : body.user_id ? [body.user_id] : [];
     const dates: string[] = Array.isArray(body.dates) ? body.dates : [];
-    const startHour = Number.isInteger(body.scheduled_start_hour) ? body.scheduled_start_hour : 20;
+    const openHour = Number.isInteger(body.open_hour) ? body.open_hour : 23;
+    const openMinute = Number.isInteger(body.open_minute) ? body.open_minute : 30;
+    const startHour = Number.isInteger(body.scheduled_start_hour) ? body.scheduled_start_hour : 0;
     const startMinute = Number.isInteger(body.scheduled_start_minute) ? body.scheduled_start_minute : 0;
+    const endHour = Number.isInteger(body.scheduled_end_hour) ? body.scheduled_end_hour : 6;
+    const endMinute = Number.isInteger(body.scheduled_end_minute) ? body.scheduled_end_minute : 0;
     const notes = body.notes ?? null;
 
     if (userIds.length === 0) return NextResponse.json({ success: false, message: "Pilih minimal 1 karyawan" }, { status: 400 });
     if (dates.length === 0) return NextResponse.json({ success: false, message: "Pilih minimal 1 tanggal ronda" }, { status: 400 });
     if (dates.some(d => !DATE_RE.test(d))) return NextResponse.json({ success: false, message: "Format tanggal harus YYYY-MM-DD" }, { status: 400 });
-    if (startHour < 0 || startHour > 23 || startMinute < 0 || startMinute > 59) {
-      return NextResponse.json({ success: false, message: "Jam mulai ronda tidak valid" }, { status: 400 });
+    const hm = (h: number, m: number) => h >= 0 && h <= 23 && m >= 0 && m <= 59;
+    if (!hm(openHour, openMinute) || !hm(startHour, startMinute) || !hm(endHour, endMinute)) {
+      return NextResponse.json({ success: false, message: "Jam ronda tidak valid" }, { status: 400 });
+    }
+    // urutan window (boleh nyebrang tengah malam): buka ≤ tepat ≤ selesai.
+    const startOff = startHour * 60 + startMinute;
+    const openOff = (openHour * 60 + openMinute) > startOff ? (openHour * 60 + openMinute) - 1440 : (openHour * 60 + openMinute);
+    const endOff = (endHour * 60 + endMinute) < startOff ? (endHour * 60 + endMinute) + 1440 : (endHour * 60 + endMinute);
+    if (!(openOff <= startOff && startOff <= endOff && openOff < endOff)) {
+      return NextResponse.json({ success: false, message: "Urutan jam harus: buka ≤ tepat waktu ≤ selesai" }, { status: 400 });
     }
 
     // Otorisasi: cuma boleh set jadwal buat karyawan dalam scope
@@ -93,8 +105,12 @@ export async function POST(request: Request) {
       dates.map(d => ({
         user_id: uid,
         ronda_date: d,
+        open_hour: openHour,
+        open_minute: openMinute,
         scheduled_start_hour: startHour,
         scheduled_start_minute: startMinute,
+        scheduled_end_hour: endHour,
+        scheduled_end_minute: endMinute,
         notes: notes || null,
         created_by: user.id,
       }))
