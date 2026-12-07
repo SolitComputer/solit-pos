@@ -33,6 +33,10 @@ async function patchHandler(req: NextRequest, ctx: any, user: AuthUser) {
       const raw = body.infoYoutubeUrl;
       patch.info_youtube_url = raw === null || raw === "" ? null : String(raw).trim();
     }
+    if ("infoNote" in body) {
+      if (!acc.canManage) return NextResponse.json({ success: false, message: "Hanya kepala divisi/admin yang bisa set info" }, { status: 403 });
+      patch.info_note = body.infoNote === null || body.infoNote === "" ? null : String(body.infoNote);
+    }
     if ("linkedLaptopId" in body) {
       if (folder.parent_id !== null) return NextResponse.json({ success: false, message: "Hanya folder utama (level 1) yang bisa dihubungkan ke barang" }, { status: 400 });
       patch.linked_laptop_id = body.linkedLaptopId ? String(body.linkedLaptopId) : null;

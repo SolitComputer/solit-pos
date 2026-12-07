@@ -7,7 +7,7 @@ import { DRIVE_ADMIN_ROLES, DRIVE_QUOTA_MANAGE_ROLES, isPKLRole } from "@/lib/pe
 export const DRIVE_BUCKET = "drive";
 
 // Folder channel yang otomatis dibuat tiap bikin folder baru di Drive Divisi.
-export const DRIVE_DIVISION_CHANNELS = ["WhatsApp", "Instagram", "E-Commerce", "Katalog", "Website"] as const;
+export const DRIVE_DIVISION_CHANNELS = ["Mentahan Foto Produk", "WhatsApp", "Instagram", "E-Commerce", "Katalog", "Website"] as const;
 
 // ── Kuota ────────────────────────────────────────────────────────────────────
 const GB = 1024 ** 3;
@@ -27,6 +27,7 @@ export interface DriveFolder {
   has_pin: boolean;        // turunan dari (pin_hash != null) — JANGAN kirim hash ke client
   division_id: string | null;       // null = folder drive biasa; terisi = milik divisi
   info_youtube_url: string | null;  // link (i) per folder
+  info_note: string | null;         // catatan teks (i) per folder
   linked_laptop_id?: string | null;    // model laptop (Barang Siap Jual) yg di-link — hanya folder utama
   linked_laptop_label?: string | null; // teks tampilan barang terhubung
   created_at: string;
@@ -74,6 +75,7 @@ export interface DriveDivision {
   slug: string;
   name: string;
   info_youtube_url: string | null;
+  info_note: string | null;
   manage_role: string | null;
   // diisi server per-request (hak user yang login):
   can_view?: boolean;

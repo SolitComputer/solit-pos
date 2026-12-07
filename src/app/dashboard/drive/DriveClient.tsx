@@ -48,14 +48,15 @@ export default function DriveClient() {
   const [divFiles, setDivFiles] = useState<DriveFile[]>([]);
   const [divBreadcrumb, setDivBreadcrumb] = useState<Crumb[]>([]);
   const [divLoading, setDivLoading] = useState(false);
-  const [infoModal, setInfoModal] = useState<{ title: string; url: string | null; canManage: boolean; onSave: (u: string | null) => Promise<void> } | null>(null);
+  const [infoModal, setInfoModal] = useState<{ title: string; url: string | null; note: string | null; canManage: boolean; onSave: (d: { url: string | null; note: string | null }) => Promise<void> } | null>(null);
   const [accessDiv, setAccessDiv] = useState<{ id: string; name: string } | null>(null);
   const [divUploading, setDivUploading] = useState<{ done: number; total: number } | null>(null);
   const [divDragOver, setDivDragOver] = useState(false);
   const [noteModal, setNoteModal] = useState<{ mode: "create" | "edit"; id?: string; name: string; content: string; canEdit: boolean } | null>(null);
   const divFileRef = useRef<HTMLInputElement>(null);
   const divCamRef = useRef<HTMLInputElement>(null);
-  const [divViewMode, setDivViewMode] = useState<"grid" | "pipeline">("grid");
+  const [uploadMenuOpen, setUploadMenuOpen] = useState(false);
+  const [divViewMode, setDivViewMode] = useState<"grid" | "pipeline" | "table">("grid");
   const [pipeStatus, setPipeStatusState] = useState<Record<string, { checked: boolean; value: string | null; value_ref: string | null }>>({});
   const [pipeOptions, setPipeOptions] = useState<DrivePipelineOption[]>([]);
   const [awAccounts, setAwAccounts] = useState<DriveAwarenessAccount[]>([]);
@@ -184,11 +185,12 @@ export default function DriveClient() {
   const openDivInfo = (d: DriveDivision) => setInfoModal({
     title: `Info — ${d.name}`,
     url: d.info_youtube_url ?? null,
+    note: d.info_note ?? null,
     canManage: !!d.can_manage,
-    onSave: async (u) => {
+    onSave: async ({ url, note }) => {
       const r = await fetch(`/api/drive/divisions/${d.id}`, {
         method: "PATCH", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ infoYoutubeUrl: u }),
+        body: JSON.stringify({ infoYoutubeUrl: url, infoNote: note }),
       });
       const j = await r.json();
       if (j.success) { toast.success("Info disimpan"); loadDivisions(); }
@@ -332,14 +334,26 @@ export default function DriveClient() {
     if (j.success) { toast.success("Dihapus"); reloadDiv(); } else toast.error(j.message ?? "Gagal");
   };
 
+  const accDivFile = async (id: string, approve: boolean) => {
+    if (!divView) return;
+    const r = await fetch(`/api/drive/divisions/${divView.id}/files/${id}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ approve }),
+    });
+    const j = await r.json();
+    if (j.success) { toast.success(approve ? "File di-ACC" : "ACC dibatalkan"); reloadDiv(); }
+    else toast.error(j.message ?? "Gagal");
+  };
+
   const editDivFolderInfo = (f: DriveFolder) => setInfoModal({
     title: `Info — ${f.name}`,
     url: f.info_youtube_url ?? null,
+    note: f.info_note ?? null,
     canManage: !!divView?.canManage,
-    onSave: async (u) => {
+    onSave: async ({ url, note }) => {
       if (!divView) return;
       const r = await fetch(`/api/drive/divisions/${divView.id}/folders/${f.id}`, {
-        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ infoYoutubeUrl: u }),
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ infoYoutubeUrl: url, infoNote: note }),
       });
       const j = await r.json();
       if (j.success) { toast.success("Info disimpan"); reloadDiv(); }
@@ -579,8 +593,24 @@ export default function DriveClient() {
                   <>
                     <button onClick={createDivFolder} className="px-3 py-2 text-sm font-medium bg-white border border-slate-200 text-slate-700 rounded-lg hover:bg-slate-50 transition whitespace-nowrap">+ Folder</button>
                     <button onClick={createDivNote} className="px-3 py-2 text-sm font-medium bg-white border border-slate-200 text-slate-700 rounded-lg hover:bg-slate-50 transition whitespace-nowrap">+ Catatan</button>
-                    <button onClick={() => divCamRef.current?.click()} className="px-3 py-2 text-sm font-medium bg-white border border-slate-200 text-slate-700 rounded-lg hover:bg-slate-50 transition whitespace-nowrap">Kamera</button>
-                    <button onClick={() => divFileRef.current?.click()} className="px-4 py-2 text-sm font-semibold bg-gradient-to-r from-indigo-600 to-violet-600 text-white rounded-lg hover:from-indigo-700 hover:to-violet-700 transition-all shadow-sm shadow-indigo-500/25 whitespace-nowrap">Upload</button>
+                     <div className="relative">
+                      <button onClick={() => setUploadMenuOpen((v) => !v)} className="px-4 py-2 text-sm font-semibold bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition shadow-sm shadow-indigo-500/20 whitespace-nowrap">Upload</button>
+                      {uploadMenuOpen && (
+                        <>
+                          <div className="fixed inset-0 z-10" onClick={() => setUploadMenuOpen(false)} />
+                          <div className="absolute right-0 top-full mt-1 z-20 w-44 bg-white rounded-xl shadow-lg border border-slate-100 py-1 overflow-hidden">
+                            <button onClick={() => { setUploadMenuOpen(false); divCamRef.current?.click(); }} className="w-full text-left px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 flex items-center gap-2">
+                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" /><circle cx="12" cy="13" r="4" /></svg>
+                              Kamera
+                            </button>
+                            <button onClick={() => { setUploadMenuOpen(false); divFileRef.current?.click(); }} className="w-full text-left px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 flex items-center gap-2">
+                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></svg>
+                              Dari Galeri
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </div>
                   </>
                 )}
                 {divView.canManage && (
@@ -606,6 +636,7 @@ export default function DriveClient() {
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="inline-flex bg-slate-100/80 rounded-lg p-0.5 border border-slate-200/50">
                 <button onClick={() => setDivViewMode("grid")} className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-all duration-200 ${divViewMode === "grid" ? "bg-white text-indigo-700 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}>Grid</button>
+                <button onClick={() => setDivViewMode("table")} className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-all duration-200 ${divViewMode === "table" ? "bg-white text-indigo-700 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}>Tabel</button>
                 <button onClick={() => setDivViewMode("pipeline")} className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-all duration-200 ${divViewMode === "pipeline" ? "bg-white text-indigo-700 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}>Pipeline</button>
               </div>
               {divViewMode === "pipeline" && divView.canEdit && (
@@ -689,6 +720,40 @@ export default function DriveClient() {
                             <span className="block text-[11px] text-slate-400 mt-0.5">{isNote ? "Catatan" : formatBytes(Number(f.size_bytes))}</span>
                           </span>
                         </button>
+                        {!isNote && (() => {
+                          const af = f as DriveFile & { approval_status?: string | null; approved_by_name?: string | null };
+                          const approved = af.approval_status === "approved";
+                          return (
+                            <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between gap-1.5">
+                              {approved ? (
+                                <span title={`Sudah di ACC oleh ${af.approved_by_name ?? "-"}`} className="inline-flex items-center gap-1 text-[10px] text-emerald-600 font-medium min-w-0">
+                                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" className="flex-shrink-0"><path d="M20 6L9 17l-5-5" /></svg>
+                                  <span className="truncate">ACC: {af.approved_by_name ?? "-"}</span>
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 text-[10px] text-amber-600 font-medium flex-shrink-0">
+                                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 2h14M5 22h14M7 2v5l5 5 5-5V2M7 22v-5l5-5 5 5v5" /></svg>
+                                  Pending
+                                </span>
+                              )}
+                              <div className="flex items-center gap-1 flex-shrink-0">
+                                {divView.canManage && (
+                                  <button
+                                    onClick={() => accDivFile(f.id, !approved)}
+                                    className={`px-2 py-0.5 text-[10px] font-semibold rounded ${approved ? "bg-slate-100 text-slate-600 hover:bg-slate-200" : "bg-emerald-600 text-white hover:bg-emerald-700"}`}
+                                  >
+                                    {approved ? "Batal" : "ACC"}
+                                  </button>
+                                )}
+                                {divView.canEdit && (
+                                  <button onClick={() => deleteDivFile(f.id, f.name, false)} title="Hapus" className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50">
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /><line x1="10" y1="11" x2="10" y2="17" /><line x1="14" y1="11" x2="14" y2="17" /></svg>
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })()}
                         <ItemMenu
                           open={openMenuId === `dx-${f.id}`}
                           onToggle={() => setOpenMenuId(openMenuId === `dx-${f.id}` ? null : `dx-${f.id}`)}
@@ -707,6 +772,13 @@ export default function DriveClient() {
               )}
             </div>
             </>
+            ) : divViewMode === "table" ? (
+              <DivisionTable
+                folders={divFolders}
+                loading={divLoading}
+                onOpen={(f) => setDivFolderId(f.id)}
+                onInfo={(f) => editDivFolderInfo(f)}
+              />
             ) : (
               <DivisionPipeline
                 items={[
@@ -1012,6 +1084,108 @@ function FileIcon({ mime }: { mime: string | null }) {
   );
 }
 
+// ── Tabel folder divisi (Tanggal / Nama Folder / Info / Status approval) ──────
+function fmtTanggal(iso: string | null | undefined): string {
+  if (!iso) return "-";
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return "-";
+  const m = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  return `${String(d.getDate()).padStart(2, "0")}-${m[d.getMonth()]}-${String(d.getFullYear()).slice(-2)}`;
+}
+
+type FolderStatus = { foto: string; edit: string } | null;
+
+function StatusChip({ label, state }: { label: string; state: string }) {
+  if (state === "approved")
+    return (
+      <span className="inline-flex items-center gap-1 bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-md text-[11px] font-medium">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6L9 17l-5-5" /></svg>
+        {label}
+      </span>
+    );
+  if (state === "pending")
+    return (
+      <span className="inline-flex items-center gap-1 bg-amber-50 text-amber-700 px-2 py-0.5 rounded-md text-[11px] font-medium">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 2h14M5 22h14M7 2v5l5 5 5-5V2M7 22v-5l5-5 5 5v5" /></svg>
+        {label} · nunggu dicek
+      </span>
+    );
+  return (
+    <span className="inline-flex items-center gap-1 text-slate-400 px-2 py-0.5 text-[11px]">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" strokeDasharray="3 3"><circle cx="12" cy="12" r="9" /></svg>
+      {label}
+    </span>
+  );
+}
+
+function DivisionTable({ folders, loading, onOpen, onInfo }: {
+  folders: DriveFolder[];
+  loading: boolean;
+  onOpen: (f: DriveFolder) => void;
+  onInfo: (f: DriveFolder) => void;
+}) {
+  if (loading) return <div className="bg-white rounded-2xl border border-slate-200/80 p-10 text-center text-sm text-slate-500">Memuat…</div>;
+  if (folders.length === 0) return (
+    <div className="bg-white rounded-2xl border border-slate-200/80 p-10 sm:p-14 text-center">
+      <p className="text-sm text-slate-600 font-medium">Belum ada folder</p>
+      <p className="text-xs text-slate-400 mt-1">Buat folder dulu di tampilan Grid.</p>
+    </div>
+  );
+  return (
+    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm border-collapse">
+          <thead>
+            <tr className="bg-slate-50/80 text-left text-xs font-semibold text-slate-500">
+              <th className="px-4 py-3 whitespace-nowrap">Tanggal</th>
+              <th className="px-4 py-3">Nama Folder</th>
+              <th className="px-4 py-3 text-center w-14">Info</th>
+              <th className="px-4 py-3">Status</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {folders.map((f) => {
+              const row = f as DriveFolder & { status?: FolderStatus; created_at?: string };
+              const status = row.status ?? null;
+              return (
+                <tr key={f.id} className="hover:bg-slate-50/60 transition-colors">
+                  <td className="px-4 py-3 align-top text-slate-500 whitespace-nowrap">{fmtTanggal(row.created_at)}</td>
+                  <td className="px-4 py-3 align-top">
+                    <button onClick={() => onOpen(f)} className="text-left group/row">
+                      <span className="flex items-center gap-2 font-semibold text-slate-800 group-hover/row:text-violet-700 transition-colors">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
+                        {f.name}
+                      </span>
+                      {f.linked_laptop_label && (
+                        <span className="block text-[11px] text-slate-400 mt-0.5 pl-6">Sumber Stok : {f.linked_laptop_label}</span>
+                      )}
+                    </button>
+                  </td>
+                  <td className="px-4 py-3 align-top text-center">
+                    <button onClick={() => onInfo(f)} title="Info / video" className="p-1 rounded-lg text-slate-400 hover:text-violet-600 hover:bg-violet-50">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4M12 8h.01" /></svg>
+                    </button>
+                  </td>
+                  <td className="px-4 py-3 align-top">
+                    {status ? (
+                      <div className="flex flex-col gap-1.5 items-start">
+                        <StatusChip label="Sudah di Foto" state={status.foto} />
+                        <StatusChip label="Sudah di Edit" state={status.edit} />
+                      </div>
+                    ) : (
+                      <span className="text-xs text-slate-400">—</span>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 // ── Dropdown menu per item ────────────────────────────────────────────────────
 function ItemMenu({ open, onToggle, items }: {
   open: boolean; onToggle: () => void;
@@ -1252,20 +1426,18 @@ function QuotaModal({ userId, name, currentGb, onClose, onSaved }: {
 }
 
 // ── Info Divisi/Folder: popup video YouTube (embed) + edit link (canManage) ───
-function InfoYoutubeModal({ title, url, canManage, onSave, onClose }: {
-  title: string; url: string | null; canManage: boolean;
-  onSave: (u: string | null) => Promise<void>; onClose: () => void;
+function InfoYoutubeModal({ title, url, note, canManage, onSave, onClose }: {
+  title: string; url: string | null; note: string | null; canManage: boolean;
+  onSave: (d: { url: string | null; note: string | null }) => Promise<void>; onClose: () => void;
 }) {
   const [val, setVal] = useState(url ?? "");
+  const [noteVal, setNoteVal] = useState(note ?? "");
   const [busy, setBusy] = useState(false);
   const embed = youtubeEmbedUrl(url);
   const save = async () => {
     setBusy(true);
-    try { await onSave(val.trim() ? val.trim() : null); onClose(); } catch { } finally { setBusy(false); }
-  };
-  const remove = async () => {
-    setBusy(true);
-    try { await onSave(null); onClose(); } catch { } finally { setBusy(false); }
+    try { await onSave({ url: val.trim() ? val.trim() : null, note: noteVal.trim() ? noteVal : null }); onClose(); }
+    catch { } finally { setBusy(false); }
   };
   return (
     <ModalShell title={title} onClose={onClose}>
@@ -1276,21 +1448,31 @@ function InfoYoutubeModal({ title, url, canManage, onSave, onClose }: {
               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowFullScreen />
           </div>
         ) : (
-          <p className="text-sm text-slate-400 text-center py-6">
+          <p className="text-sm text-slate-400 text-center py-4">
             {url ? "Link bukan URL YouTube yang valid." : "Belum ada video info."}
           </p>
         )}
+
+        {canManage ? (
+          <div className="space-y-2">
+            <label className="text-xs font-semibold text-slate-700 uppercase tracking-wider">Catatan / Info</label>
+            <textarea value={noteVal} onChange={(e) => setNoteVal(e.target.value)} rows={4}
+              placeholder="Tulis info atau catatan tambahan di sini…"
+              className="w-full px-3 py-2.5 border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500/20 outline-none text-sm resize-y" />
+          </div>
+        ) : note ? (
+          <div className="space-y-1">
+            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Catatan / Info</p>
+            <p className="text-sm text-slate-700 whitespace-pre-wrap bg-slate-50 border border-slate-100 rounded-lg px-3 py-2">{note}</p>
+          </div>
+        ) : null}
+
         {canManage && (
           <div className="space-y-2 border-t border-slate-100 pt-4">
-            <label className="text-xs font-semibold text-slate-700 uppercase tracking-wider">Link YouTube</label>
+            <label className="text-xs font-semibold text-slate-700 uppercase tracking-wider">Link YouTube <span className="text-slate-400 normal-case font-normal">(opsional)</span></label>
             <input value={val} onChange={(e) => setVal(e.target.value)} placeholder="https://youtube.com/watch?v=…"
               className="w-full px-3 py-2.5 border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500/20 outline-none text-sm" />
-            <div className="flex gap-2">
-              {url && (
-                <button type="button" onClick={remove} disabled={busy} className="py-2.5 px-3 border border-rose-200 text-rose-600 font-medium rounded-lg hover:bg-rose-50 text-sm disabled:opacity-50">Hapus</button>
-              )}
-              <button type="button" onClick={save} disabled={busy} className="flex-1 py-2.5 bg-indigo-600 text-white font-semibold rounded-lg hover:bg-indigo-700 text-sm disabled:opacity-50">{busy ? "…" : "Simpan"}</button>
-            </div>
+            <button type="button" onClick={save} disabled={busy} className="w-full py-2.5 bg-indigo-600 text-white font-semibold rounded-lg hover:bg-indigo-700 text-sm disabled:opacity-50">{busy ? "…" : "Simpan"}</button>
           </div>
         )}
       </div>
