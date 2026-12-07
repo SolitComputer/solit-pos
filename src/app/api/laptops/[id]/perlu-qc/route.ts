@@ -19,6 +19,52 @@ const OUT_STATUSES = new Set(["SOLD", "TERJUAL", "KELUAR", "RETURNED"]);
 // tapi sudah di-booking/pack, kirim ke QC akan merusak alur transaksi.
 const BLOCKED_STATUSES = new Set(["RESERVED", "HELD", "PACKING", "PENDING"]);
 
+// Dari daftar unit ber-status blocked, balikin ID unit yang BENAR-BENAR masih
+// nempel transaksi aktif. Dicek 2 sumber: transaction_items.unit_id DAN
+// laptop_units.reserved_invoice. Kalau dua-duanya nggak nunjuk transaksi aktif
+// → unit itu ORPHAN (status nyangkut), bukan beneran kekunci.
+async function findGenuinelyLockedUnitIds(
+  blocked: Array<{ id: string; reserved_invoice?: string | null }>
+): Promise<Set<string>> {
+  const locked = new Set<string>();
+  if (blocked.length === 0) return locked;
+
+  const ACTIVE_TX = ["RESERVED", "HELD", "PACKING", "PENDING"];
+  const blockedIds = blocked.map((u) => u.id);
+
+  const { data: items } = await supabaseAdmin
+    .from("transaction_items")
+    .select("unit_id, invoice_number")
+    .in("unit_id", blockedIds);
+
+  const invoiceSet = new Set<string>();
+  for (const it of items ?? []) if (it.invoice_number) invoiceSet.add(it.invoice_number);
+  for (const u of blocked) if (u.reserved_invoice) invoiceSet.add(u.reserved_invoice);
+  if (invoiceSet.size === 0) return locked; // nggak ada invoice sama sekali → semua orphan
+
+  const { data: activeTx } = await supabaseAdmin
+    .from("transactions")
+    .select("invoice_number")
+    .in("invoice_number", [...invoiceSet])
+    .in("status", ACTIVE_TX);
+  const activeInvoices = new Set((activeTx ?? []).map((t) => t.invoice_number));
+  if (activeInvoices.size === 0) return locked; // semua invoice udah batal → semua orphan
+
+  const itemsByUnit = new Map<string, string[]>();
+  for (const it of items ?? []) {
+    if (!it.unit_id) continue;
+    const arr = itemsByUnit.get(it.unit_id) ?? [];
+    if (it.invoice_number) arr.push(it.invoice_number);
+    itemsByUnit.set(it.unit_id, arr);
+  }
+  for (const u of blocked) {
+    const viaReserved = !!u.reserved_invoice && activeInvoices.has(u.reserved_invoice);
+    const viaItems = (itemsByUnit.get(u.id) ?? []).some((inv) => activeInvoices.has(inv));
+    if (viaReserved || viaItems) locked.add(u.id);
+  }
+  return locked;
+}
+
 async function postHandler(req: NextRequest, props: Props, user: AuthUser) {
   try {
     const { id } = await props.params;
@@ -44,7 +90,7 @@ async function postHandler(req: NextRequest, props: Props, user: AuthUser) {
     if (!laptop) {
       const { data: snLepasUnit, error: snLepasErr } = await supabaseAdmin
         .from("laptop_units")
-        .select("id, status, laptop_id, serial_number")
+        .select("id, status, laptop_id, serial_number, reserved_invoice")
         .eq("id", id)
         .is("laptop_id", null)
         .single();
@@ -57,10 +103,15 @@ async function postHandler(req: NextRequest, props: Props, user: AuthUser) {
       }
 
       if (BLOCKED_STATUSES.has(snLepasUnit.status)) {
-        return NextResponse.json({
-          success: false,
-          message: "Unit sedang dalam transaksi. Batalkan transaksi dulu sebelum kirim ke QC.",
-        }, { status: 400 });
+        // Cek beneran di transaksi aktif, atau cuma status nyangkut (orphan).
+        const locked = await findGenuinelyLockedUnitIds([snLepasUnit]);
+        if (locked.has(snLepasUnit.id)) {
+          return NextResponse.json({
+            success: false,
+            message: "Unit sedang dalam transaksi. Batalkan transaksi dulu sebelum kirim ke QC.",
+          }, { status: 400 });
+        }
+        // else: orphan → lanjut; status di-reset di update bawah (sembuh).
       }
 
       if (OUT_STATUSES.has(snLepasUnit.status)) {
@@ -95,7 +146,7 @@ async function postHandler(req: NextRequest, props: Props, user: AuthUser) {
     // Ambil semua unit milik laptop ini
     const { data: units, error: unitsErr } = await supabaseAdmin
       .from("laptop_units")
-      .select("id, status")
+      .select("id, status, reserved_invoice")
       .eq("laptop_id", id);
 
     if (unitsErr) {
@@ -123,26 +174,27 @@ async function postHandler(req: NextRequest, props: Props, user: AuthUser) {
       }, { status: 400 });
     }
 
-    // Cegah dengan error kalau ada unit TERPILIH yang sedang transaksi.
+    // Dulu: SEKALI ada unit blocked → SELURUH card ditolak. Masalahnya status
+    // unit bisa NYANGKUT (orphan): transaksi udah batal/hapus tapi status unit
+    // nggak ke-reset → unit mustahil masuk QC selamanya. Sekarang: pisahkan
+    // blocked jadi (a) beneran di transaksi aktif → di-SKIP, dan (b) orphan →
+    // IKUT dikirim ke QC (sekalian nyembuhin statusnya di update bawah).
     const blocked = scopedUnits.filter(u => BLOCKED_STATUSES.has(u.status));
-    if (blocked.length > 0) {
-      return NextResponse.json({
-        success: false,
-        message: `${blocked.length} unit terpilih sedang dalam transaksi (Reserved/Held/Packing/Pending). Batalkan transaksi dulu sebelum kirim ke QC.`,
-      }, { status: 400 });
-    }
+    const genuinelyLocked = await findGenuinelyLockedUnitIds(blocked);
+    const reallyBlocked = blocked.filter(u => genuinelyLocked.has(u.id));
 
-    // Target = unit terpilih yang masih di gudang & belum keluar.
     const targetIds = scopedUnits
-      .filter(u => !OUT_STATUSES.has(u.status))
+      .filter(u => !OUT_STATUSES.has(u.status) && !genuinelyLocked.has(u.id))
       .map(u => u.id);
 
     if (targetIds.length === 0) {
       return NextResponse.json({
         success: false,
-        message: requestedUnitIds
-          ? "Tidak ada unit terpilih yang bisa dikirim ke QC"
-          : "Tidak ada unit aktif untuk dikirim ke QC",
+        message: reallyBlocked.length > 0
+          ? `${reallyBlocked.length} unit masih di transaksi aktif. Batalkan transaksi dulu sebelum kirim ke QC.`
+          : (requestedUnitIds
+              ? "Tidak ada unit terpilih yang bisa dikirim ke QC"
+              : "Tidak ada unit aktif untuk dikirim ke QC"),
       }, { status: 400 });
     }
 
@@ -161,6 +213,10 @@ async function postHandler(req: NextRequest, props: Props, user: AuthUser) {
       .update({
         status: "BELUM_SIAP",
         qc_status: "NEEDS_QC",
+        // Hapus jejak reservasi — penting buat unit ORPHAN biar nggak ke-detect
+        // "sedang transaksi" lagi di kemudian hari.
+        reserved_by: null,
+        reserved_invoice: null,
       })
       .in("id", targetIds);
 

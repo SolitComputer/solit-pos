@@ -24,6 +24,13 @@ async function getHandler(_req: NextRequest, props: Props, _user: AuthUser) {
   try {
     const { unitId } = await props.params;
 
+    // Normalisasi nilai spek: "", "   ", null, undefined → null.
+    // Dipakai biar query folder cocok NULL-aware (lihat fix di bawah).
+    const normVal = (v: unknown): string | null => {
+      const s = v == null ? "" : String(v).trim();
+      return s === "" ? null : s;
+    };
+
     // 1. Deteksi unit ini dari laptop_units atau accessory_units
     const { data: lapUnit, error: lapErr } = await supabaseAdmin
       .from("laptop_units")
@@ -63,20 +70,25 @@ async function getHandler(_req: NextRequest, props: Props, _user: AuthUser) {
       // Field pengunci: CATEGORY + BRAND + NAMA + CPU + RAM + STORAGE +
       // DISPLAY + HARGA JUAL + GRADE. GPU opsional (skip kalau unit kosong,
       // align dengan Patch E / Opsi B GPU opsional).
+      // FIX 2026-12-07: brand/cpu/ram/storage/display dulu pakai `.eq(col, val ?? "")`.
+      // Kalau unit value NULL (umumnya `display` kosong), query jadi `col = ''` yang
+      // TIDAK match baris `col IS NULL` → semua folder ke-exclude → "tidak ada folder".
+      // Sekarang NULL-aware. Harga TETAP strict (sesuai Opsi A).
       let matchQuery = supabaseAdmin
         .from("laptops")
         .select("id, device_type, category, laptop_name, brand, cpu, ram, storage, gpu, display, selling_price, grade")
         .ilike("category", lapUnit!.category ?? "")
-        .eq("laptop_name", lapUnit!.name) // ⬅️ unit field namanya "name" di laptop_units
-        .eq("brand", lapUnit!.brand ?? "")
-        .eq("cpu", lapUnit!.cpu ?? "")
-        .eq("ram", lapUnit!.ram ?? "")
-        .eq("storage", lapUnit!.storage ?? "")
-        .eq("display", lapUnit!.display ?? "")
-        .eq("selling_price", lapUnit!.selling_price ?? 0)
+        .eq("laptop_name", lapUnit!.name) // nama folder non-kosong selalu terisi
+        .eq("selling_price", lapUnit!.selling_price ?? 0) // harga strict (Opsi A)
         .is("archived_at", null);
 
-      // GPU opsional (Patch E Opsi B): skip kalau unit kosong
+      // Spek NULL-aware: kosong → .is(null), ada value → .eq(val).
+      for (const col of ["brand", "cpu", "ram", "storage", "display"] as const) {
+        const val = normVal(lapUnit![col]);
+        matchQuery = val !== null ? matchQuery.eq(col, val) : matchQuery.is(col, null);
+      }
+
+      // GPU tetap opsional (skip kalau unit kosong) — sesuai Patch E Opsi B.
       if (lapUnit!.gpu && lapUnit!.gpu.trim() !== "") {
         matchQuery = matchQuery.eq("gpu", lapUnit!.gpu);
       }
@@ -110,10 +122,14 @@ async function getHandler(_req: NextRequest, props: Props, _user: AuthUser) {
       .select("id, device_type, category, name, brand, spec, sell_price, grade")
       .ilike("category", accUnit!.category ?? "")
       .eq("name", accUnit!.name)
-      .eq("brand", accUnit!.brand ?? "")
-      .eq("spec", accUnit!.spec ?? "")
       .eq("sell_price", accUnit!.sell_price ?? 0)
       .is("archived_at", null);
+
+    // Brand & Spec NULL-aware (hindari `col = ''` yang gagal match baris NULL).
+    for (const col of ["brand", "spec"] as const) {
+      const val = normVal(accUnit![col]);
+      matchQuery = val !== null ? matchQuery.eq(col, val) : matchQuery.is(col, null);
+    }
 
     if (accUnit!.grade !== null) matchQuery = matchQuery.eq("grade", accUnit!.grade);
     else matchQuery = matchQuery.is("grade", null);

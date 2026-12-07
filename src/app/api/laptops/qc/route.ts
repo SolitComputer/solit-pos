@@ -124,6 +124,15 @@ async function postHandler(req: NextRequest, _ctx: unknown, user: AuthUser) {
       if (LAPTOP_FIELDS.includes(k)) laptopUpdates[k] = v;
     }
 
+    // Stamp SIAPA yang nyimpen Tes Kondisi — dipakai di Print QC ("DI-QC OLEH").
+    // Cuma di-stamp pas condition_checks ikut disimpan (bukan pas edit harga/spek
+    // doang), jadi nama yang tercatat = orang yang beneran nge-tes. Ikut ke-copy
+    // ke ejectData (Case A) karena di-spread duluan.
+    if (updates.condition_checks !== undefined) {
+      unitUpdates.qc_tested_by = user.name;
+      unitUpdates.qc_tested_at = new Date().toISOString();
+    } 
+
     const isInFolder = unit.laptop_id !== null && unit.laptop != null;
     let wasEjected = false;
 
