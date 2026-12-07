@@ -160,22 +160,32 @@ function isStockEmpty(row: UnifiedRow): boolean {
     return stok === 0;
 }
 
-// ⬅️ BARU: deteksi barang yang keluar dari stok KARENA RETUR (bukan terjual).
-// Kriteria ketat: tidak ada unit aktif tersisa (unit_count === 0) DAN minimal
-// satu unit berstatus RETURNED. Barang terjual & folder kosong SENGAJA tidak
-// kena — biar tetap bisa diarsip / ditambah unit seperti biasa.
-// ⚠️ Kalau backend retur pakai status selain "RETURNED", cukup ganti konstanta ini.
-const RETURNED_STATUS = "RETURNED";
-function isFullyReturned(row: UnifiedRow): boolean {
+// ⬅️ UPDATE (2026-12-07): generalisasi dari "RETURNED only" → "SEMUA OUT_STATUSES".
+// Konsisten dengan prinsip Rayhan: barang keluar fisik (SOLD/TERJUAL/KELUAR/
+// RETURNED/RESERVED/HELD/PACKING/PENDING) WAJIB keluar dari Data Barang.
+// Status pembayaran (lunas/DP) urusan akuntansi, tidak nentuin visibility.
+//
+// Kriteria ketat:
+//   - unit_count === 0 (tidak ada unit aktif tersisa)
+//   - FOLDER KOSONG (laptop_name/name = NULL) tetap tampil biar bisa tambah unit
+//   - SN Lepas: cek status unit yang disimpan di raw._status
+//   - Folder bernama: cek SEMUA unit → semua harus OUT biar row di-hide.
+//     Folder tanpa unit sama sekali (legacy stok manual) → tetap tampil.
+function isFullyOut(row: UnifiedRow): boolean {
     if (row.unit_count > 0) return false; // masih ada unit aktif → jangan sembunyikan
+    // Folder kosong (identitas detail NULL) → tetap tampil biar bisa adopt unit baru
+    if (row.is_empty_folder) return false;
     // SN Lepas: status unit disimpan di raw._status (lihat normalizeSnLepas)
-    if (row.is_sn_lepas) return (row.raw as any)._status === RETURNED_STATUS;
-    // Folder/model: cek daftar unit mentah
+    if (row.is_sn_lepas) {
+        const status = (row.raw as any)._status as string | undefined;
+        return status != null && OUT_STATUSES.has(status);
+    }
+    // Folder/model bernama: cek daftar unit mentah — semua harus OUT biar hide.
     const units = row.tipe === "LAPTOP"
         ? ((row.raw as LaptopRaw).laptop_units ?? [])
         : ((row.raw as AccessoryRaw).accessory_units ?? []);
-    if (units.length === 0) return false; // folder kosong → tetap tampil
-    return units.some(u => u.status === RETURNED_STATUS);
+    if (units.length === 0) return false; // folder legacy tanpa SN ber-stok manual → tetap tampil
+    return units.every(u => OUT_STATUSES.has(u.status));
 }
 
 // ✅ FIX: Status SO level model = agregasi dari UNIT, BUKAN dari laptops.so_at.
@@ -1314,10 +1324,11 @@ export default function UnifiedBarangContent() {
             return pinjamDone === r.pinjam_done ? r : { ...r, pinjam_done: pinjamDone };
         });
 
-        // ⬅️ BARU: barang yang SEMUA unit-nya sudah diretur dibuang dari Data Barang.
-        // Retur = stok habis permanen. Beda dari terjual (masih bisa diarsip manual)
-        // & folder kosong (buat nambah unit) — dua ini TETAP tampil.
-        list = list.filter(r => !isFullyReturned(r));
+        // ⬅️ UPDATE (2026-12-07): generalisasi dari "fully returned only" ke
+        // "fully OUT (semua OUT_STATUSES)". Konsisten dengan prinsip Rayhan —
+        // unit keluar fisik (SOLD/TERJUAL/dll) WAJIB hide, bukan cuma RETURNED.
+        // Folder kosong (is_empty_folder) sengaja tetap tampil biar bisa adopt unit baru.
+        list = list.filter(r => !isFullyOut(r));
 
         if (tipeFilter !== "ALL") list = list.filter(r => r.tipe === tipeFilter);
 

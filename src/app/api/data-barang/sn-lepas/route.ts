@@ -14,21 +14,31 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin as supabase } from "@/services/supabaseAdmin";
 import { withAuth, AuthUser } from "@/lib/auth";
 
+// Status unit yang dianggap "keluar" dari Data Barang — konsisten dengan
+// prinsip Rayhan (barang keluar vs payment masuk). Unit SOLD/TERJUAL/dll
+// TIDAK boleh tampil sebagai SN Lepas di etalase.
+const OUT_STATUSES = ["SOLD", "TERJUAL", "KELUAR", "RETURNED", "RESERVED", "HELD", "PACKING", "PENDING"];
+
 async function getHandler(_req: NextRequest, _ctx: unknown, _user: AuthUser) {
   try {
     // ✅ FIX: Pakai SELECT * biar gak break kalau salah satu kolom opsional
     //    (device_type/category/dll) belum ada di tabel. Field yang gak ada
     //    di payload tinggal null di frontend — gak ganggu rendering.
+    // ✅ FIX (2026-12-07): Filter OUT_STATUSES langsung di query — SN Lepas
+    //    yang sudah SOLD/TERJUAL/dll tidak lagi dikirim ke frontend. Prevent
+    //    leak data unit keluar ke etalase Data Barang.
     const [lapRes, accRes] = await Promise.all([
       supabase
         .from("laptop_units")
         .select("*")
         .is("laptop_id", null)
+        .not("status", "in", `(${OUT_STATUSES.join(",")})`)
         .order("created_at", { ascending: false }),
       supabase
         .from("accessory_units")
         .select("*")
         .is("accessory_id", null)
+        .not("status", "in", `(${OUT_STATUSES.join(",")})`)
         .order("created_at", { ascending: false }),
     ]);
 
