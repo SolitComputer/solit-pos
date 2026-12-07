@@ -4,6 +4,9 @@ import { withAuth, AuthUser, PERMISSIONS } from "@/lib/auth";
 import { logActivity } from "@/lib/activityLogger";
 import { hasAnyRole, OFFICIAL_PRICE_EDIT_ROLES } from "@/lib/permissions";
 
+// Markup Harga Official = Harga Jual + 300.000 (sinkron dgn units/create).
+const OFFICIAL_PRICE_MARKUP = 300_000;
+
 interface Props {
   params: Promise<{ id: string }>;
 }
@@ -27,6 +30,14 @@ async function patchHandler(req: NextRequest, props: Props, user: AuthUser) {
         );
       }
       updatePayload.selling_price = price;
+
+      // Auto-sync Harga Official = Harga Jual + 300.000 KALAU official_price
+      // tidak dikirim eksplisit. Ini nilai TURUNAN (bukan edit manual), jadi
+      // sengaja lewat tanpa guard OFFICIAL_PRICE_EDIT_ROLES. Kalau client kirim
+      // official_price sendiri, blok di bawah yang jalan & nilai manual menang.
+      if (official_price === undefined) {
+        updatePayload.official_price = price + OFFICIAL_PRICE_MARKUP;
+      }
     }
 
     if (sparepart_cost !== undefined && sparepart_cost !== null) {
