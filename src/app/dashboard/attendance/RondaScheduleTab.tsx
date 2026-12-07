@@ -1,0 +1,423 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { AlertTriangle, Clock, Moon, Search } from "lucide-react";
+import type { RondaScheduleRow } from "@/lib/rondaSchedule";
+
+type UserInfo = { id: string; name: string; role: string };
+
+const DAY_NAMES = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
+const DAY_FULL = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
+const MONTH_NAMES = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+const initials = (n: string) => n.split(" ").slice(0, 2).map(w => w[0]).join("").toUpperCase();
+const fmtDate = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("id-ID", { day: "numeric", month: "short" });
+const fmtDateLong = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long" });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Form set jadwal ronda — pilih karyawan + tanggal spesifik + jam mulai ronda.
+// ─────────────────────────────────────────────────────────────────────────────
+export function RondaScheduleTab({
+  users, schedules, calYear, calMonth, onSaved,
+}: {
+  users: UserInfo[];
+  schedules: RondaScheduleRow[];
+  calYear: number;
+  calMonth: number; // 0-indexed
+  onSaved: () => void | Promise<void>;
+}) {
+  const dim = new Date(calYear, calMonth + 1, 0).getDate();
+  const firstDow = new Date(calYear, calMonth, 1).getDay();
+  const dateKey = (d: number) => `${calYear}-${pad2(calMonth + 1)}-${pad2(d)}`;
+
+  const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
+  const [selectedUsers, setSelectedUsers] = useState<string[]>([]);
+  const [selectedDates, setSelectedDates] = useState<string[]>([]);
+  const [startTime, setStartTime] = useState("20:00"); // jam mulai ronda (dasar telat)
+  const [notes, setNotes] = useState("");
+  const [scheduleSearch, setScheduleSearch] = useState("");
+
+  const filteredUsers = useMemo(
+    () => (search ? users.filter(u => u.name.toLowerCase().includes(search.toLowerCase())) : users),
+    [users, search]
+  );
+  const userById = useMemo(() => {
+    const m: Record<string, UserInfo> = {};
+    users.forEach(u => { m[u.id] = u; });
+    return m;
+  }, [users]);
+  const selectedNames = useMemo(
+    () => selectedUsers.map(id => ({ id, name: userById[id]?.name })).filter((u): u is { id: string; name: string } => !!u.name),
+    [selectedUsers, userById]
+  );
+
+  // tanggal yg SUDAH punya jadwal ronda utk user terpilih → dot di kalender
+  const schedulesByUser = useMemo(() => {
+    const m: Record<string, Set<string>> = {};
+    schedules.forEach(s => { (m[s.user_id] ??= new Set()).add(s.ronda_date); });
+    return m;
+  }, [schedules]);
+  const bookedDates = useMemo(() => {
+    const set = new Set<string>();
+    if (selectedUsers.length === 0) return set;
+    for (let d = 1; d <= dim; d++) {
+      const dk = dateKey(d);
+      if (selectedUsers.some(uid => schedulesByUser[uid]?.has(dk))) set.add(dk);
+    }
+    return set;
+  }, [selectedUsers, schedulesByUser, calYear, calMonth, dim]);
+
+  const filteredSchedules = useMemo(() => {
+    const sorted = [...schedules].sort((a, b) => a.ronda_date.localeCompare(b.ronda_date));
+    const q = scheduleSearch.trim().toLowerCase();
+    if (!q) return sorted;
+    return sorted.filter(s => {
+      const nm = ((s as any).users?.name ?? userById[s.user_id]?.name ?? "").toLowerCase();
+      return nm.includes(q);
+    });
+  }, [schedules, scheduleSearch, userById]);
+
+  const toggleUser = (id: string) => setSelectedUsers(p => (p.includes(id) ? p.filter(x => x !== id) : [...p, id]));
+  const toggleDate = (d: number) => {
+    const dk = dateKey(d);
+    setError("");
+    setSelectedDates(p => (p.includes(dk) ? p.filter(x => x !== dk) : [...p, dk].sort()));
+  };
+
+  const save = async () => {
+    if (selectedUsers.length === 0) return setError("Pilih minimal 1 karyawan");
+    if (selectedDates.length === 0) return setError("Pilih minimal 1 tanggal ronda di kalender");
+    const [h, m] = startTime.split(":").map(Number);
+    setSaving(true); setError("");
+    try {
+      const r = await fetch("/api/attendance/ronda-schedule", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          user_ids: selectedUsers,
+          dates: selectedDates,
+          scheduled_start_hour: h || 0,
+          scheduled_start_minute: m || 0,
+          notes: notes || null,
+        }),
+      });
+      const d = await r.json();
+      if (!d.success) { setError(d.message || "Gagal menyimpan"); return; }
+      setSelectedUsers([]); setSelectedDates([]); setNotes("");
+      await onSaved();
+    } catch {
+      setError("Gagal menyimpan jadwal ronda");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const remove = async (id: string) => {
+    setDeleting(id);
+    try {
+      await fetch(`/api/attendance/ronda-schedule?id=${id}`, { method: "DELETE" });
+      await onSaved();
+    } finally {
+      setDeleting(null);
+    }
+  };
+
+  const canSave = selectedUsers.length > 0 && selectedDates.length > 0;
+
+  return (
+    <div className="space-y-5">
+      {error && (
+        <div className="bg-red-50 border border-red-200 text-red-600 text-xs px-4 py-3 rounded-xl flex items-center gap-2">
+          <AlertTriangle size={14} className="flex-shrink-0" />{error}
+        </div>
+      )}
+
+      <div className="bg-indigo-50 border border-indigo-200 rounded-2xl px-4 py-3">
+        <p className="text-[11px] font-black text-indigo-700 uppercase tracking-wide mb-1">Cara kerja</p>
+        <p className="text-[11px] text-indigo-600 leading-relaxed">
+          Pilih karyawan + tanggal ronda. Tiap tanggal ronda nambah <strong>1 hari kerja</strong> (telat ronda = ½ hari,
+          tidak absen = 0). Jumlah ronda sebulan = jumlah tanggal yang kamu set di sini.
+        </p>
+      </div>
+
+      {/* STEP 1 — Karyawan */}
+      <section className="bg-white border border-gray-100 rounded-2xl p-4 shadow-sm">
+        <div className="flex items-center justify-between gap-3 mb-3 flex-wrap">
+          <p className="text-[11px] font-black text-gray-500 uppercase tracking-wide">
+            <span className="inline-flex items-center justify-center w-5 h-5 rounded-lg bg-indigo-600 text-white text-[9px] font-black mr-2">1</span>
+            Pilih Karyawan
+            {selectedUsers.length > 0 && <span className="ml-2 text-indigo-600 normal-case">· {selectedUsers.length} dipilih</span>}
+          </p>
+          <div className="flex items-center gap-2">
+            <input type="text" value={search} onChange={e => setSearch(e.target.value)} placeholder="Cari nama..."
+              className="h-8 w-36 border border-gray-200 rounded-xl px-3 text-xs bg-gray-50 focus:outline-none focus:ring-2 focus:ring-indigo-400/20" />
+            <button type="button"
+              onClick={() => setSelectedUsers(selectedUsers.length === filteredUsers.length ? [] : filteredUsers.map(u => u.id))}
+              className="text-[10px] font-black text-indigo-600 hover:text-indigo-800 whitespace-nowrap">
+              {selectedUsers.length === filteredUsers.length ? "Kosongkan" : "Pilih semua"}
+            </button>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-40 overflow-y-auto pr-1">
+          {filteredUsers.map(u => {
+            const sel = selectedUsers.includes(u.id);
+            return (
+              <button key={u.id} type="button" onClick={() => toggleUser(u.id)}
+                className={`flex items-center gap-2 px-2.5 py-2 rounded-xl border text-left transition-all ${sel ? "bg-indigo-600 border-indigo-600 text-white shadow-md" : "bg-white border-gray-200 text-gray-600 hover:border-indigo-200 hover:bg-indigo-50/40"}`}>
+                <span className={`w-7 h-7 rounded-lg flex items-center justify-center text-[9px] font-black flex-shrink-0 ${sel ? "bg-white/20 text-white" : "bg-gradient-to-br from-indigo-400 to-indigo-600 text-white"}`}>
+                  {initials(u.name)}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[11px] font-black truncate">{u.name}</span>
+                  <span className={`block text-[9px] truncate ${sel ? "text-white/60" : "text-gray-400"}`}>{u.role.replace(/_/g, " ")}</span>
+                </span>
+              </button>
+            );
+          })}
+          {filteredUsers.length === 0 && <p className="col-span-full text-center text-[11px] text-gray-300 py-6">Tidak ada karyawan cocok</p>}
+        </div>
+      </section>
+
+      {/* STEP 2 — Kalender tanggal ronda (multi-pilih) */}
+      <section className="bg-white border border-gray-100 rounded-2xl p-4 shadow-sm">
+        <div className="flex items-center justify-between gap-3 mb-3 flex-wrap">
+          <p className="text-[11px] font-black text-gray-500 uppercase tracking-wide">
+            <span className="inline-flex items-center justify-center w-5 h-5 rounded-lg bg-indigo-600 text-white text-[9px] font-black mr-2">2</span>
+            Tanggal Ronda
+            {selectedDates.length > 0 && <span className="ml-2 text-indigo-600 normal-case">· {selectedDates.length} tanggal</span>}
+          </p>
+          {selectedDates.length > 0 && (
+            <button onClick={() => setSelectedDates([])} className="text-[10px] font-black text-gray-400 hover:text-red-500">Reset</button>
+          )}
+        </div>
+        <div className="grid grid-cols-7 mb-1.5">
+          {DAY_NAMES.map(d => <div key={d} className="text-center text-[9px] font-black uppercase py-1 text-gray-400 tracking-wider">{d}</div>)}
+        </div>
+        <div className="grid grid-cols-7 gap-1">
+          {Array.from({ length: firstDow }).map((_, i) => <div key={`e-${i}`} />)}
+          {Array.from({ length: dim }, (_, i) => i + 1).map(d => {
+            const dk = dateKey(d);
+            const active = selectedDates.includes(dk);
+            const booked = bookedDates.has(dk);
+            return (
+              <button key={d} type="button" onClick={() => toggleDate(d)} title={fmtDateLong(dk)}
+                className={`relative h-11 rounded-xl text-[12px] font-black border transition-all ${active ? "bg-gradient-to-br from-indigo-600 to-indigo-700 text-white border-indigo-600 shadow-md scale-[1.04]" : "bg-white text-gray-600 border-gray-200 hover:bg-indigo-50 hover:border-indigo-200"}`}>
+                {d}
+                {booked && <span className={`absolute top-1 right-1 w-1.5 h-1.5 rounded-full ${active ? "bg-white/70" : "bg-amber-400"}`} title="Sudah ada jadwal ronda" />}
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex items-center gap-3 flex-wrap mt-3 text-[9px] text-gray-400 font-semibold">
+          <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded bg-indigo-600" />Dipilih</span>
+          <span className="flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-full bg-amber-400" />Sudah ada jadwal ronda</span>
+        </div>
+      </section>
+
+      {/* STEP 3 — Jam mulai ronda + catatan */}
+      <section className="bg-white border border-gray-100 rounded-2xl p-4 shadow-sm space-y-4">
+        <div>
+          <p className="text-[11px] font-black text-gray-500 uppercase tracking-wide mb-2">
+            <span className="inline-flex items-center justify-center w-5 h-5 rounded-lg bg-indigo-600 text-white text-[9px] font-black mr-2">3</span>
+            Jam Mulai Ronda <span className="text-gray-300 font-semibold normal-case">(dasar hitung telat)</span>
+          </p>
+          <div className="inline-flex items-center gap-2 bg-indigo-50 border border-indigo-100 rounded-xl px-3 py-2">
+            <Moon size={14} className="text-indigo-600" />
+            <input type="time" value={startTime} onChange={e => setStartTime(e.target.value)}
+              className="h-8 border border-gray-200 rounded-lg px-2 text-xs font-mono font-bold bg-white focus:outline-none focus:ring-2 focus:ring-indigo-400/20" />
+            <span className="text-[10px] text-gray-400 font-semibold">Absen lewat jam ini = telat (kredit ½ hari)</span>
+          </div>
+        </div>
+        <div>
+          <label className="block text-[10px] font-black text-gray-500 uppercase tracking-wide mb-1.5">
+            Catatan <span className="text-gray-300 font-semibold normal-case">(opsional)</span>
+          </label>
+          <input type="text" value={notes} onChange={e => setNotes(e.target.value)} placeholder="e.g. Ronda malam gudang"
+            className="w-full h-10 border border-gray-200 rounded-xl px-3 text-sm bg-gray-50 focus:outline-none focus:ring-2 focus:ring-indigo-400/20" />
+        </div>
+      </section>
+
+      {/* Preview + Simpan */}
+      {canSave && (
+        <div className="bg-gradient-to-br from-indigo-50 to-blue-50 border border-indigo-200 rounded-2xl p-4">
+          <p className="text-[10px] font-black text-indigo-700 uppercase tracking-wide mb-2.5">Preview</p>
+          <div className="grid grid-cols-3 gap-2 mb-3">
+            {[
+              { label: "Karyawan", value: `${selectedUsers.length}`, sub: "orang" },
+              { label: "Tanggal", value: `${selectedDates.length}`, sub: "hari ronda" },
+              { label: "Mulai", value: startTime, sub: "WIB" },
+            ].map(c => (
+              <div key={c.label} className="bg-white border border-indigo-100 rounded-xl px-3 py-2.5 text-center">
+                <p className="text-[9px] font-black text-gray-400 uppercase tracking-wide">{c.label}</p>
+                <p className="text-sm font-black text-indigo-700 mt-0.5">{c.value}</p>
+                <p className="text-[9px] text-gray-400 font-semibold">{c.sub}</p>
+              </div>
+            ))}
+          </div>
+          <p className="text-[9px] font-black text-indigo-700/60 uppercase tracking-wide mb-1.5">Karyawan terpilih</p>
+          <div className="flex flex-wrap gap-1 mb-3 max-h-20 overflow-y-auto">
+            {selectedNames.map(u => (
+              <span key={u.id} className="text-[9px] font-black bg-white text-indigo-700 border border-indigo-200 px-2 py-0.5 rounded-lg">{u.name}</span>
+            ))}
+          </div>
+          <button onClick={save} disabled={saving}
+            className="w-full h-11 bg-gradient-to-r from-indigo-600 to-indigo-700 text-white rounded-xl text-sm font-black disabled:opacity-50 flex items-center justify-center gap-2 hover:shadow-lg transition-all">
+            {saving ? <><span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />Menyimpan...</> : "Simpan Jadwal Ronda"}
+          </button>
+        </div>
+      )}
+
+      {/* Jadwal ronda aktif */}
+      <section>
+        <p className="text-[11px] font-black text-gray-500 uppercase tracking-wide mb-3">
+          Jadwal Ronda Bulan Ini
+          <span className="ml-2 text-indigo-600 normal-case">· {schedules.length}</span>
+          {scheduleSearch.trim() && <span className="ml-1 text-gray-400 normal-case">({filteredSchedules.length} cocok)</span>}
+        </p>
+
+        {schedules.length > 0 && (
+          <div className="relative mb-3">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-300 pointer-events-none" />
+            <input type="text" value={scheduleSearch} onChange={e => setScheduleSearch(e.target.value)}
+              placeholder="Cari nama karyawan yang sudah di-set..."
+              className="w-full h-10 border border-gray-200 rounded-xl pl-9 pr-9 text-sm bg-gray-50 focus:outline-none focus:ring-2 focus:ring-indigo-400/20" />
+            {scheduleSearch && (
+              <button type="button" onClick={() => setScheduleSearch("")}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-300 hover:text-red-500 font-black text-sm" title="Reset pencarian">×</button>
+            )}
+          </div>
+        )}
+
+        {schedules.length === 0 ? (
+          <div className="py-10 text-center bg-gray-50 rounded-2xl border border-gray-100">
+            <Clock size={24} className="opacity-30 mx-auto" />
+            <p className="text-[11px] text-gray-400 font-semibold mt-2">Belum ada jadwal ronda bulan ini</p>
+          </div>
+        ) : filteredSchedules.length === 0 ? (
+          <div className="py-8 text-center bg-gray-50 rounded-2xl border border-gray-100">
+            <Search size={22} className="opacity-30 mx-auto" />
+            <p className="text-[11px] text-gray-400 font-semibold mt-2">Tidak ada jadwal cocok untuk "{scheduleSearch}"</p>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {filteredSchedules.map(s => {
+              const name = (s as any).users?.name ?? userById[s.user_id]?.name ?? "—";
+              return (
+                <div key={s.id} className="bg-white border border-gray-100 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 shadow-sm">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-400 to-indigo-600 flex items-center justify-center text-white text-[10px] font-black flex-shrink-0">{initials(name)}</span>
+                    <div className="min-w-0">
+                      <p className="text-[12px] font-black text-gray-800 truncate">{name}</p>
+                      <p className="text-[10px] text-gray-400 font-semibold truncate">{fmtDate(s.ronda_date)}</p>
+                      {s.notes && <p className="text-[9px] text-indigo-400 font-semibold truncate">{s.notes}</p>}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 flex-shrink-0">
+                    <div className="text-right px-2.5 py-1 rounded-xl border bg-indigo-50 text-indigo-700 border-indigo-200">
+                      <p className="inline-flex items-center gap-1 text-[10px] font-black leading-none"><Moon size={11} /> RONDA</p>
+                      <p className="text-[9px] font-mono font-bold opacity-70 mt-0.5">mulai {pad2(s.scheduled_start_hour)}:{pad2(s.scheduled_start_minute)}</p>
+                    </div>
+                    <button onClick={() => remove(s.id)} disabled={deleting === s.id}
+                      className="w-8 h-8 flex items-center justify-center rounded-xl text-red-400 hover:bg-red-50 hover:text-red-600 transition-all font-black text-lg" title="Hapus jadwal">
+                      {deleting === s.id ? <span className="w-4 h-4 border-2 border-red-300 border-t-red-500 rounded-full animate-spin block" /> : "×"}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Modal self-contained — fetch user + jadwal ronda sendiri. page.tsx cukup
+// render <RondaScheduleModal calYear calMonth onClose /> tanpa passing data.
+// ─────────────────────────────────────────────────────────────────────────────
+export function RondaScheduleModal({
+  calYear, calMonth, onClose, onSaved,
+}: {
+  calYear: number;
+  calMonth: number;
+  onClose: () => void;
+  onSaved?: () => void | Promise<void>;
+}) {
+  const [users, setUsers] = useState<UserInfo[]>([]);
+  const [schedules, setSchedules] = useState<RondaScheduleRow[]>([]);
+  const [search, setSearch] = useState("");
+  const [loading, setLoading] = useState(true);
+
+  const loadSchedules = async () => {
+    try {
+      const r = await fetch(`/api/attendance/ronda-schedule?year=${calYear}&month=${calMonth + 1}`);
+      const d = await r.json();
+      if (d.success) setSchedules(d.data ?? []);
+    } catch { /* ignore */ }
+  };
+
+  useEffect(() => {
+    (async () => {
+      setLoading(true);
+      try {
+        const ru = await fetch("/api/attendance/users").then(r => r.json()).catch(() => null);
+        // toleran ke beberapa bentuk response
+        const raw: any[] = Array.isArray(ru) ? ru : (ru?.data ?? ru?.users ?? []);
+        setUsers(raw.map((u: any) => ({ id: u.id, name: u.name, role: u.role })));
+      } catch { /* ignore */ }
+      await loadSchedules();
+      setLoading(false);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [calYear, calMonth]);
+
+  const filteredUsers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return users;
+    return users.filter(u => u.name.toLowerCase().includes(q) || u.role.replace(/_/g, " ").toLowerCase().includes(q));
+  }, [users, search]);
+
+  const handleSaved = async () => { await loadSchedules(); if (onSaved) await onSaved(); };
+
+  return (
+    <div className="fixed inset-0 z-[70] flex items-center justify-center p-3 bg-black/40 backdrop-blur-sm" onClick={onClose}>
+      <div className="w-full max-w-2xl max-h-[90vh] bg-white rounded-3xl shadow-2xl flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
+        <div className="bg-gradient-to-r from-indigo-600 to-blue-700 px-6 py-4 flex items-center justify-between flex-shrink-0">
+          <div>
+            <p className="text-white font-black text-base">Jadwal Ronda per Tanggal</p>
+            <p className="text-white/70 text-[11px] font-semibold">
+              {MONTH_NAMES[calMonth]} {calYear} · {filteredUsers.length}/{users.length} karyawan · {schedules.length} jadwal aktif
+            </p>
+          </div>
+          <button onClick={onClose} className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition">×</button>
+        </div>
+
+        <div className="px-6 pt-4 pb-3 flex-shrink-0 border-b border-gray-100 bg-white">
+          <div className="relative">
+            <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input type="text" value={search} onChange={e => setSearch(e.target.value)} placeholder="Cari nama karyawan atau role..."
+              className="w-full h-11 border border-gray-200 rounded-xl pl-10 pr-10 text-sm bg-gray-50 focus:outline-none focus:ring-2 focus:ring-indigo-400/20" />
+            {search && <button onClick={() => setSearch("")} className="absolute right-3 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center rounded-lg text-gray-400 hover:bg-gray-200">×</button>}
+          </div>
+        </div>
+
+        <div className="overflow-y-auto flex-1 px-6 py-5 bg-[#F7F7F8]">
+          {loading ? (
+            <p className="text-sm text-gray-400 text-center py-16">Memuat...</p>
+          ) : (
+            <RondaScheduleTab users={filteredUsers} schedules={schedules} calYear={calYear} calMonth={calMonth} onSaved={handleSaved} />
+          )}
+        </div>
+
+        <div className="px-6 py-3 border-t border-gray-100 flex-shrink-0">
+          <button onClick={onClose} className="w-full h-11 bg-gray-100 text-gray-600 rounded-xl text-sm font-semibold hover:bg-gray-200 transition-all">Tutup</button>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -608,6 +608,16 @@ export const VIOLATION_WARNING_ROLES: UserRole[] = Array.from(new Set<UserRole>(
 
 export const NOTIF_SOUND_KEYS = ["default", "urgent", "bell", "double_beep", "custom"] as const;
 
+// ─── Jadwal Ronda ─────────────────────────────────────────────────────────────
+// Siapa yang boleh SET/EDIT/HAPUS jadwal ronda — disamakan dengan pengatur
+// Jadwal Shift: full access + semua kepala divisi. Absen ronda-nya sendiri
+// (masuk/pulang) terbuka untuk semua role, sama seperti absen & lembur biasa.
+export const RONDA_SCHEDULE_MANAGE_ROLES: UserRole[] = [
+  ...FULL_ACCESS, "KEPALA_TEKNISI", "KEPALA_SALES", "KEPALA_ZENITH", "KEPALA_MARKETING", "KEPALA_CC",
+  "KEPALA_ONPOINT", "KEPALA_PENYEDIA_BARANG", "KEPALA_SOTECH",
+  "KEPALA_PENGELOLA_BARANG", "KEPALA_ADMIN_BARANG",
+];
+
 // ─── Route Permissions ────────────────────────────────────────────────────────
 export const ROUTE_PERMISSIONS: Record<string, UserRole[]> = {
   "/dashboard/laptops/create": [...FULL_ACCESS, "PENGELOLA_BARANG", "KEPALA_ADMIN_BARANG", "KEPALA_PENGELOLA_BARANG", "KEPALA_TEKNISI"],
@@ -854,6 +864,9 @@ export const ROUTE_PERMISSIONS: Record<string, UserRole[]> = {
     "KEPALA_PENGELOLA_BARANG",
   ],
   "/api/attendance": [...ALL_ROLES],
+  "/api/attendance/ronda": [...ALL_ROLES],                          // absen ronda masuk/pulang — semua role
+  "/api/attendance/ronda-schedule": [...RONDA_SCHEDULE_MANAGE_ROLES], // set jadwal ronda — manager only
+  "/dashboard/daftar-hadir-ronda": [...ALL_ROLES],                  // list siapa saja yang ronda
   "/api/service": [...SERVICE_VIEW_ROLES],
 
   "/dashboard/management-seller": [...SELLER_FOLLOWUP_VIEW_ROLES],

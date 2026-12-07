@@ -15,6 +15,8 @@ import { pickSchedule, SHIFT_DEFAULTS, type ShiftScheduleRow, type WeeklySchedul
 import { resolveBranchByLocation } from "@/lib/attendanceLocations"; // ✅ NEW — jarak diukur ke cabang terdekat
 import { Check, Clock, Frown, FileText, X, Umbrella, Shield, ShieldAlert, Sun, Moon, Plus, Pencil, Trash2, ArrowRightLeft, ChevronRight, CheckCircle2, Inbox, CalendarDays, GraduationCap, Briefcase, Trophy } from "lucide-react";
 import { ShiftScheduleTab } from "./ShiftScheduleTab";
+import RondaAbsenCard from "@/components/attendance/RondaAbsenCard";
+import { RondaScheduleModal } from "./RondaScheduleTab";
 import type ExcelJS from "exceljs";
 import { ContractBadge } from "@/components/contracts/ContractBadge";
 import { CareerLevelBadge } from "@/components/contracts/CareerLevelBadge";
@@ -4239,9 +4241,11 @@ export default function AttendanceDashboardPage() {
     const [showMonthlyOffModal, setShowMonthlyOffModal] = useState(false);
     const [monthlyOffs, setMonthlyOffs] = useState<MonthlyOff[]>([]);
     const [showShiftScheduleModal, setShowShiftScheduleModal] = useState(false);
+    const [showRondaScheduleModal, setShowRondaScheduleModal] = useState(false); // ✅ NEW
     const [sendContractUser, setSendContractUser] = useState<UserInfo | null>(null);
     const [contractDetailUser, setContractDetailUser] = useState<UserInfo | null>(null);
-    const [shiftSchedules, setShiftSchedules] = useState<ShiftScheduleRow[]>([]);
+       const [shiftSchedules, setShiftSchedules] = useState<ShiftScheduleRow[]>([]);
+    const [rondaCreditByUser, setRondaCreditByUser] = useState<Record<string, number>>({}); // ✅ NEW — kredit ronda per user_id (bulan aktif)
     const [shiftConfigs, setShiftConfigs] = useState<any[]>([]);
     // ✅ NEW — Jadwal Mingguan
     const [weeklySchedules, setWeeklySchedules] = useState<WeeklyScheduleRow[]>([]);
@@ -4276,6 +4280,23 @@ export default function AttendanceDashboardPage() {
             if (d.success) setShiftSchedules(d.data || []);
         } catch (err) {
             console.error("Failed to fetch shift schedules:", err);
+        }
+    }, []);
+
+    // ✅ NEW — kredit ronda per user (bulan aktif). Dipakai nambah ke `score`
+    // per orang di userSummary → total hari kerja & gaji ikut naik.
+    const fetchRondaCredit = useCallback(async (y: number, m: number) => {
+        try {
+            const r = await fetch(`/api/attendance/ronda?year=${y}&month=${m + 1}`);
+            const d = await r.json();
+            if (d.success) {
+                const summ = d.data?.summaryByUser ?? {};
+                const map: Record<string, number> = {};
+                for (const uid of Object.keys(summ)) map[uid] = summ[uid]?.totalCredit ?? 0;
+                setRondaCreditByUser(map);
+            }
+        } catch (err) {
+            console.error("Failed to fetch ronda credit:", err);
         }
     }, []);
 
@@ -4622,7 +4643,8 @@ export default function AttendanceDashboardPage() {
             fetchSalaries(),
             fetchAllowances(year, month),
             fetchLeaveData(year, month),
-            fetchShiftSchedules(year, month),
+             fetchShiftSchedules(year, month),
+            fetchRondaCredit(year, month),
             fetchShiftConfigs(),
             fetchWeeklySchedules(),
         ];
@@ -5133,7 +5155,7 @@ export default function AttendanceDashboardPage() {
 
     const userSummary = useMemo(() => {
         type UserStat = {
-            name: string; present: number; late: number; score: number;
+                     name: string; present: number; late: number; score: number; rondaCredit: number; // ✅ NEW — kredit ronda yang sudah ikut ke `score`
             leave: number; leaveDates: string[];
             pastWorkdays: number; totalWorkdays: number; pct: number;
             remainingDays: number; userId: string;
@@ -5416,14 +5438,17 @@ export default function AttendanceDashboardPage() {
             // ✅ FIXED — presisi dinaikkan ke 4 desimal (sebelumnya 2), makin kecil
             // makin bagus (gap makin dekat ke jam buka jadwal masing-masing)
             const avgEarlyMinutes = earlyDaysCount > 0 ? Math.round((earlyMinutesSum / earlyDaysCount) * 10000) / 10000 : 0;
-            const resolvedUserId = userIdByName[name] ??
+                     const resolvedUserId = userIdByName[name] ??
                 Object.entries(manualByName[name] || {})
                     .map(([_, rec]) => rec.user_id)
                     .filter(Boolean)[0] ??
                 "";
+            // ✅ NEW — kredit ronda (penuh/½) nambah ke skor hari kerja. pct di atas
+            // sengaja tetap pakai score BERSIH; ronda cuma nambah ke score final.
+            const rondaCredit = rondaCreditByUser[resolvedUserId] ?? 0;
 
             result.push({
-                name, present, late, score, leave, leaveDates, pastWorkdays, totalWorkdays, pct,
+                name, present, late, score: score + rondaCredit, rondaCredit, leave, leaveDates, pastWorkdays, totalWorkdays, pct,
                 remainingDays: totalWorkdays - pastWorkdays,
                 userId: resolvedUserId,
                 absences, offDates,
@@ -5436,7 +5461,7 @@ export default function AttendanceDashboardPage() {
         });
 
         return result.sort((a, b) => a.name.localeCompare(b.name, "id"));
-    }, [thisMonthAtt, manualRecords, dayOffByName, dateOffByName, monthlyOffByName, calYear, calMonth, allUsers, thisMonthKey, currentUser, allDateWorks, leaveData, checkoutTimes, effectiveShiftFor, scheduledCheckoutMinFor]);
+      }, [thisMonthAtt, manualRecords, dayOffByName, dateOffByName, monthlyOffByName, calYear, calMonth, allUsers, thisMonthKey, currentUser, allDateWorks, leaveData, checkoutTimes, effectiveShiftFor, scheduledCheckoutMinFor, rondaCreditByUser]);
 
     // ✅ NEW — Sinkronisasi otomatis leaderboard "Kualitas Absensi" (ditampilkan
     // di halaman terpisah /dashboard/lencana, BUKAN di sini) ke server, tiap
@@ -6295,9 +6320,16 @@ export default function AttendanceDashboardPage() {
                                         if (allUsers.length === 0) await fetchAllUsers();
                                         setShowShiftScheduleModal(true);
                                     }}
-                                    className="flex items-center gap-1.5 text-xs font-bold text-violet-600 bg-violet-50 border border-violet-200 px-4 py-2 rounded-xl hover:bg-violet-100 transition-all active:scale-95"
+                                                               className="flex items-center gap-1.5 text-xs font-bold text-violet-600 bg-violet-50 border border-violet-200 px-4 py-2 rounded-xl hover:bg-violet-100 transition-all active:scale-95"
                                 >
                                     Jadwal Shift
+                                </button>
+                                {/* ✅ NEW — Jadwal Ronda */}
+                                <button
+                                    onClick={() => setShowRondaScheduleModal(true)}
+                                    className="flex items-center gap-1.5 text-xs font-bold text-indigo-600 bg-indigo-50 border border-indigo-200 px-4 py-2 rounded-xl hover:bg-indigo-100 transition-all active:scale-95"
+                                >
+                                    Jadwal Ronda
                                 </button>
                             </>
                         )}
@@ -6308,7 +6340,9 @@ export default function AttendanceDashboardPage() {
                 </div>
 
                 <OvertimeSOPBanner compact />
-                <TodayAttendanceCard status={todayStatus} loading={statusLoading} onRefresh={fetchTodayStatus} onRequestEarlyCheckout={() => setShowEarlyCheckoutModal(true)} />
+                               <TodayAttendanceCard status={todayStatus} loading={statusLoading} onRefresh={fetchTodayStatus} onRequestEarlyCheckout={() => setShowEarlyCheckoutModal(true)} />
+                {/* ✅ NEW — kartu Absen Ronda (muncul hanya kalau dijadwalkan ronda hari ini) */}
+                <RondaAbsenCard />
                 {(() => {
                     // ✅ FIX: prioritas tetap pakai overtimeOptions dari server
                     // (/api/auth/face-status), tapi fallback ke hasil kalkulasi
@@ -8953,6 +8987,16 @@ export default function AttendanceDashboardPage() {
                         await fetchAttendance();
                         fetchTodayStatus();
                     }}
+                />
+            )}
+
+            {/* ✅ NEW — Modal Jadwal Ronda (fetch user + jadwal sendiri) */}
+            {showRondaScheduleModal && canManage && (
+                <RondaScheduleModal
+                    calYear={calYear}
+                    calMonth={calMonth}
+                    onClose={() => setShowRondaScheduleModal(false)}
+                    onSaved={() => { fetchTodayStatus(); }}
                 />
             )}
 

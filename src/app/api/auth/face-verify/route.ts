@@ -12,6 +12,7 @@ import {
 import { createClient } from "@supabase/supabase-js";
 import { resolveScheduleOverride, toAuthScheduleShape } from "@/lib/shiftSchedule";
 import { processAttendanceVerification } from "@/lib/attendanceVerification";
+import { processRondaVerification } from "@/lib/rondaVerification";
 import { logActivity } from "@/lib/activityLogger";
 
 const supabaseAdmin = createClient(
@@ -67,7 +68,7 @@ export async function POST(request: Request) {
     if (!user) return NextResponse.json({ success: false, message: "Token invalid" }, { status: 401 });
 
     const body = await request.json();
-    const { embedding, attemptCount = 1, latitude, longitude, accuracy } = body;
+      const { embedding, attemptCount = 1, latitude, longitude, accuracy, mode } = body;
 
     // Validasi embedding: harus array 128 angka valid (finite). Tanpa ini,
     // `embedding: []` bikin euclideanDistance = 0 → dianggap match → bypass
@@ -209,7 +210,22 @@ export async function POST(request: Request) {
       );
     }
 
-    const distance = distanceSelf; // dipakai lagi di response sukses di bawah
+      const distance = distanceSelf; // dipakai lagi di response sukses di bawah
+
+    // ✅ NEW (Absen Ronda): kalau mode "RONDA", setelah wajah LOLOS di atas,
+    // alihkan ke proses ronda. Cookie "sudah absen hari ini" SENGAJA tidak
+    // dipasang — ronda terpisah dari absen kerja biasa.
+    if (mode === "RONDA") {
+      const ronda = await processRondaVerification({
+        supabaseAdmin, userId: user.id, method: "FACE", device, ip, latitude, longitude, accuracy,
+      });
+      if (!ronda.ok) {
+        return NextResponse.json({ success: false, message: ronda.message, code: ronda.code }, { status: ronda.status });
+      }
+      return NextResponse.json({
+        success: true, message: ronda.message, direction: ronda.direction, distance, ronda: true, late: ronda.late,
+      });
+    }
 
     // ✅ Semua logika arah IN/OUT + deteksi lembur otomatis ada di sini,
     // jadi face-verify, webauthn, dan absen-pulang-manual admin semuanya

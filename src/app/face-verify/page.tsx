@@ -480,6 +480,7 @@ function BiometricButton({
 export default function FaceVerifyPage() {
   const searchParams = useSearchParams();
   const redirectTo = searchParams.get("from") ?? "/dashboard";
+  const isRonda = searchParams.get("mode") === "ronda"; // ✅ NEW — mode Absen Ronda
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -565,7 +566,7 @@ export default function FaceVerifyPage() {
 
   // Dipakai baik untuk percobaan pertama maupun fallback timeout,
   // biar logic sukses tidak duplikat.
-   const handleGpsSuccess = useCallback((position: GeolocationPosition) => {
+  const handleGpsSuccess = useCallback((position: GeolocationPosition) => {
     const { latitude, longitude, accuracy } = position.coords;
     // ✅ NEW — cek ke SEMUA cabang (UTAMA/Depok & JOGJA). Ambil cabang yang
     // user-nya ada di dalam radius; kalau di luar semua → out-of-range dengan
@@ -727,6 +728,15 @@ export default function FaceVerifyPage() {
           setBiometricDeviceSupported(false);
         }
 
+        // ✅ NEW (Ronda): mode ronda lewati semua gate absen normal (IN/OUT,
+        // sudah-absen, out-of-time, hari libur). Arah RONDA_IN/RONDA_OUT & cek
+        // jadwal ronda diputuskan server. Wajah tetap wajib terdaftar.
+        if (isRonda) {
+          setStage("location");
+          setMessage("Cek lokasi untuk Absen Ronda");
+          return;
+        }
+
         // ✅ FIX (poin 1): "selesai hari ini" sekarang berarti sudah absen
         // MASUK **dan** PULANG. Kalau baru absen masuk, halaman ini tetap
         // dibuka lagi nanti untuk absen pulang.
@@ -858,10 +868,11 @@ export default function FaceVerifyPage() {
         latitude: coords?.latitude ?? null,
         longitude: coords?.longitude ?? null,
         accuracy: coords?.accuracy ?? null,
+        mode: isRonda ? "RONDA" : undefined, // ✅ NEW — Absen Ronda
       }),
     });
     return res.json();
-  }, []);
+  }, [isRonda]);
 
   const startFaceDetectionLoop = useCallback((mode: "enroll" | "verify", coords: GpsCoords | null) => {
     if (intervalRef.current) clearInterval(intervalRef.current);
@@ -1001,8 +1012,8 @@ export default function FaceVerifyPage() {
               const embedding2 = await captureAveragedEmbedding(3);
               let vd = await doVerify(embedding, currentAttempt, coords);
               if (!vd.success && !vd.outOfTime && !vd.needEnroll
-                  && vd.code !== "EARLY_CHECKOUT_NOT_APPROVED"
-                  && vd.code !== "FACE_BELONGS_TO_OTHER" && embedding2) {
+                && vd.code !== "EARLY_CHECKOUT_NOT_APPROVED"
+                && vd.code !== "FACE_BELONGS_TO_OTHER" && embedding2) {
                 addLog("sample ke-2 (meredam frame buruk)...", "info");
                 const vd2 = await doVerify(embedding2, currentAttempt, coords);
                 if (vd2.success) vd = vd2;
@@ -1011,11 +1022,17 @@ export default function FaceVerifyPage() {
               if (vd.success) {
                 setStage("success");
                 setMessage(
-                  vd.direction === "OUT"
-                    ? (vd.overtimeDetected ? "Absen pulang berhasil — lemburmu terdeteksi, isi keterangan sebentar lagi" : "Absen pulang berhasil. Sampai jumpa besok!")
-                    : (vd.overtimeDetected ? "Absen masuk berhasil — lemburmu terdeteksi, isi keterangan sebentar lagi" : "Absen masuk berhasil  Selamat bekerja")
+                  vd.ronda
+                    ? (vd.direction === "RONDA_OUT"
+                      ? "Absen pulang ronda berhasil. Terima kasih!"
+                      : vd.late
+                        ? "Absen masuk ronda berhasil (telat — kredit ½ hari)"
+                        : "Absen masuk ronda berhasil. Selamat ronda!")
+                    : vd.direction === "OUT"
+                      ? (vd.overtimeDetected ? "Absen pulang berhasil — lemburmu terdeteksi, isi keterangan sebentar lagi" : "Absen pulang berhasil. Sampai jumpa besok!")
+                      : (vd.overtimeDetected ? "Absen masuk berhasil — lemburmu terdeteksi, isi keterangan sebentar lagi" : "Absen masuk berhasil  Selamat bekerja")
                 );
-                const target = vd.overtimeDetected && vd.overtime?.id
+                const target = (!vd.ronda && vd.overtimeDetected && vd.overtime?.id)
                   ? `/dashboard/attendance/overtime?fillDetail=${vd.overtime.id}`
                   : redirectTo;
                 setTimeout(() => (window.location.href = target), 1500);
@@ -1030,6 +1047,11 @@ export default function FaceVerifyPage() {
                 setMessage(vd.message ?? "Wajah terdeteksi mirip dengan akun lain.");
                 setStage("face-conflict");
                 addLog("verifikasi ditolak: wajah mirip akun lain", "err");
+              } else if (vd.code === "NO_RONDA_SCHEDULE" || vd.code === "RONDA_DONE" || vd.code === "OUT_OF_RANGE") {
+                // ✅ NEW (Ronda): bukan wajah gagal — tampilkan pesan jelas, jangan retry.
+                setStage("error");
+                setMessage(vd.message ?? "Absen ronda tidak bisa diproses.");
+                addLog(`ronda ditolak: ${vd.code}`, "warn");
               } else if (vd.outOfTime) {
                 setTimeInfo({
                   reason: vd.reason === "TOO_EARLY" ? "TOO_EARLY" : "TOO_LATE",
@@ -1154,6 +1176,7 @@ export default function FaceVerifyPage() {
   }, [earlyCheckoutReason]);
 
   const handleBiometricAttendance = useCallback(async () => {
+    if (isRonda) { setBioError("Absen ronda hanya bisa lewat verifikasi wajah, bukan sidik jari."); return; }
     if (!biometricEnrolled) {
       // ✅ FIX: dulu di sini langsung register-options → startRegistration →
       // register-verify → lanjut auth-options → startAuthentication →
@@ -1232,7 +1255,7 @@ export default function FaceVerifyPage() {
     } finally {
       setBioBusy(false);
     }
-  }, [biometricEnrolled, gpsCoords, scheduleInfo, redirectTo]);
+  }, [biometricEnrolled, gpsCoords, scheduleInfo, redirectTo, isRonda]);
 
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -1423,12 +1446,13 @@ export default function FaceVerifyPage() {
           </div>
         </div>
 
-        {/* Title */}
+        {/* Title */} 
         <div style={{ textAlign: "center", marginBottom: 16 }}>
           <div className="fv-title" style={{ fontWeight: 600, color: "var(--text)", letterSpacing: 0.1, marginBottom: 4 }}>
             {stage === "enroll" || stage === "enrolling"
               ? "Daftarkan Wajah"
-              : attendanceDirection === "OUT" ? "Absen Pulang" : "Absen Masuk"}
+              : isRonda ? "Absen Ronda"
+                : attendanceDirection === "OUT" ? "Absen Pulang" : "Absen Masuk"}
           </div>
           <div style={{ fontFamily: "var(--mono)", fontSize: 10.5, color: "var(--text-faint)", letterSpacing: 0.4 }}>
             Solit POS · Absensi Biometrik · Shift {userShift}

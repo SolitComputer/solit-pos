@@ -54,6 +54,11 @@ export async function GET(request: Request) {
           )
         `)
         .in("status", ["SUCCESS"])
+        // ✅ NEW (Absen Ronda): buang baris ronda (RONDA_IN/RONDA_OUT) dari
+        // ringkasan absen KERJA biasa. Whitelist IN/OUT + null (baris lama yg
+        // direction-nya belum keisi) supaya tidak ikut ke-buang. Ronda dihitung
+        // terpisah lewat /api/attendance/ronda.
+        .or("direction.is.null,direction.in.(IN,OUT)")
         // ✅ FIX: skip face_verifications milik user yang sudah diarsipkan
         // (Ex Karyawan/PKL Solit). Nama mereka tetap muncul di jurnal akuntansi
         // dan laporan lama, TAPI jangan muncul lagi di ringkasan absensi aktif.

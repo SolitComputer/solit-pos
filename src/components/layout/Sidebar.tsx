@@ -236,6 +236,7 @@ const Icons = {
 const ITEM_DASHBOARD: MenuItem = { name: "Dashboard", href: "/dashboard", icon: Icons.dashboard };
 const ITEM_ABSENSI: MenuItem = { name: "Absensi", href: "/dashboard/attendance", icon: Icons.attendance };
 const ITEM_DAFTAR_HADIR: MenuItem = { name: "Daftar Hadir", href: "/dashboard/daftar-hadir", icon: Icons.daftarHadir };
+const ITEM_DAFTAR_HADIR_RONDA: MenuItem = { name: "Daftar Hadir Ronda", href: "/dashboard/daftar-hadir-ronda", icon: (<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" /></svg>) };
 const ITEM_LEMBUR: MenuItem = { name: "Lembur", href: "/dashboard/attendance/overtime", icon: Icons.overtime };
 const ITEM_USERS: MenuItem = { name: "Management User", href: "/dashboard/users", icon: Icons.users };
 const ITEM_USERS_ARSIP: MenuItem = { name: "Arsip User", href: "/dashboard/users/arsip", icon: Icons.usersArsip };
@@ -1420,6 +1421,20 @@ function withPelanggaranInAbsensi(groups: MenuGroup[]): MenuGroup[] {
   return next;
 }
 
+// ✅ NEW — Daftar Hadir Ronda: disuntik tepat setelah "Daftar Hadir" biasa,
+// HANYA di grup yang memang punya Daftar Hadir → visibilitas otomatis ikut
+// persis Daftar Hadir per role (role tanpa Daftar Hadir juga tidak dapat ini).
+function withDaftarHadirRonda(groups: MenuGroup[]): MenuGroup[] {
+  return groups.map((g) => {
+    const idx = g.items.findIndex((it) => it.href === ITEM_DAFTAR_HADIR.href);
+    if (idx < 0) return g;
+    if (g.items.some((it) => it.href === ITEM_DAFTAR_HADIR_RONDA.href)) return g;
+    const items = [...g.items];
+    items.splice(idx + 1, 0, ITEM_DAFTAR_HADIR_RONDA);
+    return { ...g, items };
+  });
+}
+
 // Kotak Surat: grup sendiri. "Kotak Surat" untuk semua karyawan (non-PKL),
 // "Kotak Surat (Admin)" hanya untuk FULL_ACCESS. Disuntik di level groups final
 // (pola identik withKendaraanGroup) supaya role dinamis pun kebagian. PKL murni
@@ -2064,7 +2079,7 @@ export default function Sidebar() {
       .map((g) => ({ ...g, items: g.items.filter((it) => it.href !== ITEM_PKL_REPORT.href) }))
       .filter((g) => g.items.length > 0);
 
-              const groups = useMemo<MenuGroup[]>(() => stripPklReports(withPelanggaranInAbsensi(withContractInAbsensi(withMitraReseller(withPeminjamanBarang(withSopGroup(withKotakSuratGroup(withCashflowPribadiGroup(withDataAnalystGroup(withKendaraanGroup(withDriveGroup(
+              const groups = useMemo<MenuGroup[]>(() => withDaftarHadirRonda(stripPklReports(withPelanggaranInAbsensi(withContractInAbsensi(withMitraReseller(withPeminjamanBarang(withSopGroup(withKotakSuratGroup(withCashflowPribadiGroup(withDataAnalystGroup(withKendaraanGroup(withDriveGroup(
     dedupeGroups([
       ...(needsBiometricEnroll ? [{ label: "Keamanan Akun", items: [ITEM_BIOMETRIC_ENROLL] }] : []),
       ...staticGroups,
@@ -2078,9 +2093,9 @@ export default function Sidebar() {
     ])
         , userRoles)), effectiveRoles)), effectiveRoles), effectiveRoles)), effectiveRoles), {
     showPerjanjian: !!(contractStatus && contractStatus !== "APPROVED"),
-    showSign: isContractSigner,
+  showSign: isContractSigner,
     showExpiring: isContractExpiringAdmin,
-  }))),
+    })))),
    [needsBiometricEnroll, staticGroups, canViewTransaksiByUserId, dynamicGroups, effectiveRoles, userRoles, contractStatus, isContractSigner, isContractExpiringAdmin]);
 
   const groupsSig = groups.map((g) => g.label).join("|");
