@@ -645,7 +645,7 @@ export function ShiftScheduleTab({
             <Search size={22} className="opacity-30 mx-auto" />
             <p className="text-[11px] text-gray-400 font-semibold mt-2">
               Tidak ada jadwal cocok untuk "{scheduleSearch}"
-            </p>
+          </p>
             <button
               type="button"
               onClick={() => setScheduleSearch("")}

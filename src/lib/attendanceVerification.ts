@@ -163,6 +163,18 @@ export async function processAttendanceVerification(p: ProcessAttendanceParams):
     if (!timeCheck.allowed) {
       return { ok: false, status: 403, code: "TOO_LATE", message: `Waktu absen masuk sudah berakhir. Batas ${timeCheck.closeAt}.` };
     }
+    // ✅ NEW — gate KERAS: absen masuk tidak boleh sebelum jam BUKA absen.
+    // "buka" = schedule.start (Jadwal Tanggal > Mingguan > Config akun > Default).
+    const wibNow = new Date(new Date(nowISO).getTime() + 7 * 60 * 60 * 1000);
+    const nowMin = wibNow.getUTCHours() * 60 + wibNow.getUTCMinutes();
+    const openMin = schedule.start.h * 60 + schedule.start.m;
+    if (nowMin < openMin) {
+      const pad = (n: number) => String(n).padStart(2, "0");
+      return {
+        ok: false, status: 403, code: "TOO_EARLY",
+        message: `Absen belum dibuka. Absen masuk baru dibuka pukul ${pad(schedule.start.h)}:${pad(schedule.start.m)} WIB.`,
+      };
+    }
   }
 
   if (direction === "OUT" && !hasCheckedInToday) {

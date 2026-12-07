@@ -242,8 +242,18 @@ export async function GET() {
     const closeAt = `${pad(schedule.end.h)}:${pad(schedule.end.m)} WIB`;
     const lateAt = `${pad(schedule.lateFrom.h)}:${pad(schedule.lateFrom.m)} WIB`;
 
-    const isAttendanceTimeNow = timeStatus.reason === "OPEN" || timeStatus.reason === "EARLY_OVERTIME";
-    const reason = timeStatus.reason;
+    // ✅ NEW — gate KERAS "belum dibuka": kalau belum absen masuk & sekarang
+    // masih di bawah jam buka (schedule.start), tandai TOO_EARLY. Hanya untuk
+    // absen MASUK hari kerja (hari libur & yang sudah absen tidak kena).
+    const nowMinWIB = (() => {
+      const wib = new Date(nowUTC.getTime() + 7 * 60 * 60 * 1000);
+      return wib.getUTCHours() * 60 + wib.getUTCMinutes();
+    })();
+    const openMinSched = schedule.start.h * 60 + schedule.start.m;
+    const isBeforeOpen = !isTodayDayOff && !alreadyAttendedDB && nowMinWIB < openMinSched;
+
+    const isAttendanceTimeNow = !isBeforeOpen && (timeStatus.reason === "OPEN" || timeStatus.reason === "EARLY_OVERTIME");
+    const reason = isBeforeOpen ? "TOO_EARLY" : timeStatus.reason;
     const needEnroll = !(userData as any)?.face_embedding;
 
     const needsCheckoutNow = alreadyAttendedDB && !alreadyCheckedOut;

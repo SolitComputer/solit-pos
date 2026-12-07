@@ -760,6 +760,19 @@ export default function FaceVerifyPage() {
         // ✅ FIX (poin 2): batas waktu HANYA berlaku untuk absen MASUK yang
         // kelewat batas jam terakhir. Absen PULANG tidak punya batas waktu.
         if (direction === "IN") {
+          // ✅ NEW — gate KERAS: belum jam buka → "Absen Belum Dibuka",
+          // kamera tidak usah dibuka. Server (face-status) yang nentuin TOO_EARLY.
+          if (statusResult.reason === "TOO_EARLY") {
+            addLog(`Server: absen belum dibuka (shift ${shift})`, "warn");
+            setTimeInfo({
+              reason: "TOO_EARLY",
+              openAt: statusResult.openAt ?? "",
+              closeAt: statusResult.closeAt ?? "",
+            });
+            setStage("out-of-time");
+            return;
+          }
+
           const clientCheck = isAttendanceTimeClient(shift);
           const isOutOfTime = statusResult.isAttendanceTime === false
             ? statusResult.reason === "TOO_LATE"
@@ -1052,6 +1065,11 @@ export default function FaceVerifyPage() {
                 setStage("error");
                 setMessage(vd.message ?? "Absen ronda tidak bisa diproses.");
                 addLog(`ronda ditolak: ${vd.code}`, "warn");
+              } else if (vd.code === "TOO_EARLY") {
+                // ✅ NEW — belum jam buka: layar "Absen Belum Dibuka", jangan retry wajah.
+                setTimeInfo({ reason: "TOO_EARLY", openAt: scheduleInfo?.openAt ?? "", closeAt: scheduleInfo?.closeAt ?? "" });
+                setStage("out-of-time");
+                addLog("absen ditolak: belum jam buka", "warn");
               } else if (vd.outOfTime) {
                 setTimeInfo({
                   reason: vd.reason === "TOO_EARLY" ? "TOO_EARLY" : "TOO_LATE",
