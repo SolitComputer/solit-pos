@@ -4,10 +4,12 @@
 // "Pindahkan Unit → Folder Tujuan". 2 kategori hasil:
 //   (a) empty_folders: folder yang identitas detail-nya NULL tapi category
 //       match. Pindah ke sini → folder adopt identitas dari unit.
-//   (b) matching_folders: folder dengan CATEGORY + NAMA + GRADE match.
-//       Spec detail (cpu/ram/storage/harga/dll) TIDAK di-filter di sini —
-//       divalidasi permissive oleh move/route.ts saat user submit.
-// Opsi B (loose match 2026-11-23) — dropdown lebih kaya, backend tetap safe.
+//   (b) matching_folders: folder dengan 5 FIELD PENGUNCI STRICT match.
+//       Laptop: CATEGORY + BRAND + NAMA + CPU + RAM + STORAGE + DISPLAY +
+//       HARGA JUAL + GRADE. GPU opsional (skip kalau unit kosong).
+//       Aksesoris: CATEGORY + NAMA + BRAND + SPEC + HARGA JUAL + GRADE.
+// Opsi A (strict match 2026-12-07) — konsisten dengan move/route.ts dan
+// BULK Opsi D. Fix bug folder beda harga muncul sebagai "cocok".
 
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/services/supabaseAdmin";
@@ -56,15 +58,28 @@ async function getHandler(_req: NextRequest, props: Props, _user: AuthUser) {
         .is("laptop_name", null)
         .is("archived_at", null);
 
-      // LOOSE MATCH (Opsi B): cukup CATEGORY + NAMA + GRADE.
-      // Spec detail (harga, cpu, ram, storage, gpu, display) TIDAK di-filter —
-      // validasi detail di-handle move/route.ts saat user submit (permissive).
+      // STRICT MATCH (Opsi A, 2026-12-07): 5 field pengunci konsisten dengan
+      // move/route.ts line 115-156 dan BULK Opsi D di AddUnitSnFirstModal.
+      // Field pengunci: CATEGORY + BRAND + NAMA + CPU + RAM + STORAGE +
+      // DISPLAY + HARGA JUAL + GRADE. GPU opsional (skip kalau unit kosong,
+      // align dengan Patch E / Opsi B GPU opsional).
       let matchQuery = supabaseAdmin
         .from("laptops")
         .select("id, device_type, category, laptop_name, brand, cpu, ram, storage, gpu, display, selling_price, grade")
         .ilike("category", lapUnit!.category ?? "")
         .eq("laptop_name", lapUnit!.name) // ⬅️ unit field namanya "name" di laptop_units
+        .eq("brand", lapUnit!.brand ?? "")
+        .eq("cpu", lapUnit!.cpu ?? "")
+        .eq("ram", lapUnit!.ram ?? "")
+        .eq("storage", lapUnit!.storage ?? "")
+        .eq("display", lapUnit!.display ?? "")
+        .eq("selling_price", lapUnit!.selling_price ?? 0)
         .is("archived_at", null);
+
+      // GPU opsional (Patch E Opsi B): skip kalau unit kosong
+      if (lapUnit!.gpu && lapUnit!.gpu.trim() !== "") {
+        matchQuery = matchQuery.eq("gpu", lapUnit!.gpu);
+      }
 
       // Grade: tolerate NULL==NULL (treated as match)
       if (lapUnit!.grade !== null) matchQuery = matchQuery.eq("grade", lapUnit!.grade);
@@ -87,15 +102,17 @@ async function getHandler(_req: NextRequest, props: Props, _user: AuthUser) {
       .ilike("category", accUnit!.category ?? "")
       .is("name", null)
       .is("archived_at", null);
-
-    // LOOSE MATCH (Opsi B): cukup CATEGORY + NAMA + GRADE.
-    // Spec detail (brand, spec, sell_price) TIDAK di-filter — validasi detail
-    // di-handle move/route.ts saat user submit (permissive).
+    // STRICT MATCH (Opsi A, 2026-12-07): 5 field pengunci konsisten dengan
+    // move/route.ts line 141-148 dan BULK Opsi D di AddUnitSnFirstModal.
+    // Field pengunci aksesoris: CATEGORY + NAMA + BRAND + SPEC + HARGA JUAL + GRADE.
     let matchQuery = supabaseAdmin
       .from("accessories")
       .select("id, device_type, category, name, brand, spec, sell_price, grade")
       .ilike("category", accUnit!.category ?? "")
       .eq("name", accUnit!.name)
+      .eq("brand", accUnit!.brand ?? "")
+      .eq("spec", accUnit!.spec ?? "")
+      .eq("sell_price", accUnit!.sell_price ?? 0)
       .is("archived_at", null);
 
     if (accUnit!.grade !== null) matchQuery = matchQuery.eq("grade", accUnit!.grade);
