@@ -166,6 +166,7 @@ interface MenuGroup {
 }
 
 const Icons = {
+  animasi: (<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="14" rx="2" /><path d="M8 21h8M12 18v3" /><circle cx="9" cy="10" r="1.2" /><circle cx="15" cy="10" r="1.2" /><path d="M9 13.5c1 1 5 1 6 0" /></svg>),
   dashboard: (<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="8" height="8" rx="2" /><rect x="13" y="3" width="8" height="8" rx="2" /><rect x="3" y="13" width="8" height="8" rx="2" /><rect x="13" y="13" width="8" height="8" rx="2" /></svg>),
   attendance: (<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="17" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /><path d="M9 14.5l2 2 4-4.5" /></svg>),
   daftarHadir: (<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M9 4h9a1 1 0 011 1v14a1 1 0 01-1 1H9" /><path d="M4 5h3v3H4z" /><path d="M4 10.5h3v3H4z" /><path d="M4 16h3v3H4z" /><path d="M12 6.5h5M12 12h5M12 17.5h5" /></svg>),
@@ -324,6 +325,7 @@ const ITEM_ULTAH_KARYAWAN: MenuItem = { name: "Ultah Karyawan", href: "/dashboar
 const ITEM_ANTRIAN_MASUK: MenuItem = { name: "Antrian Masuk", href: "/dashboard/preparation/antrian", icon: Icons.serviceQueue };
 const ITEM_BUAT_PENGANTARAN: MenuItem = { name: "Buat Pengantaran", href: "/dashboard/preparation/buat-pengantaran", icon: Icons.buatPengantaran };
 const ITEM_RIWAYAT_PENYEDIA: MenuItem = { name: "Dashboard Barang", href: "/dashboard/riwayat-penyedia", icon: Icons.leaderboard };
+const ITEM_ANIMASI_TRACKING: MenuItem = { name: "Animasi Tracking", href: "/dashboard/animasi-tracking", icon: Icons.animasi };
 const ITEM_DATA_BARANG: MenuItem = { name: "Data Barang", href: "/dashboard/data-barang", icon: Icons.barang };
 const ITEM_PEMINJAMAN_BARANG: MenuItem = { name: "Peminjaman Barang", href: "/dashboard/item-loans", icon: Icons.allUnits };
 const ITEM_AUDIT_OUTFLOW: MenuItem = { name: "Audit Barang Keluar", href: "/dashboard/audit-barang-keluar", icon: Icons.auditOutflow };
@@ -968,6 +970,17 @@ const MISSION_HREFS = new Set([...MISSIONS_MENU.items.map((i) => i.href), ITEM_M
       missionsForRole.items.push(ITEM_MISSION_ALL);
     }
     ROLE_MENUS[role] = [...ROLE_MENUS[role], missionsForRole];
+  }
+});
+
+// ── Animasi Tracking (tahap 1): tampil utk full-access + divisi Penyedia Barang ──
+const ANIMASI_TRACKING_ROLES: UserRole[] = [
+  "ADMIN", "PROGRAMMER", "ASISTEN_CEO",
+  "PENYEDIA_BARANG", "KEPALA_PENYEDIA_BARANG",
+];
+(Object.keys(ROLE_MENUS) as UserRole[]).forEach((role) => {
+  if (ANIMASI_TRACKING_ROLES.includes(role)) {
+    ROLE_MENUS[role] = [...ROLE_MENUS[role], { label: "Monitoring", items: [ITEM_ANIMASI_TRACKING] }];
   }
 });
 
