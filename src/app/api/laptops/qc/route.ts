@@ -16,7 +16,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/services/supabase";
 import { withAuth, AuthUser } from "@/lib/auth";
-import { UserRole } from "@/lib/permissions";
+import { UserRole, canViewHargaModal, stripHargaModalFromUnit } from "@/lib/permissions";
 import { isUnitQcComplete, getMissingQcFields } from "@/lib/qcCriteria";
 import { logActivity } from "@/lib/activityLogger";
 import { recalcLaptopParentQty } from "@/lib/laptopStock";
@@ -28,8 +28,15 @@ const TEAM_QC_ROLES: UserRole[] = [
 ] as UserRole[];
 
 // ─── GET /api/laptops/qc ───────────────────────────────────────────────
-async function getHandler(_req: NextRequest, _ctx: unknown, _user: AuthUser) {
+async function getHandler(_req: NextRequest, _ctx: unknown, user: AuthUser) {
   try {
+    // Harga Modal (purchase_price) hanya boleh dilihat ADMIN & KEPALA_ADMIN_BARANG.
+    // Role QC lain (ADMIN_BARANG, PKL_ADMIN_BARANG) → field di-strip dari response.
+    const userRoles = [
+      ...(((user as any)?.roles ?? []) as string[]),
+      (user as any)?.role,
+    ].filter(Boolean) as string[];
+    const canSeeHargaModal = canViewHargaModal(userRoles);
     const { data, error } = await supabase
       .from("laptop_units")
       .select(`
@@ -58,7 +65,7 @@ async function getHandler(_req: NextRequest, _ctx: unknown, _user: AuthUser) {
         gpu: u.gpu ?? null,
         display: u.display ?? null,
       };
-      return {
+      const base = {
         ...u,
         laptop: effectiveLaptop,
         category: u.laptop?.category ?? u.category ?? null,
@@ -68,6 +75,8 @@ async function getHandler(_req: NextRequest, _ctx: unknown, _user: AuthUser) {
           effectiveLaptop as unknown as import("@/lib/qcCriteria").LaptopForQc
         ),
       };
+      // Strip Harga Modal untuk role yang tidak berhak (keamanan di layer API).
+      return canSeeHargaModal ? base : stripHargaModalFromUnit(base);
     });
 
     return NextResponse.json({ success: true, data: enriched });
@@ -122,6 +131,16 @@ async function postHandler(req: NextRequest, _ctx: unknown, user: AuthUser) {
       // Kirim 'laptop_name' → simpan juga di unit.name (biar SN Lepas tetap punya nama)
       if (k === "laptop_name") unitUpdates["name"] = v;
       if (LAPTOP_FIELDS.includes(k)) laptopUpdates[k] = v;
+    }
+
+    // Harga Modal: role tak berhak (ADMIN_BARANG, PKL_ADMIN_BARANG) TIDAK boleh
+    // set/ubah purchase_price → dibuang dari updates biar nilai lama di DB aman.
+    const postRoles = [
+      ...(((user as any)?.roles ?? []) as string[]),
+      (user as any)?.role,
+    ].filter(Boolean) as string[];
+    if (!canViewHargaModal(postRoles)) {
+      delete unitUpdates.purchase_price;
     }
 
     // Stamp SIAPA yang nyimpen Tes Kondisi — dipakai di Print QC ("DI-QC OLEH").

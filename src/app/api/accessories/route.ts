@@ -2,7 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/services/supabaseAdmin";
 import { withAuth, AuthUser } from "@/lib/auth";
-import { ACCESSORY_VIEW_ROLES, ACCESSORY_CREATE_ROLES, expandRolesWithParents, BARANG_PRIVATE_VIEW_ROLES, hasAnyRole } from "@/lib/permissions";
+import { ACCESSORY_VIEW_ROLES, ACCESSORY_CREATE_ROLES, expandRolesWithParents, BARANG_PRIVATE_VIEW_ROLES, hasAnyRole, canViewHargaModal } from "@/lib/permissions";
 import { checkDynamicPageAccess } from "@/lib/dynamicPermissions";
 
 // Paksa Next.js TIDAK cache response endpoint ini di server/edge.
@@ -49,7 +49,11 @@ export const GET = withAuth(async (req: NextRequest, _ctx: unknown, user: AuthUs
     // ✅ SECURITY FIX: ACCESSORY_VIEW_ROLES mencakup role sales (CREW_SALES,
     // CUSTOMER_SERVICE) yang tidak boleh lihat buy_price — dulu select("*")
     // dikirim mentah tanpa masking sama sekali.
-    const canSeePrivate = hasAnyRole(user.roles ?? [user.role], BARANG_PRIVATE_VIEW_ROLES);
+        const canSeePrivate = hasAnyRole(user.roles ?? [user.role], BARANG_PRIVATE_VIEW_ROLES);
+    // Harga Modal aksesoris (buy_price) lebih ketat dari canSeePrivate — hanya
+    // ADMIN & KEPALA_ADMIN_BARANG. ADMIN_BARANG/PKL_ADMIN_BARANG canSeePrivate=true
+    // TAPI tetap TIDAK boleh lihat buy_price (sejalan dengan /api/laptops).
+    const canSeeHargaModal = canViewHargaModal(user.roles ?? [user.role]);
     const enriched = (data ?? []).map(acc => {
         const units = (acc as any).accessory_units ?? [];
         // Aksesori yang SUDAH punya unit ber-SN: stock dihitung dari jumlah unit
@@ -70,7 +74,9 @@ export const GET = withAuth(async (req: NextRequest, _ctx: unknown, user: AuthUs
             stock_tersedia: derivedStock,
             stock_total: derivedStock,
         };
-        if (!canSeePrivate) {
+        // Strip buy_price kalau role tidak boleh lihat data privat ATAU tidak boleh
+        // lihat Harga Modal. ADMIN_BARANG/PKL_ADMIN_BARANG masuk ke cabang kedua.
+        if (!canSeePrivate || !canSeeHargaModal) {
             delete base.buy_price;
             base.accessory_units = units.map((u: any) => {
                 const { buy_price, ...rest } = u;

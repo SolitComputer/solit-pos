@@ -14,6 +14,7 @@ import ConditionChecklist from "@/components/inventory/ConditionChecklist";
 import { ConditionChecks, sanitizeConditionChecks, isConditionCheckCategory } from "@/lib/conditionChecks";
 import QcPrintModal from "./QcPrintModal"; // ⬅️ Fitur Print QC
 import { useAuthUser } from "@/hooks/useAuthUser";
+import { canViewHargaModal } from "@/lib/permissions";
 
 interface QcUnit {
   id: string;
@@ -147,11 +148,12 @@ function QcInputField({
 
 // ─── Edit Modal ────────────────────────────────────────────────────────
 function QcEditModal({
-  unit, onClose, onSaved,
+  unit, onClose, onSaved, canSeeHargaModal,
 }: {
   unit: QcUnit;
   onClose: () => void;
   onSaved: () => void;
+  canSeeHargaModal: boolean;
 }) {
   // Form state — pre-fill dari unit existing
   const [form, setForm] = useState<FormShape>({
@@ -219,7 +221,9 @@ function QcEditModal({
         grade: form.grade.trim() || null,
         source: form.source.trim() || null,
         condition_note: form.condition_note.trim() || null,
-        purchase_price: parseNumber(form.purchase_price),
+              // Harga Modal cuma dikirim kalau role boleh lihat. Kalau tidak, field ini
+        // sengaja TIDAK dimasukkan ke payload biar nilai lama di DB tidak ketimpa null.
+        ...(canSeeHargaModal ? { purchase_price: parseNumber(form.purchase_price) } : {}),
         sparepart_cost: parseNumber(form.sparepart_cost),
         selling_price: parseNumber(form.selling_price),
         official_price: parseNumber(form.official_price),
@@ -419,7 +423,11 @@ function QcEditModal({
               <QcInputField label="Grade" name="grade" required form={form} setForm={setForm}
                 selectOptions={[{ value: "A", label: "Grade A" }, { value: "B", label: "Grade B" }, { value: "C", label: "Grade C" }]} />
               <QcInputField label="Sumber" name="source" required autocompleteField="source" form={form} setForm={setForm} />
-              <QcInputField label="Harga Modal (Rp)" name="purchase_price" currency required form={form} setForm={setForm} />
+                         {/* Harga Modal — cuma ADMIN & KEPALA_ADMIN_BARANG yang boleh lihat.
+                  ADMIN_BARANG & PKL_ADMIN_BARANG: field disembunyikan. */}
+              {canSeeHargaModal && (
+                <QcInputField label="Harga Modal (Rp)" name="purchase_price" currency required form={form} setForm={setForm} />
+              )}
               {/* Biaya Sparepart: OPSIONAL per 2026-11-19 — unit mulus boleh kosong. */}
               <QcInputField label="Biaya Sparepart (Rp)" name="sparepart_cost" currency form={form} setForm={setForm} />
               <QcInputField label="Harga Setor (Rp)" name="selling_price" currency required form={form} setForm={setForm} />
@@ -538,6 +546,10 @@ export default function TeamQcContent() {
     ...(auth?.roles ?? []),
   ];
   const canPrintQc = myRoles.some((r) => PRINT_QC_ROLES.includes(normRole(r)));
+
+  // ⬅️ Gating Harga Modal — cuma ADMIN & KEPALA_ADMIN_BARANG (HARGA_MODAL_VIEW_ROLES).
+  // ADMIN_BARANG & PKL_ADMIN_BARANG tetap bisa QC, tapi field Harga Modal disembunyikan.
+  const canSeeHargaModal = canViewHargaModal(myRoles.filter(Boolean) as string[]);
 
   // ⬅️ Step 4 Q3 A: state untuk modal suggest folder setelah QC lulus
   const [suggestFolderData, setSuggestFolderData] = useState<{
@@ -731,6 +743,7 @@ export default function TeamQcContent() {
       {editTarget && (
         <QcEditModal
           unit={editTarget}
+          canSeeHargaModal={canSeeHargaModal}
           onClose={() => setEditTarget(null)}
           onSaved={() => {
             setEditTarget(null);
