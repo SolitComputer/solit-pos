@@ -12,7 +12,7 @@ import { markLoansSoldOnSale } from "@/lib/itemLoanSync";
 function toNumber(value: any): number {
     if (value === null || value === undefined) return 0;
     if (typeof value === "number") return value;
-    const num = parseFloat(String(value).trim().replace(",", "."));
+    const num = parseFloat(String(value).trim().replace(",", ".")); 
     return isNaN(num) ? 0 : num;
 }
 
@@ -574,6 +574,26 @@ async function handler(req: NextRequest, ctx: { params: any }, user: AuthUser) {
                 notes: `Penjualan ${invoice_number}`,
                 taken_by_role: "SALES",
                 created_by: user.id
+            });
+        }
+
+        // 7c. ✅ FIX (hardening): aksesoris BER-SN juga dicatat outflow dgn unit_id,
+        // supaya saat EDIT, cancelOutflowByInvoice bisa lepas unit ini by-id
+        // (tidak bergantung lookup SN yang bisa gagal krn typo/kapital).
+        // qty: 0 → DISENGAJA, biar restockActiveOutflows TIDAK menggandakan
+        // kolom accessories.stock (ber-SN pakai stok turunan dari jumlah unit,
+        // bukan kolom stock). Unit tetap di-set BELUM_SIAP saat cancel krn
+        // restock memfilter by unit_id, bukan by qty.
+        for (const u of accessoryUnits) {
+            await recordOutflow({
+                accessory_id: u.accessory_id,
+                unit_id: u.unit_id,
+                qty: 0,
+                source_type: "transaction",
+                transaction_invoice: invoice_number,
+                notes: `Penjualan ${invoice_number}`,
+                taken_by_role: "SALES",
+                created_by: user.id,
             });
         }
 

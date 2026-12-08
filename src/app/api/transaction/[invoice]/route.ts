@@ -1310,6 +1310,32 @@ async function putHandler(req: NextRequest, props: Props, user: AuthUser) {
       }
     }
 
+    // ── ✅ FIX: Rebuild header serial_number dari transaction_items FINAL ──
+    // Kolom transactions.serial_number inilah yang di-SEARCH halaman Riwayat
+    // Transaksi. Dulu tidak pernah dihitung ulang saat edit aksesoris/Tukar SN
+    // (cuma di-set kalau body.serial_number dikirim), jadi nyangkut SN lama
+    // (mis. tetap "…INC-020" walau unit yg dijual sudah ditukar ke INC-022).
+    {
+      const { data: finalItems } = await supabase
+        .from("transaction_items")
+        .select("serial_number, item_type")
+        .eq("invoice_number", invoice)
+        .eq("restored", false);
+
+      const pick = (laptop: boolean) =>
+        (finalItems ?? [])
+          .filter((it: any) => (laptop ? it.item_type === "laptop" : it.item_type !== "laptop"))
+          .map((it: any) => (it.serial_number ?? "").toString().trim())
+          .filter((sn: string) => sn.length > 0 && sn !== "-");
+
+      // Laptop dulu, lalu aksesoris — samakan urutan dgn create (displaySN).
+      const finalSNs = [...pick(true), ...pick(false)];
+      // Jangan kosongkan header kalau transaksi aksesoris non-SN (semua "-").
+      if (finalSNs.length > 0) {
+        allowedFields.serial_number = finalSNs.join(", ");
+      }
+    }
+
     // ── Update tabel transactions ────────────────────────────────────
     const { data, error } = await supabase
       .from("transactions")
