@@ -15,6 +15,28 @@ const initials = (n: string) => n.split(" ").slice(0, 2).map(w => w[0]).join("")
 const fmtDate = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("id-ID", { day: "numeric", month: "short" });
 const fmtDateLong = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long" });
 
+// ✅ NEW — tampilkan window LENGKAP dgn tanggalnya biar admin nggak ketuker
+// "malam tanggal berapa". Logika sama persis dgn rondaWindowFor server.
+const addDaysStr = (dateStr: string, days: number): string => {
+    const [y, m, d] = dateStr.split("-").map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    dt.setUTCDate(dt.getUTCDate() + days);
+    return dt.toISOString().slice(0, 10);
+};
+const rondaWindowLabel = (s: {
+    ronda_date: string;
+    open_hour: number; open_minute: number;
+    scheduled_start_hour: number; scheduled_start_minute: number;
+    scheduled_end_hour: number; scheduled_end_minute: number;
+}): string => {
+    const startMin = s.scheduled_start_hour * 60 + s.scheduled_start_minute;
+    const openMin = s.open_hour * 60 + s.open_minute;
+    const endMin = s.scheduled_end_hour * 60 + s.scheduled_end_minute;
+    const openDay = openMin > startMin ? addDaysStr(s.ronda_date, -1) : s.ronda_date;
+    const endDay = endMin < startMin ? addDaysStr(s.ronda_date, 1) : s.ronda_date;
+    return `${fmtDate(openDay)} ${pad2(s.open_hour)}:${pad2(s.open_minute)} → ${fmtDate(endDay)} ${pad2(s.scheduled_end_hour)}:${pad2(s.scheduled_end_minute)}`;
+};
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Form set jadwal ronda — pilih karyawan + tanggal spesifik + jam mulai ronda.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -143,6 +165,20 @@ export function RondaScheduleTab({
 
     const canSave = selectedUsers.length > 0 && selectedDates.length > 0;
 
+    // ✅ NEW — deteksi window lintas tengah malam (buka jam-nya > batas tepat).
+    const [chkH, chkM] = startTime.split(":").map(Number);
+    const [chkOh, chkOm] = openTime.split(":").map(Number);
+    const crossesMidnight = ((chkOh || 0) * 60 + (chkOm || 0)) > ((chkH || 0) * 60 + (chkM || 0));
+    const windowForDate = (dk: string): string => {
+        const [h, m] = startTime.split(":").map(Number);
+        const [oh, om] = openTime.split(":").map(Number);
+        const [eh, em] = endTime.split(":").map(Number);
+        const startMin = (h || 0) * 60 + (m || 0);
+        const openDay = ((oh || 0) * 60 + (om || 0)) > startMin ? addDaysStr(dk, -1) : dk;
+        const endDay = ((eh || 0) * 60 + (em || 0)) < startMin ? addDaysStr(dk, 1) : dk;
+        return `${fmtDate(openDay)} ${openTime} → ${fmtDate(endDay)} ${endTime}`;
+    };
+
     return (
         <div className="space-y-5">
             {error && (
@@ -261,6 +297,12 @@ export function RondaScheduleTab({
                         <Moon size={12} className="text-indigo-500" />
                         Absen dibuka <b className="text-gray-600">{openTime}</b>, tepat waktu s/d <b className="text-gray-600">{startTime}</b> (lewat = telat ½), selesai <b className="text-gray-600">{endTime}</b>.
                     </p>
+                    {crossesMidnight && (
+                        <p className="text-[10px] text-amber-700 font-bold mt-1.5 flex items-start gap-1.5 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                            <AlertTriangle size={12} className="flex-shrink-0 mt-0.5" />
+                            <span>Ronda ini <b>lintas tengah malam</b> — pilih <b>tanggal subuh-nya</b>, bukan tanggal malam mulai. Contoh: mau ronda malam tgl 7 (→ subuh tgl 8), pilih tanggal <b>8</b>.</span>
+                        </p>
+                    )}
                 </div>
                 <div>
                     <label className="block text-[10px] font-black text-gray-500 uppercase tracking-wide mb-1.5">
@@ -288,6 +330,16 @@ export function RondaScheduleTab({
                             </div>
                         ))}
                     </div>
+                    {crossesMidnight && selectedDates.length > 0 && (
+                        <div className="bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mb-3">
+                            <p className="text-[9px] font-black text-amber-700 uppercase tracking-wide mb-1">Window sebenarnya (lintas malam)</p>
+                            <div className="flex flex-wrap gap-1">
+                                {selectedDates.map(dk => (
+                                    <span key={dk} className="text-[9px] font-mono font-bold bg-white text-amber-700 border border-amber-200 px-2 py-0.5 rounded-lg">{windowForDate(dk)}</span>
+                                ))}
+                            </div>
+                        </div>
+                    )}
                     <p className="text-[9px] font-black text-indigo-700/60 uppercase tracking-wide mb-1.5">Karyawan terpilih</p>
                     <div className="flex flex-wrap gap-1 mb-3 max-h-20 overflow-y-auto">
                         {selectedNames.map(u => (
@@ -342,7 +394,8 @@ export function RondaScheduleTab({
                                         <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-400 to-indigo-600 flex items-center justify-center text-white text-[10px] font-black flex-shrink-0">{initials(name)}</span>
                                         <div className="min-w-0">
                                             <p className="text-[12px] font-black text-gray-800 truncate">{name}</p>
-                                            <p className="text-[10px] text-gray-400 font-semibold truncate">{fmtDate(s.ronda_date)}</p>
+                                            <p className="text-[10px] text-indigo-600 font-bold truncate">{rondaWindowLabel(s)}</p>
+                                            <p className="text-[9px] text-gray-400 font-semibold truncate">Jadwal tanggal {fmtDate(s.ronda_date)}</p>
                                             {s.notes && <p className="text-[9px] text-indigo-400 font-semibold truncate">{s.notes}</p>}
                                         </div>
                                     </div>

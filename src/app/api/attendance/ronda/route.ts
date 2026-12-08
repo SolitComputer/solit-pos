@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { createClient } from "@supabase/supabase-js";
 import { getAttendanceScope } from "@/lib/attendanceScope";
+import { RONDA_SCHEDULE_MANAGE_ROLES } from "@/lib/permissions";
 import { computeRondaSummary, toRondaDateKey, rondaWindowFor, findActiveRondaSchedule, type RondaScheduleRow, type RondaSummary } from "@/lib/rondaSchedule";
 
 const supabase = createClient(
@@ -57,7 +58,7 @@ export async function GET(request: Request) {
     if (e1) return NextResponse.json({ success: false, message: e1.message }, { status: 500 });
     if (e2) return NextResponse.json({ success: false, message: e2.message }, { status: 500 });
 
-       // kumpulkan SEMUA event RONDA_IN / RONDA_OUT per user (dicocokkan via window).
+    // kumpulkan SEMUA event RONDA_IN / RONDA_OUT per user (dicocokkan via window).
     const inEventsByUser: Record<string, string[]> = {};
     const outEventsByUser: Record<string, string[]> = {};
     for (const r of (fvs ?? []) as any[]) {
@@ -130,7 +131,8 @@ export async function GET(request: Request) {
       };
     }
 
-    return NextResponse.json({ success: true, data: { records, summaryByUser, today } });
+    const canManage = RONDA_SCHEDULE_MANAGE_ROLES.includes(user.role as any);
+    return NextResponse.json({ success: true, data: { records, summaryByUser, today, canManage } });
   } catch (err: any) {
     return NextResponse.json({ success: false, message: err?.message ?? "Server error" }, { status: 500 });
   }
