@@ -5433,7 +5433,7 @@ export default function AttendanceDashboardPage() {
                 }
             }
 
-            const pct = totalWorkdays > 0 ? Math.min(100, (score / totalWorkdays) * 100) : 0;
+            // ✅ FIX — pct dipindah ke bawah (setelah rondaCredit dihitung) biar ronda ikut ke persentase
             const violations = manualDays + autoLateDays + absences.length; // ✅ NEW — untuk leaderboard Kualitas Absensi
             // ✅ FIXED — presisi dinaikkan ke 4 desimal (sebelumnya 2), makin kecil
             // makin bagus (gap makin dekat ke jam buka jadwal masing-masing)
@@ -5443,9 +5443,11 @@ export default function AttendanceDashboardPage() {
                     .map(([_, rec]) => rec.user_id)
                     .filter(Boolean)[0] ??
                 "";
-            // ✅ NEW — kredit ronda (penuh/½) nambah ke skor hari kerja. pct di atas
-            // sengaja tetap pakai score BERSIH; ronda cuma nambah ke score final.
+            // ✅ NEW — kredit ronda (penuh/½) nambah ke skor hari kerja DAN ke persentase.
             const rondaCredit = rondaCreditByUser[resolvedUserId] ?? 0;
+            // ✅ FIX — persentase sekarang ikut ronda: pakai skor final (score + rondaCredit),
+            // bukan score bersih. Biar konsisten sama SKOR & HARI EFEKTIF yang udah include ronda.
+            const pct = totalWorkdays > 0 ? Math.min(100, ((score + rondaCredit) / totalWorkdays) * 100) : 0;
 
             result.push({
                 name, present, late, score: score + rondaCredit, rondaCredit, leave, leaveDates, pastWorkdays, totalWorkdays, pct,

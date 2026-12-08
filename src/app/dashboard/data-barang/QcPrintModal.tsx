@@ -28,6 +28,9 @@ function useIsDark() {
    dari API agak beda (misal `sn` vs `serial_number`).
    ──────────────────────────────────────────────────────────────────────── */
 const QC_DONE_ENDPOINT = "/api/laptops/qc";
+// ⬅️ BARU: sumber kedua — Data Barang (semua laptop, per-folder → di-flatten jadi per-unit).
+//    Aksesoris TIDAK ikut karena endpoint ini khusus laptop (/api/accessories terpisah).
+const DATA_BARANG_ENDPOINT = "/api/laptops";
 
 export interface QcPrintUnit {
     id: string;
@@ -119,6 +122,81 @@ const chunk = <T,>(arr: T[], size: number): T[][] => {
     for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
     return out;
 };
+
+// ═══ SUMBER KEDUA: DATA BARANG (laptop per-folder → flatten per-unit) ════════
+// Status unit yang dianggap "keluar" dari stok fisik — disamakan dengan Data
+// Barang supaya daftar Print QC = barang yang benar-benar masih ada.
+const OUT_STATUSES = new Set([
+    "SOLD", "TERJUAL", "KELUAR", "RETURNED", "RESERVED", "HELD", "PACKING", "PENDING",
+]);
+
+// Ambil array data dari bentuk response apa pun ({data:[]}, {units:[]}, atau array langsung).
+function extractList(json: unknown): unknown[] {
+    if (Array.isArray(json)) return json;
+    if (json && typeof json === "object") {
+        const o = json as Record<string, unknown>;
+        if (Array.isArray(o.data)) return o.data;
+        if (Array.isArray(o.units)) return o.units;
+    }
+    return [];
+}
+
+// Flatten response /api/laptops (array folder) → array unit mentah berbentuk
+// SAMA dengan yang dipahami mapToPrintUnit. condition_checks & condition_note
+// ada di LEVEL FOLDER (model), jadi diwariskan ke tiap unit.
+function flattenDataBarang(folders: unknown[]): Record<string, unknown>[] {
+    const out: Record<string, unknown>[] = [];
+    for (const f of folders) {
+        const folder = f as Record<string, unknown>;
+        const units = Array.isArray(folder.laptop_units) ? folder.laptop_units : [];
+        for (const raw of units) {
+            const u = raw as Record<string, unknown>;
+            if (OUT_STATUSES.has(String(u.status ?? ""))) continue; // sudah keluar → skip
+            out.push({
+                id: u.id,
+                serial_number: u.serial_number,
+                grade: u.grade,
+                source: u.source,
+                condition_note: folder.condition_note,
+                purchase_price: u.purchase_price,
+                sparepart_cost: u.sparepart_cost,
+                selling_price: u.selling_price,
+                official_price: u.official_price,
+                branch: u.branch,
+                category: folder.category_name ?? folder.category,
+                condition_checks: folder.condition_checks, // level model
+                created_at: u.created_at,
+                qc_printed_at: u.qc_printed_at ?? null,
+                laptop: {
+                    laptop_name: folder.laptop_name,
+                    brand: folder.brand,
+                    cpu: folder.cpu,
+                    ram: folder.ram,
+                    storage: folder.storage,
+                    gpu: folder.gpu,
+                    display: folder.display,
+                },
+            });
+        }
+    }
+    return out;
+}
+
+// Gabung 2 sumber tanpa duplikat. Kunci = SN (case-insensitive) kalau ada, else
+// id unit. `primary` menang saat SN sama — dipakai untuk memprioritaskan versi
+// Team QC (yang punya hasil QC lengkap) di atas versi Data Barang.
+function dedupeUnits(primary: QcPrintUnit[], secondary: QcPrintUnit[]): QcPrintUnit[] {
+    const keyOf = (u: QcPrintUnit) => u.serial_number?.trim().toLowerCase() || `id:${u.id}`;
+    const seen = new Set<string>();
+    const merged: QcPrintUnit[] = [];
+    for (const u of [...primary, ...secondary]) {
+        const k = keyOf(u);
+        if (seen.has(k)) continue;
+        seen.add(k);
+        merged.push(u);
+    }
+    return merged;
+}
 
 // ─── Pencocokan hasil Tes Kondisi (condition_checks) ────────────────────
 // Longgar: kalau backend kirim condition_checks, nilai tes keisi otomatis;
@@ -297,37 +375,45 @@ export default function QcPrintModal({ onClose }: { onClose: () => void }) {
         return () => window.removeEventListener("keydown", h);
     }, [onClose]);
 
-    const fetchDone = useCallback(async () => {
+     const fetchDone = useCallback(async () => {
         setLoading(true);
         try {
-            const res = await fetch(QC_DONE_ENDPOINT);
+            // 2 sumber paralel. allSettled → kalau salah satu gagal, yang lain
+            // tetap jalan (Team QC lama tidak ikut mati kalau Data Barang error).
+            const [qcRes, barangRes] = await Promise.allSettled([
+                fetch(QC_DONE_ENDPOINT),
+                fetch(DATA_BARANG_ENDPOINT, { cache: "no-store" }),
+            ]);
 
-            // ⬅️ Cek status HTTP dulu. Kalau 404 (endpoint belum ada) atau 500,
-            // res.json() bisa error diam-diam. Ini bikin penyebab aslinya kebaca.
-            if (!res.ok) {
-                toast.error(`Endpoint QC error ${res.status} — cek QC_DONE_ENDPOINT`);
-                setUnits([]);
-                return;
+            // ── Sumber 1: Team QC (unit per-SN, qc_status = NEEDS_QC) ──
+            let qcRaw: unknown[] = [];
+            if (qcRes.status === "fulfilled" && qcRes.value.ok) {
+                qcRaw = extractList(await qcRes.value.json());
+            } else {
+                toast.error("Gagal memuat daftar Team QC");
             }
 
-            const json = await res.json();
-            let rawList: unknown[] = [];
-            if (Array.isArray(json)) rawList = json;
-            else if (json && typeof json === "object") {
-                const o = json as Record<string, unknown>;
-                if (Array.isArray(o.data)) rawList = o.data;
-                else if (Array.isArray(o.units)) rawList = o.units;
+            // ── Sumber 2: Data Barang (laptop per-folder → flatten per-unit) ──
+            let barangRaw: unknown[] = [];
+            if (barangRes.status === "fulfilled" && barangRes.value.ok) {
+                barangRaw = flattenDataBarang(extractList(await barangRes.value.json()));
+            } else {
+                toast.error("Gagal memuat daftar Data Barang");
             }
 
-            // Endpoint kebaca tapi 0 data → berarti masalah filter/status di backend,
-            // bukan koneksi. Bedanya penting buat debugging.
-            if (rawList.length === 0) {
-                toast("Endpoint kebaca, tapi datanya kosong — cek filter status di backend");
+            const qcUnits = qcRaw.map((r) => mapToPrintUnit(r as Record<string, unknown>));
+            const barangUnits = barangRaw.map((r) => mapToPrintUnit(r as Record<string, unknown>));
+
+            // Gabung tanpa duplikat (SN sama → ambil versi Team QC), lalu urut SN.
+            const merged = dedupeUnits(qcUnits, barangUnits).sort(compareBySn);
+
+            if (merged.length === 0) {
+                toast("Kedua sumber kebaca, tapi tidak ada laptop — cek filter status di backend");
             }
-            setUnits(rawList.map((r) => mapToPrintUnit(r as Record<string, unknown>)).sort(compareBySn));
+            setUnits(merged);
         } catch (err) {
             console.error("[QcPrintModal] fetch gagal:", err);
-            toast.error("Gagal memuat daftar laptop yang sudah di-QC");
+            toast.error("Gagal memuat daftar laptop untuk Print QC");
             setUnits([]);
         } finally {
             setLoading(false);
