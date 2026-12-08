@@ -1398,8 +1398,7 @@ function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fb
   return (
     <>
     <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-x-auto">
-      <table className="w-full min-w-[1120px] text-sm border-collapse [&_th]:border-r [&_th]:border-slate-100 [&_td]:border-r [&_td]:border-slate-100 [&_tr>*:last-child]:border-r-0 [&_tbody_tr:nth-child(even)]:bg-slate-50/40">
-        <thead>
+<table className="w-full min-w-[1120px] text-sm border-collapse [&_th]:border-r [&_th]:border-slate-100 [&_td]:border-r [&_td]:border-slate-100 [&_tr>*:last-child]:border-r-0">        <thead>
           <tr className="bg-slate-50/80 text-left text-[11px] font-bold uppercase tracking-wide text-slate-500 border-b-2 border-slate-200/70">
             <th className="px-4 py-3 whitespace-nowrap rounded-tl-2xl">Tanggal</th>
             <th className="px-4 py-3">Nama Folder</th>
@@ -1433,7 +1432,7 @@ function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fb
               { id: "web", name: "Web" },
             ];
             return (
-              <tr key={`f-${f.id}`} className="hover:bg-slate-50/60 transition-colors align-middle">
+<tr key={`f-${f.id}`} className="even:bg-slate-50/50 hover:bg-slate-50/60 transition-colors align-middle">
                 <td className="px-4 py-3 text-slate-500 whitespace-nowrap">{fmtTanggal(f.created_at)}</td>
                 <td className="px-4 py-3 min-w-[300px]">
                   <button onClick={() => onOpenFolder(f)} className="text-left group/row block w-full">
@@ -1515,7 +1514,7 @@ function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fb
             const isNote = f.kind === "note";
             const approved = af.approval_status === "approved";
             return (
-              <tr key={`x-${f.id}`} className="hover:bg-slate-50/60 transition-colors align-middle">
+             <tr key={`x-${f.id}`} className="even:bg-slate-50/50 hover:bg-slate-50/60 transition-colors align-middle">
                 <td className="px-4 py-3 text-slate-500 whitespace-nowrap">{fmtTanggal(f.created_at)}</td>
                 <td className="px-4 py-3">
                   <button onClick={() => onOpenFile(f)} className="flex items-center gap-2 text-left font-medium text-slate-800 hover:text-indigo-700 transition-colors">

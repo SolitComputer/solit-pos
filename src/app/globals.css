@@ -410,7 +410,7 @@ html.dark .hover\:bg-zinc-50\/60:hover,
 html.dark .hover\:bg-gray-50\/50:hover,
 html.dark .hover\:bg-slate-50\/50:hover,
 html.dark .hover\:bg-gray-50\/40:hover,
-html.dark .hover\:bg-slate-50\/40:hover { background-color: #182335; }
+html.dark .hover\:bg-slate-50\/40:hover { background-color: #182335 !important; }
 
 /* Hover penuh netral skala -100 dengan opacity */
 html.dark .hover\:bg-slate-100\/60:hover,
@@ -3276,3 +3276,8 @@ html.dark .active\:bg-gray-50:active { background-color: #182335 !important; }
 /* Tab bar Absensi: hover:bg-gray-100/70 (pill tab non-aktif) → gelap, bukan putih */
 html.dark .hover\:bg-gray-100\/70:hover,
 html.dark .hover\:bg-slate-100\/70:hover { background-color: #202d42 !important; }
+
+/* Zebra tabel bentuk arbitrary [&_tbody_tr:nth-child(even)]:bg-slate-50/40 (Drive) → gelap */
+html.dark .\[\&_tbody_tr\:nth-child\(even\)\]\:bg-slate-50\/40 tbody tr:nth-child(even) {
+  background-color: rgba(255,255,255,0.03) !important;
+}
