@@ -1081,7 +1081,8 @@ function PostingPopout({ channels, items, kind, label, allowAll, canEdit, onTogg
   const [sel, setSel] = useState<Record<string, boolean>>({});
   const ready = channels.filter((c) => c.state === "selesai" && c.id);
   const postingsOf = (c: ChannelState) => (((c.postings as any)?.[kind]) ?? []) as string[];
-  const sentCount = ready.reduce((n, c) => n + postingsOf(c).length, 0);
+  const total = channels.length;                                                // total folder channel (sama kaya Status)
+  const postedCount = channels.filter((c) => postingsOf(c).length > 0).length;  // channel yang sudah diposting
 
   if (ready.length === 0) {
     return <span className="text-[11px] text-slate-300" title="Belum ada channel yang selesai di-ACC">—</span>;
@@ -1107,7 +1108,7 @@ function PostingPopout({ channels, items, kind, label, allowAll, canEdit, onTogg
     <>
       <button type="button" onClick={() => setOpen(true)}
         className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-indigo-200 bg-indigo-50 text-xs font-medium text-indigo-700 hover:bg-indigo-100 cursor-pointer select-none whitespace-nowrap">
-        {label}{sentCount > 0 ? ` (${sentCount})` : ""}
+        {label} ({postedCount}/{total})
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9l6 6 6-6" /></svg>
       </button>
       {open && (
@@ -1216,12 +1217,13 @@ function RawatPopout({ folderId, accounts, rawat, canEdit, onToggle, title }: {
   const [open, setOpen] = useState(false);
   if (accounts.length === 0) return <span className="text-[11px] text-slate-300" title="Belum ada akun Facebook">—</span>;
   const done = rawat.length;
+  const total = accounts.length;
   const close = () => setOpen(false);
   return (
     <>
       <button type="button" onClick={() => setOpen(true)}
         className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-violet-200 bg-violet-50 text-xs font-medium text-violet-700 hover:bg-violet-100 cursor-pointer select-none whitespace-nowrap">
-        Rawat{done > 0 ? ` (${done})` : ""}
+        Rawat ({done}/{total})
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9l6 6 6-6" /></svg>
       </button>
       {open && (
