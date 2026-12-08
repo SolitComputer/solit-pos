@@ -130,30 +130,50 @@ async function getHandler(req: NextRequest, ctx: any, user: AuthUser) {
       .order("sort_order", { ascending: true });
     const groups = (groupRows ?? []).map((g: any) => ({ id: g.id, name: g.name }));
 
-    // ── Akun Facebook: khusus toko SOLIT, platform "Facebook" (bukan "Facebook META") ──
+    // ── Akun marketing toko SOLIT: Facebook / Ecommerce (Shopee+TOCO) / Threads ──
     let fbAccounts: { id: string; name: string; brand: string | null }[] = [];
+    let ecomAccounts: { id: string; name: string; brand: string | null }[] = [];
+    let threadsAccounts: { id: string; name: string; brand: string | null }[] = [];
     if (!folderId) {
       const { data: solitBrands } = await supabaseAdmin
         .from("marketing_brands").select("id")
         .is("deleted_at", null).ilike("name", "solit");
       const brandIds = (solitBrands ?? []).map((b: any) => b.id);
       if (brandIds.length > 0) {
-        const { data: fbPlat } = await supabaseAdmin
+        // Semua platform SOLIT sekali ambil, lalu disaring per nama
+        const { data: platRows } = await supabaseAdmin
           .from("marketing_brand_platforms")
-          .select("id")
+          .select("id, name")
           .is("deleted_at", null)
-          .ilike("name", "facebook")          // exact (tanpa %) → tidak kena "Facebook META"
           .in("brand_id", brandIds);
-        const platIds = (fbPlat ?? []).map((p: any) => p.id);
-        if (platIds.length > 0) {
+        const plats = (platRows ?? []) as { id: string; name: string }[];
+        const norm = (s: string) => (s ?? "").trim().toLowerCase();
+        const platNameById: Record<string, string> = {};
+        for (const p of plats) platNameById[p.id] = p.name;
+
+        const fbPlatIds = plats.filter((p) => norm(p.name) === "facebook").map((p) => p.id); // exclude "Facebook META"
+        const ecomPlatIds = plats.filter((p) => norm(p.name) === "shopee" || norm(p.name) === "toco").map((p) => p.id);
+        const threadsPlatIds = plats.filter((p) => norm(p.name) === "threads").map((p) => p.id);
+
+        // ambil akun utk sekumpulan platform; withPrefix = tambahkan "Platform - " di depan nama
+        const loadAccs = async (platIds: string[], withPrefix: boolean) => {
+          if (platIds.length === 0) return [] as { id: string; name: string; brand: string | null }[];
           const { data: accs } = await supabaseAdmin
             .from("marketing_platform_accounts")
-            .select("id, name")
+            .select("id, name, brand_platform_id")
             .is("deleted_at", null)
             .in("brand_platform_id", platIds)
             .order("name", { ascending: true });
-          fbAccounts = (accs ?? []).map((a: any) => ({ id: a.id, name: a.name, brand: null }));
-        }
+          return (accs ?? []).map((a: any) => ({
+            id: a.id,
+            name: withPrefix ? `${platNameById[a.brand_platform_id] ?? "?"} - ${a.name}` : a.name,
+            brand: null as string | null,
+          }));
+        };
+
+        fbAccounts = await loadAccs(fbPlatIds, false);
+        ecomAccounts = await loadAccs(ecomPlatIds, true);      // "Shopee - akun" / "TOCO - akun"
+        threadsAccounts = await loadAccs(threadsPlatIds, true); // "Threads - akun"
       }
     }
 
@@ -172,7 +192,7 @@ async function getHandler(req: NextRequest, ctx: any, user: AuthUser) {
     return NextResponse.json({
       success: true,
       canEdit: acc.canEdit, canManage: acc.canManage,
-      currentFolder, breadcrumb, folders, files: fileRows ?? [], groups, fbAccounts,
+      currentFolder, breadcrumb, folders, files: fileRows ?? [], groups, fbAccounts, ecomAccounts, threadsAccounts,
     });
   } catch (e: any) {
     console.error("GET /api/drive/divisions/[id]/contents error:", e);
