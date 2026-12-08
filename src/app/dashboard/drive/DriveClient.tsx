@@ -62,6 +62,9 @@ export default function DriveClient() {
   const [awAccounts, setAwAccounts] = useState<DriveAwarenessAccount[]>([]);
   const [optionsModalOpen, setOptionsModalOpen] = useState(false);
   const [folderCreateOpen, setFolderCreateOpen] = useState(false);
+  const [groupsModalOpen, setGroupsModalOpen] = useState(false);
+  const [postingGroups, setPostingGroups] = useState<{ id: string; name: string }[]>([]);
+  const [fbAccounts, setFbAccounts] = useState<{ id: string; name: string; brand: string | null }[]>([]);
   const [linkModal, setLinkModal] = useState<{ folderId: string; name: string; current: { id: string; label: string } | null } | null>(null);
 
   const [prompt, setPrompt] = useState<{ title: string; label: string; value: string; onSubmit: (v: string) => void } | null>(null);
@@ -153,6 +156,8 @@ export default function DriveClient() {
       const j = await r.json();
       if (!j.success) { toast.error(j.message ?? "Gagal memuat"); return; }
       setDivFolders(j.folders ?? []); setDivFiles(j.files ?? []); setDivBreadcrumb(j.breadcrumb ?? []);
+      setPostingGroups(j.groups ?? []);
+      setFbAccounts(j.fbAccounts ?? []);
     } catch (e: any) {
       toast.error("Gagal memuat: " + (e?.message ?? "unknown"));
     } finally { setDivLoading(false); }
@@ -343,6 +348,26 @@ export default function DriveClient() {
     const j = await r.json();
     if (j.success) { toast.success(approve ? "File di-ACC" : "ACC dibatalkan"); reloadDiv(); }
     else toast.error(j.message ?? "Gagal");
+  };
+
+  const toggleChecklist = async (f: DriveFolder, done: boolean) => {
+    if (!divView) return;
+    const r = await fetch(`/api/drive/divisions/${divView.id}/folders/${f.id}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ checklistDone: done }),
+    });
+    const j = await r.json();
+    if (j.success) { reloadDiv(); } else toast.error(j.message ?? "Gagal");
+  };
+
+  const togglePosting = async (folderId: string, group: string, sent: boolean, kind: string = "internal") => {
+    if (!divView) return;
+    const r = await fetch(`/api/drive/divisions/${divView.id}/folders/${folderId}/postings`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ group, sent, kind }),
+    });
+    const j = await r.json();
+    if (j.success) { reloadDiv(); } else toast.error(j.message ?? "Gagal");
   };
 
   const editDivFolderInfo = (f: DriveFolder) => setInfoModal({
@@ -611,6 +636,7 @@ export default function DriveClient() {
                         </>
                       )}
                     </div>
+                    <button onClick={() => setGroupsModalOpen(true)} className="px-3 py-2 text-sm font-medium bg-white border border-indigo-200 text-indigo-700 rounded-lg hover:bg-indigo-50 transition whitespace-nowrap">Posting Internal</button>
                   </>
                 )}
                 {divView.canManage && (
@@ -633,19 +659,6 @@ export default function DriveClient() {
               ))}
             </div>
 
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="inline-flex bg-slate-100/80 rounded-lg p-0.5 border border-slate-200/50">
-                <button onClick={() => setDivViewMode("grid")} className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-all duration-200 ${divViewMode === "grid" ? "bg-white text-indigo-700 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}>Grid</button>
-                <button onClick={() => setDivViewMode("table")} className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-all duration-200 ${divViewMode === "table" ? "bg-white text-indigo-700 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}>Tabel</button>
-                <button onClick={() => setDivViewMode("pipeline")} className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-all duration-200 ${divViewMode === "pipeline" ? "bg-white text-indigo-700 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}>Pipeline</button>
-              </div>
-              {divViewMode === "pipeline" && divView.canEdit && (
-                <button onClick={() => setOptionsModalOpen(true)} className="px-3 py-1.5 text-xs font-semibold text-indigo-600 border border-indigo-200 rounded-lg hover:bg-indigo-50">Kelola Opsi Dropdown</button>
-              )}
-            </div>
-
-            {divViewMode === "grid" ? (
-            <>
             {divUploading && (
               <div className="bg-gradient-to-r from-indigo-50 to-violet-50 border border-indigo-200/60 rounded-xl px-4 py-3 flex items-center gap-3">
                 <div className="w-5 h-5 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin flex-shrink-0" />
@@ -659,141 +672,29 @@ export default function DriveClient() {
               onDragOver={(e) => { if (divView.canEdit) { e.preventDefault(); setDivDragOver(true); } }}
               onDragLeave={() => setDivDragOver(false)}
               onDrop={onDivDrop}
-              className={`bg-white rounded-2xl shadow-sm border min-h-[240px] transition-all duration-200 ${divDragOver ? "border-indigo-400 ring-2 ring-indigo-300/40 bg-indigo-50/20" : "border-slate-200/80"}`}
+              className={`rounded-2xl transition-all duration-200 ${divDragOver ? "ring-2 ring-indigo-300/40" : ""}`}
             >
-              {divLoading ? (
-                <div className="p-10 text-center text-sm text-slate-500">Memuat…</div>
-              ) : divFolders.length === 0 && divFiles.length === 0 ? (
-                <div className="p-10 sm:p-14 text-center">
-                  <div className="w-20 h-20 mx-auto bg-gradient-to-br from-violet-50 to-violet-100/80 rounded-2xl flex items-center justify-center mb-4 shadow-inner">
-                    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><path d="M12 11v4M10 13h4" /></svg>
-                  </div>
-                  <p className="text-sm text-slate-700 font-semibold">Folder ini masih kosong</p>
-                  {divView.canEdit && <p className="text-xs text-slate-400 mt-1.5">Buat folder, tulis catatan, atau tarik file ke sini untuk upload.</p>}
-                </div>
-              ) : (
-                <div className="p-3 sm:p-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3">
-                  {divFolders.map((f) => (
-                    <div key={f.id} className="relative group border border-slate-200/70 rounded-xl p-3 hover:border-violet-300 hover:bg-gradient-to-br hover:from-violet-50/50 hover:to-white hover:shadow-md hover:shadow-violet-500/5 transition-all duration-200">
-                      <button onClick={() => setDivFolderId(f.id)} className="w-full flex items-center gap-2.5 text-left">
-                        <span className="w-10 h-10 rounded-lg bg-gradient-to-br from-violet-50 to-violet-100/80 flex items-center justify-center flex-shrink-0 group-hover:scale-105 transition-transform duration-200">
-                          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-sm font-semibold text-slate-800 truncate">{f.name}</span>
-                          <span className="flex items-center gap-1 mt-0.5">
-                            {f.info_youtube_url && <span className="text-[9px] uppercase font-bold text-violet-600 bg-violet-50 px-1 rounded inline-block">info</span>}
-                            {f.linked_laptop_id && <span className="text-[9px] uppercase font-bold text-emerald-600 bg-emerald-50 px-1 rounded inline-block">barang</span>}
-                          </span>
-                        </span>
-                      </button>
-                      {(divView.canEdit || divView.canManage) && (
-                        <ItemMenu
-                          open={openMenuId === `df-${f.id}`}
-                          onToggle={() => setOpenMenuId(openMenuId === `df-${f.id}` ? null : `df-${f.id}`)}
-                          items={[
-                            { label: "Buka", onClick: () => setDivFolderId(f.id) },
-                            ...(f.linked_laptop_id ? [{ label: "Buka di Data Barang", onClick: () => openLaptopOfFolder(f) }] : []),
-                            ...(divView.canManage ? [{ label: "Info / video (i)", onClick: () => editDivFolderInfo(f) }] : []),
-                            ...(!f.parent_id && divView.canEdit ? [{ label: f.linked_laptop_id ? "Ubah Barang Terhubung" : "Hubungkan ke Barang", onClick: () => setLinkModal({ folderId: f.id, name: f.name, current: f.linked_laptop_id ? { id: f.linked_laptop_id, label: f.linked_laptop_label ?? "Barang" } : null }) }] : []),
-                            ...(divView.canEdit ? [
-                              { label: "Ganti nama", onClick: () => renameDivFolder(f.id, f.name) },
-                              { label: "Hapus", danger: true, onClick: () => deleteDivFolder(f.id, f.name) },
-                            ] : []),
-                          ]}
-                        />
-                      )}
-                    </div>
-                  ))}
-                  {divFiles.map((f) => {
-                    const isNote = f.kind === "note";
-                    return (
-                      <div key={f.id} className="relative group border border-slate-200/70 rounded-xl p-3 hover:border-indigo-300 hover:bg-gradient-to-br hover:from-indigo-50/50 hover:to-white hover:shadow-md hover:shadow-indigo-500/5 transition-all duration-200">
-                        <button onClick={() => openDivFile(f)} className="w-full flex items-center gap-2.5 text-left">
-                          <span className={`w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 group-hover:scale-105 transition-transform duration-200 ${isNote ? "bg-gradient-to-br from-amber-50 to-amber-100/80" : "bg-slate-50"}`}>
-                            {isNote ? (
-                              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6M8 13h8M8 17h5" /></svg>
-                            ) : <FileIcon mime={f.mime_type} />}
-                          </span>
-                          <span className="min-w-0 flex-1">
-                            <span className="block text-sm font-medium text-slate-800 truncate">{f.name}</span>
-                            <span className="block text-[11px] text-slate-400 mt-0.5">{isNote ? "Catatan" : formatBytes(Number(f.size_bytes))}</span>
-                          </span>
-                        </button>
-                        {!isNote && (() => {
-                          const af = f as DriveFile & { approval_status?: string | null; approved_by_name?: string | null };
-                          const approved = af.approval_status === "approved";
-                          return (
-                            <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between gap-1.5">
-                              {approved ? (
-                                <span title={`Sudah di ACC oleh ${af.approved_by_name ?? "-"}`} className="inline-flex items-center gap-1 text-[10px] text-emerald-600 font-medium min-w-0">
-                                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" className="flex-shrink-0"><path d="M20 6L9 17l-5-5" /></svg>
-                                  <span className="truncate">ACC: {af.approved_by_name ?? "-"}</span>
-                                </span>
-                              ) : (
-                                <span className="inline-flex items-center gap-1 text-[10px] text-amber-600 font-medium flex-shrink-0">
-                                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 2h14M5 22h14M7 2v5l5 5 5-5V2M7 22v-5l5-5 5 5v5" /></svg>
-                                  Pending
-                                </span>
-                              )}
-                              <div className="flex items-center gap-1 flex-shrink-0">
-                                {divView.canManage && (
-                                  <button
-                                    onClick={() => accDivFile(f.id, !approved)}
-                                    className={`px-2 py-0.5 text-[10px] font-semibold rounded ${approved ? "bg-slate-100 text-slate-600 hover:bg-slate-200" : "bg-emerald-600 text-white hover:bg-emerald-700"}`}
-                                  >
-                                    {approved ? "Batal" : "ACC"}
-                                  </button>
-                                )}
-                                {divView.canEdit && (
-                                  <button onClick={() => deleteDivFile(f.id, f.name, false)} title="Hapus" className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50">
-                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /><line x1="10" y1="11" x2="10" y2="17" /><line x1="14" y1="11" x2="14" y2="17" /></svg>
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          );
-                        })()}
-                        <ItemMenu
-                          open={openMenuId === `dx-${f.id}`}
-                          onToggle={() => setOpenMenuId(openMenuId === `dx-${f.id}` ? null : `dx-${f.id}`)}
-                          items={[
-                            { label: isNote ? "Buka / Edit" : "Buka / Unduh", onClick: () => openDivFile(f) },
-                            ...(divView.canEdit ? [
-                              { label: "Ganti nama", onClick: () => renameDivFile(f.id, f.name) },
-                              { label: "Hapus", danger: true, onClick: () => deleteDivFile(f.id, f.name, isNote) },
-                            ] : []),
-                          ]}
-                        />
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-            </>
-            ) : divViewMode === "table" ? (
               <DivisionTable
                 folders={divFolders}
-                loading={divLoading}
-                onOpen={(f) => setDivFolderId(f.id)}
-                onInfo={(f) => editDivFolderInfo(f)}
-              />
-            ) : (
-              <DivisionPipeline
-                items={[
-                  ...divFolders.map((f) => ({ type: "folder" as const, id: f.id, name: f.name, isNote: false, mime: null as string | null, raw: f })),
-                  ...divFiles.map((f) => ({ type: "file" as const, id: f.id, name: f.name, isNote: f.kind === "note", mime: f.mime_type, raw: f })),
-                ]}
+                files={divFiles}
                 loading={divLoading}
                 canEdit={divView.canEdit}
-                statuses={pipeStatus}
-                options={pipeOptions}
-                accounts={awAccounts}
-                onOpen={(it) => (it.type === "folder" ? setDivFolderId(it.id) : openDivFile(it.raw))}
-                onSet={setPipeStatus}
+                canManage={divView.canManage}
+                groups={postingGroups}
+                fbAccounts={fbAccounts}
+                onOpenFolder={(f) => setDivFolderId(f.id)}
+                onOpenFile={(f) => openDivFile(f)}
+                onInfo={(f) => editDivFolderInfo(f)}
+                onToggleChecklist={toggleChecklist}
+                onTogglePosting={togglePosting}
+                onAcc={accDivFile}
+                onDeleteFile={(f) => deleteDivFile(f.id, f.name, f.kind === "note")}
+                onRenameFolder={(f) => renameDivFolder(f.id, f.name)}
+                onDeleteFolder={(f) => deleteDivFolder(f.id, f.name)}
+                onLinkFolder={(f) => setLinkModal({ folderId: f.id, name: f.name, current: f.linked_laptop_id ? { id: f.linked_laptop_id, label: f.linked_laptop_label ?? "Barang" } : null })}
+                onOpenLaptop={(f) => openLaptopOfFolder(f)}
               />
-            )}
+            </div>
           </>
         ) : !entered ? (
           /* ───────────────── BERANDA (kartu drive) ───────────────── */
@@ -1068,6 +969,7 @@ export default function DriveClient() {
           {noteModal && <NoteModal {...noteModal} onSave={saveDivNote} onClose={() => setNoteModal(null)} />}
       {optionsModalOpen && divView && <DivisionOptionsModal divisionId={divView.id} options={pipeOptions} onClose={() => setOptionsModalOpen(false)} onChanged={loadPipeline} />}
       {folderCreateOpen && divView && <DivFolderCreateModal divisionId={divView.id} onClose={() => setFolderCreateOpen(false)} onSubmit={submitDivRootFolder} />}
+      {groupsModalOpen && divView && <PostingGroupsModal divisionId={divView.id} groups={postingGroups} canManage={divView.canManage} onClose={() => setGroupsModalOpen(false)} onChanged={reloadDiv} />}
       {linkModal && divView && <LaptopLinkModal divisionId={divView.id} folderName={linkModal.name} current={linkModal.current} onClose={() => setLinkModal(null)} onSave={(v) => saveFolderLink(linkModal.folderId, v)} />}
     </div>
     </DashboardLayout>
@@ -1085,6 +987,7 @@ function FileIcon({ mime }: { mime: string | null }) {
 }
 
 // ── Tabel folder divisi (Tanggal / Nama Folder / Info / Status approval) ──────
+// ── Tabel folder/file divisi (Tanggal / Nama / Info / Status) ──────────────────
 function fmtTanggal(iso: string | null | undefined): string {
   if (!iso) return "-";
   const d = new Date(iso);
@@ -1093,95 +996,509 @@ function fmtTanggal(iso: string | null | undefined): string {
   return `${String(d.getDate()).padStart(2, "0")}-${m[d.getMonth()]}-${String(d.getFullYear()).slice(-2)}`;
 }
 
-type FolderStatus = { foto: string; edit: string } | null;
+type PostItem = { id: string; name: string; sub?: string; warn?: boolean; warnTitle?: string };
+type ChannelPostings = { internal: string[]; fb: string[]; ecom: string[]; sosmed: string[] };
+type ChannelState = { id?: string; name: string; state: string; postings?: ChannelPostings };
 
-function StatusChip({ label, state }: { label: string; state: string }) {
-  if (state === "approved")
-    return (
-      <span className="inline-flex items-center gap-1 bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-md text-[11px] font-medium">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6L9 17l-5-5" /></svg>
-        {label}
-      </span>
-    );
-  if (state === "pending")
-    return (
-      <span className="inline-flex items-center gap-1 bg-amber-50 text-amber-700 px-2 py-0.5 rounded-md text-[11px] font-medium">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 2h14M5 22h14M7 2v5l5 5 5-5V2M7 22v-5l5-5 5 5v5" /></svg>
-        {label} · nunggu dicek
-      </span>
-    );
+const ECOM_ITEMS: PostItem[] = [{ id: "shopee", name: "Shopee" }];
+const SOSMED_ITEMS: PostItem[] = [{ id: "threads", name: "Threads" }, { id: "x", name: "X" }, { id: "web", name: "Web" }];
+
+function workLabel(s: string): { text: string; cls: string } {
+  if (s === "selesai") return { text: "Selesai dicek", cls: "text-emerald-600" };
+  if (s === "dikerjakan") return { text: "Sudah dikerjakan", cls: "text-amber-600" };
+  return { text: "Tidak dikerjakan", cls: "text-slate-400" };
+}
+
+function StateIcon({ state, size = 14 }: { state: string; size?: number }) {
+  if (state === "selesai")
+    return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" className="text-emerald-600"><path d="M20 6L9 17l-5-5" /></svg>;
+  if (state === "dikerjakan")
+    return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-amber-500"><path d="M5 2h14M5 22h14M7 2v5l5 5 5-5V2M7 22v-5l5-5 5 5v5" /></svg>;
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-slate-300"><circle cx="12" cy="12" r="9" /></svg>;
+}
+
+function ChannelStatusDropdown({ channels }: { channels: ChannelState[] }) {
+  const done = channels.filter((c) => c.state === "selesai").length;
   return (
-    <span className="inline-flex items-center gap-1 text-slate-400 px-2 py-0.5 text-[11px]">
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" strokeDasharray="3 3"><circle cx="12" cy="12" r="9" /></svg>
-      {label}
-    </span>
+    <details className="group/st inline-block">
+      <summary className="list-none [&::-webkit-details-marker]:hidden inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-600 hover:bg-slate-50 cursor-pointer select-none">
+        Status ({done}/{channels.length})
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="transition-transform group-open/st:rotate-180"><path d="M6 9l6 6 6-6" /></svg>
+      </summary>
+      <div className="mt-1.5 w-56 bg-white rounded-lg border border-slate-100 shadow-sm py-1">
+        {channels.length === 0 ? (
+          <div className="px-3 py-1.5 text-xs text-slate-400">Belum ada folder channel.</div>
+        ) : channels.map((c, i) => {
+          const l = workLabel(c.state);
+          return (
+            <div key={i} className="flex items-center justify-between gap-2 px-3 py-1.5">
+              <span className="text-xs text-slate-700 truncate">{c.name}</span>
+              <span title={l.text} className="flex-shrink-0 inline-flex"><StateIcon state={c.state} /></span>
+            </div>
+          );
+        })}
+      </div>
+    </details>
   );
 }
 
-function DivisionTable({ folders, loading, onOpen, onInfo }: {
+function RowMenu({ items }: { items: { label: string; onClick: () => void; danger?: boolean }[] }) {
+  if (items.length === 0) return null;
+  return (
+    <details className="relative inline-block text-left">
+      <summary className="list-none [&::-webkit-details-marker]:hidden cursor-pointer p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 inline-flex">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="12" cy="19" r="1.6" /></svg>
+      </summary>
+      <div className="absolute right-0 top-full mt-1 z-30 w-48 bg-white rounded-xl border border-slate-200/80 shadow-lg py-1.5">
+        {items.map((it, i) => (
+          <button key={i}
+            onClick={(e) => { (e.currentTarget.closest("details") as HTMLDetailsElement)?.removeAttribute("open"); it.onClick(); }}
+            className={`w-full text-left px-3.5 py-2 text-sm transition-colors ${it.danger ? "text-rose-600 hover:bg-rose-50" : "text-slate-700 hover:bg-indigo-50 hover:text-indigo-700"}`}>
+            {it.label}
+          </button>
+        ))}
+      </div>
+    </details>
+  );
+}
+
+function PostingCell({ channels, items, kind, label, allowAll, canEdit, onToggle }: {
+  channels: ChannelState[];
+  items: PostItem[];
+  kind: string;
+  label: string;
+  allowAll: boolean;
+  canEdit: boolean;
+  onToggle: (folderId: string, itemId: string, sent: boolean, kind: string) => void;
+}) {
+  const [target, setTarget] = useState<string | null>(null);
+  const [sel, setSel] = useState<Record<string, boolean>>({});
+  const ready = channels.filter((c) => c.state === "selesai" && c.id);
+  const postingsOf = (c: ChannelState) => (((c.postings as any)?.[kind]) ?? []) as string[];
+  const sentCount = ready.reduce((n, c) => n + postingsOf(c).length, 0);
+
+  if (ready.length === 0) {
+    return <span className="text-[11px] text-slate-300" title="Belum ada channel yang selesai di-ACC">—</span>;
+  }
+
+  const isAll = target === "__all__";
+  const activeItem = items.find((i) => i.id === target);
+  const targets = isAll ? items.map((i) => i.id) : (target ? [target] : []);
+  const isSent = (c: ChannelState) => targets.length > 0 && targets.every((id) => postingsOf(c).includes(id));
+  const pilihan = ready.filter((c) => sel[c.id!] && !isSent(c)).length;
+  const kirim = () => {
+    for (const c of ready) {
+      if (!sel[c.id!]) continue;
+      for (const id of targets) if (!postingsOf(c).includes(id)) onToggle(c.id!, id, true, kind);
+    }
+    setSel({});
+  };
+  const batalkan = (c: ChannelState) => {
+    for (const id of targets) if (postingsOf(c).includes(id)) onToggle(c.id!, id, false, kind);
+  };
+
+  return (
+    <details className="group/pi inline-block" onToggle={(e) => { if (!(e.currentTarget as HTMLDetailsElement).open) { setTarget(null); setSel({}); } }}>
+      <summary className="list-none [&::-webkit-details-marker]:hidden inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-indigo-200 bg-indigo-50 text-xs font-medium text-indigo-700 hover:bg-indigo-100 cursor-pointer select-none whitespace-nowrap">
+        {label}{sentCount > 0 ? ` (${sentCount})` : ""}
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="transition-transform group-open/pi:rotate-180"><path d="M6 9l6 6 6-6" /></svg>
+      </summary>
+      <div className="mt-1.5 w-64 bg-white rounded-lg border border-slate-100 shadow-sm py-1">
+        {!target ? (
+          <>
+            <p className="px-3 py-1 text-[11px] text-slate-500">Pilih tujuan:</p>
+            {items.length === 0 ? (
+              <p className="px-3 py-1.5 text-xs text-slate-400">Belum ada data.</p>
+            ) : (
+              <>
+                {allowAll && items.length > 1 && (
+                  <button onClick={() => setTarget("__all__")}
+                    className="w-full flex items-center justify-between px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 border-b border-slate-100">
+                    Semua
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#6366f1" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 18l6-6-6-6" /></svg>
+                  </button>
+                )}
+                <div className="max-h-56 overflow-y-auto">
+                  {items.map((it) => (
+                    <button key={it.id} onClick={() => setTarget(it.id)}
+                      className="w-full flex items-center justify-between gap-2 px-3 py-1.5 text-xs text-slate-700 hover:bg-indigo-50">
+                      <span className="truncate text-left min-w-0">
+                        {it.name}
+                        {it.sub && <span className="block text-[10px] text-slate-400 truncate">{it.sub}</span>}
+                      </span>
+                      <span className="flex items-center gap-1 flex-shrink-0">
+                        {it.warn && <span title={it.warnTitle ?? "Belum dirawat"} className="w-1.5 h-1.5 rounded-full bg-amber-400" />}
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 18l6-6-6-6" /></svg>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </>
+        ) : (
+          <>
+            <button onClick={() => { setTarget(null); setSel({}); }} className="w-full flex items-center gap-1 px-3 py-1.5 border-b border-slate-100 text-[11px] font-medium text-slate-500 hover:text-indigo-600">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
+              {isAll ? "Semua" : activeItem?.name}
+            </button>
+            {ready.map((c) => {
+              const ok = isSent(c);
+              return (
+                <label key={c.id} className="flex items-center justify-between gap-2 px-3 py-1.5 cursor-pointer hover:bg-slate-50">
+                  <span className="flex items-center gap-2 text-xs text-slate-700 truncate">
+                    {ok ? (
+                      <span className="inline-flex items-center justify-center w-4 h-4 rounded bg-emerald-100 text-emerald-600 flex-shrink-0">
+                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6L9 17l-5-5" /></svg>
+                      </span>
+                    ) : (
+                      <input type="checkbox" disabled={!canEdit} checked={!!sel[c.id!]} onChange={(e) => setSel((s) => ({ ...s, [c.id!]: e.target.checked }))} className="flex-shrink-0" />
+                    )}
+                    <span className="truncate">{c.name}</span>
+                  </span>
+                  {ok && canEdit && (
+                    <button type="button" onClick={(e) => { e.preventDefault(); batalkan(c); }} title="Batalkan" className="text-[10px] text-slate-300 hover:text-rose-500 flex-shrink-0">✕</button>
+                  )}
+                </label>
+              );
+            })}
+            {canEdit && (
+              <div className="px-3 pt-1.5 mt-1 border-t border-slate-100">
+                <button type="button" onClick={kirim} disabled={pilihan === 0}
+                  className="w-full py-1.5 text-[11px] font-semibold rounded bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-40">
+                  Kirim manual{pilihan > 0 ? ` (${pilihan})` : ""}
+                </button>
+                <p className="text-[10px] text-slate-400 mt-1 text-center">Otomatis — segera hadir</p>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </details>
+  );
+}
+
+function RawatAkunCell({ folderId, accounts, rawat, canEdit, onToggle }: {
+  folderId: string;
+  accounts: PostItem[];
+  rawat: string[];
+  canEdit: boolean;
+  onToggle: (folderId: string, itemId: string, sent: boolean, kind: string) => void;
+}) {
+  if (accounts.length === 0) return <span className="text-[11px] text-slate-300" title="Belum ada akun Facebook">—</span>;
+  const done = rawat.length;
+  return (
+    <details className="group/ra inline-block">
+      <summary className="list-none [&::-webkit-details-marker]:hidden inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-violet-200 bg-violet-50 text-xs font-medium text-violet-700 hover:bg-violet-100 cursor-pointer select-none whitespace-nowrap">
+        Rawat{done > 0 ? ` (${done})` : ""}
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="transition-transform group-open/ra:rotate-180"><path d="M6 9l6 6 6-6" /></svg>
+      </summary>
+      <div className="mt-1.5 w-60 bg-white rounded-lg border border-slate-100 shadow-sm py-1 max-h-72 overflow-y-auto">
+        <p className="px-3 py-1 text-[11px] text-slate-500">Klik akun = tandai dirawat (manual):</p>
+        {accounts.map((a) => {
+          const ok = rawat.includes(a.id);
+          return (
+            <div key={a.id} className="flex items-center justify-between gap-2 px-3 py-1.5 hover:bg-slate-50">
+              <span className="text-xs text-slate-700 truncate min-w-0">
+                {a.name}
+                {a.sub && <span className="block text-[10px] text-slate-400 truncate">{a.sub}</span>}
+              </span>
+              {ok ? (
+                <span className="inline-flex items-center gap-1 text-[11px] text-emerald-600 font-medium flex-shrink-0">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6L9 17l-5-5" /></svg>
+                  Dirawat
+                  {canEdit && <button onClick={() => onToggle(folderId, a.id, false, "rawat")} title="Batalkan" className="ml-1 text-slate-300 hover:text-rose-500">✕</button>}
+                </span>
+              ) : canEdit ? (
+                <button onClick={() => onToggle(folderId, a.id, true, "rawat")} className="px-2 py-0.5 text-[10px] font-semibold rounded bg-violet-600 text-white hover:bg-violet-700 flex-shrink-0">Manual</button>
+              ) : (
+                <span className="text-[11px] text-slate-400">Belum</span>
+              )}
+            </div>
+          );
+        })}
+        <p className="text-[10px] text-slate-400 mt-1 px-3 pt-1.5 border-t border-slate-100">Otomatis — segera hadir</p>
+      </div>
+    </details>
+  );
+}
+
+function PostingGroupsModal({ divisionId, groups, canManage, onClose, onChanged }: {
+  divisionId: string;
+  groups: { id: string; name: string }[];
+  canManage: boolean;
+  onClose: () => void;
+  onChanged: () => void;
+}) {
+  const [name, setName] = useState("");
+  const [editId, setEditId] = useState<string | null>(null);
+  const [editName, setEditName] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const create = async () => {
+    const n = name.trim();
+    if (!n) return;
+    setBusy(true);
+    try {
+      const r = await fetch(`/api/drive/divisions/${divisionId}/posting-groups`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: n }),
+      });
+      const j = await r.json();
+      if (j.success) { setName(""); onChanged(); } else toast.error(j.message ?? "Gagal");
+    } finally { setBusy(false); }
+  };
+  const saveEdit = async (id: string) => {
+    const n = editName.trim();
+    if (!n) return;
+    const r = await fetch(`/api/drive/divisions/${divisionId}/posting-groups/${id}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: n }),
+    });
+    const j = await r.json();
+    if (j.success) { setEditId(null); onChanged(); } else toast.error(j.message ?? "Gagal");
+  };
+  const del = async (id: string, nm: string) => {
+    if (!confirm(`Hapus grup "${nm}"? Semua catatan posting ke grup ini ikut terhapus.`)) return;
+    const r = await fetch(`/api/drive/divisions/${divisionId}/posting-groups/${id}`, { method: "DELETE" });
+    const j = await r.json();
+    if (j.success) onChanged(); else toast.error(j.message ?? "Gagal");
+  };
+
+  return (
+    <ModalShell title="Posting Internal — Kelola Grup" onClose={onClose}>
+      <div className="space-y-4">
+        {canManage && (
+          <div className="flex gap-2">
+            <input value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") create(); }}
+              placeholder="Nama grup baru…" maxLength={60}
+              className="flex-1 px-3 py-2 border border-slate-200 rounded-lg outline-none text-sm focus:ring-2 focus:ring-indigo-500/20" />
+            <button onClick={create} disabled={busy} className="px-3 py-2 text-sm font-semibold bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50">Tambah</button>
+          </div>
+        )}
+        <div>
+          <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Daftar Grup ({groups.length})</p>
+          {groups.length === 0 ? (
+            <p className="text-xs text-slate-400">Belum ada grup.</p>
+          ) : (
+            <ul className="space-y-1.5">
+              {groups.map((g) => (
+                <li key={g.id} className="flex items-center justify-between gap-2 bg-slate-50 rounded-lg px-3 py-2">
+                  {editId === g.id ? (
+                    <>
+                      <input autoFocus value={editName} onChange={(e) => setEditName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") saveEdit(g.id); }}
+                        maxLength={60} className="flex-1 px-2 py-1 border border-slate-200 rounded text-sm outline-none" />
+                      <button onClick={() => saveEdit(g.id)} className="text-xs font-semibold text-indigo-600 hover:underline">Simpan</button>
+                      <button onClick={() => setEditId(null)} className="text-xs text-slate-400 hover:underline">Batal</button>
+                    </>
+                  ) : (
+                    <>
+                      <span className="text-sm text-slate-700 truncate">{g.name}</span>
+                      {canManage && (
+                        <div className="flex items-center gap-2 flex-shrink-0">
+                          <button onClick={() => { setEditId(g.id); setEditName(g.name); }} className="text-xs text-slate-500 hover:text-indigo-600">Edit</button>
+                          <button onClick={() => del(g.id, g.name)} className="text-xs text-rose-600 hover:underline">Hapus</button>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </ModalShell>
+  );
+}
+
+function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fbAccounts, onOpenFolder, onOpenFile, onInfo, onToggleChecklist, onTogglePosting, onAcc, onDeleteFile, onRenameFolder, onDeleteFolder, onLinkFolder, onOpenLaptop }: {
   folders: DriveFolder[];
+  files: DriveFile[];
   loading: boolean;
-  onOpen: (f: DriveFolder) => void;
+  canEdit: boolean;
+  canManage: boolean;
+  groups: { id: string; name: string }[];
+  fbAccounts: { id: string; name: string; brand: string | null }[];
+  onOpenFolder: (f: DriveFolder) => void;
+  onOpenFile: (f: DriveFile) => void;
   onInfo: (f: DriveFolder) => void;
+  onToggleChecklist: (f: DriveFolder, done: boolean) => void;
+  onTogglePosting: (folderId: string, group: string, sent: boolean, kind: string) => void;
+  onAcc: (id: string, approve: boolean) => void;
+  onDeleteFile: (f: DriveFile) => void;
+  onRenameFolder: (f: DriveFolder) => void;
+  onDeleteFolder: (f: DriveFolder) => void;
+  onLinkFolder: (f: DriveFolder) => void;
+  onOpenLaptop: (f: DriveFolder) => void;
 }) {
   if (loading) return <div className="bg-white rounded-2xl border border-slate-200/80 p-10 text-center text-sm text-slate-500">Memuat…</div>;
-  if (folders.length === 0) return (
+  if (folders.length === 0 && files.length === 0) return (
     <div className="bg-white rounded-2xl border border-slate-200/80 p-10 sm:p-14 text-center">
-      <p className="text-sm text-slate-600 font-medium">Belum ada folder</p>
-      <p className="text-xs text-slate-400 mt-1">Buat folder dulu di tampilan Grid.</p>
+      <p className="text-sm text-slate-600 font-medium">Masih kosong</p>
+      {canEdit && <p className="text-xs text-slate-400 mt-1">Buat folder, atau tarik / upload file ke sini.</p>}
     </div>
   );
   return (
-    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm border-collapse">
-          <thead>
-            <tr className="bg-slate-50/80 text-left text-xs font-semibold text-slate-500">
-              <th className="px-4 py-3 whitespace-nowrap">Tanggal</th>
-              <th className="px-4 py-3">Nama Folder</th>
-              <th className="px-4 py-3 text-center w-14">Info</th>
-              <th className="px-4 py-3">Status</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {folders.map((f) => {
-              const row = f as DriveFolder & { status?: FolderStatus; created_at?: string };
-              const status = row.status ?? null;
-              return (
-                <tr key={f.id} className="hover:bg-slate-50/60 transition-colors">
-                  <td className="px-4 py-3 align-top text-slate-500 whitespace-nowrap">{fmtTanggal(row.created_at)}</td>
-                  <td className="px-4 py-3 align-top">
-                    <button onClick={() => onOpen(f)} className="text-left group/row">
-                      <span className="flex items-center gap-2 font-semibold text-slate-800 group-hover/row:text-violet-700 transition-colors">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
-                        {f.name}
-                      </span>
-                      {f.linked_laptop_label && (
-                        <span className="block text-[11px] text-slate-400 mt-0.5 pl-6">Sumber Stok : {f.linked_laptop_label}</span>
-                      )}
-                    </button>
-                  </td>
-                  <td className="px-4 py-3 align-top text-center">
-                    <button onClick={() => onInfo(f)} title="Info / video" className="p-1 rounded-lg text-slate-400 hover:text-violet-600 hover:bg-violet-50">
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4M12 8h.01" /></svg>
-                    </button>
-                  </td>
-                  <td className="px-4 py-3 align-top">
-                    {status ? (
-                      <div className="flex flex-col gap-1.5 items-start">
-                        <StatusChip label="Sudah di Foto" state={status.foto} />
-                        <StatusChip label="Sudah di Edit" state={status.edit} />
-                      </div>
-                    ) : (
-                      <span className="text-xs text-slate-400">—</span>
+    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-x-auto">
+      <table className="w-full text-sm border-collapse">
+        <thead>
+          <tr className="bg-slate-50/80 text-left text-xs font-semibold text-slate-500 border-b border-slate-100">
+            <th className="px-4 py-3 whitespace-nowrap rounded-tl-2xl">Tanggal</th>
+            <th className="px-4 py-3">Nama Folder</th>
+            <th className="px-4 py-3 text-center w-14">Info</th>
+            <th className="px-4 py-3">Status</th>
+            <th className="px-4 py-3 whitespace-nowrap">Posting Internal</th>
+            <th className="px-4 py-3 whitespace-nowrap">Rawat Akun</th>
+            <th className="px-4 py-3 whitespace-nowrap">Posting FB</th>
+            <th className="px-4 py-3 whitespace-nowrap">Posting Ecommerce</th>
+            <th className="px-4 py-3 whitespace-nowrap">Posting Sosmed</th>
+            <th className="px-4 py-3 text-right rounded-tr-2xl">Aksi</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
+          {folders.map((f) => {
+            const row = f as DriveFolder & { channels?: ChannelState[] | null; checklist_done?: boolean; state?: string; postings?: string[] };
+            const isCampaign = Array.isArray(row.channels);
+            const st = row.state ?? "belum";
+            const l = workLabel(st);
+            const chs = row.channels ?? [];
+            const selesai = chs.length > 0 && chs.every((c) => c.state === "selesai");
+            const rawat = ((row as any).rawat ?? []) as string[];
+            const fbItems: PostItem[] = fbAccounts.map((a) => ({ id: a.id, name: a.name, sub: a.brand ?? undefined }));
+            const fbItemsWarn: PostItem[] = fbAccounts.map((a) => ({ id: a.id, name: a.name, sub: a.brand ?? undefined, warn: !rawat.includes(a.id), warnTitle: "Akun ini belum di Rawat Akun" }));
+            return (
+              <tr key={`f-${f.id}`} className="hover:bg-slate-50/60 transition-colors align-top">
+                <td className="px-4 py-3 text-slate-500 whitespace-nowrap">{fmtTanggal(f.created_at)}</td>
+                <td className="px-4 py-3">
+                  <button onClick={() => onOpenFolder(f)} className="text-left group/row">
+                    <span className="flex items-center gap-2 font-semibold text-slate-800 group-hover/row:text-violet-700 transition-colors">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
+                      {f.name}
+                    </span>
+                    {f.linked_laptop_label && (
+                      <span className="block text-[11px] text-slate-400 mt-0.5 pl-6">Sumber Stok : {f.linked_laptop_label}</span>
                     )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+                  </button>
+                </td>
+                <td className="px-4 py-3 text-center">
+                  <button onClick={() => onInfo(f)} title="Info / video" className="p-1 rounded-lg text-slate-400 hover:text-violet-600 hover:bg-violet-50">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4M12 8h.01" /></svg>
+                  </button>
+                </td>
+                <td className="px-4 py-3">
+                  {isCampaign ? (
+                    <ChannelStatusDropdown channels={chs} />
+                  ) : (
+                    <span className={`inline-flex items-center gap-1.5 text-xs font-medium ${l.cls}`}>
+                      <StateIcon state={st} />
+                      {l.text}
+                    </span>
+                  )}
+                </td>
+                <td className="px-4 py-3">
+                  {isCampaign ? (
+                    <PostingCell channels={chs} items={groups} kind="internal" label="Posting" allowAll canEdit={canEdit} onToggle={onTogglePosting} />
+                  ) : (<span className="text-[11px] text-slate-300">—</span>)}
+                </td>
+                <td className="px-4 py-3">
+                  {isCampaign ? (
+                    <RawatAkunCell folderId={f.id} accounts={fbItems} rawat={rawat} canEdit={canEdit} onToggle={onTogglePosting} />
+                  ) : (<span className="text-[11px] text-slate-300">—</span>)}
+                </td>
+                <td className="px-4 py-3">
+                  {isCampaign ? (
+                    <PostingCell channels={chs} items={fbItemsWarn} kind="fb" label="Posting" allowAll={false} canEdit={canEdit} onToggle={onTogglePosting} />
+                  ) : (<span className="text-[11px] text-slate-300">—</span>)}
+                </td>
+                <td className="px-4 py-3">
+                  {isCampaign ? (
+                    <PostingCell channels={chs} items={ECOM_ITEMS} kind="ecom" label="Posting" allowAll={false} canEdit={canEdit} onToggle={onTogglePosting} />
+                  ) : (<span className="text-[11px] text-slate-300">—</span>)}
+                </td>
+                <td className="px-4 py-3">
+                  {isCampaign ? (
+                    <PostingCell channels={chs} items={SOSMED_ITEMS} kind="sosmed" label="Posting" allowAll canEdit={canEdit} onToggle={onTogglePosting} />
+                  ) : (<span className="text-[11px] text-slate-300">—</span>)}
+                </td>
+                <td className="px-4 py-3">
+                  <div className="flex items-center justify-end gap-2">
+                    {!isCampaign && canEdit && (
+                      <label className="inline-flex items-center gap-1 text-[11px] text-slate-500 cursor-pointer select-none" title="Tandai selesai (ACC)">
+                        <input type="checkbox" checked={!!row.checklist_done} onChange={(e) => onToggleChecklist(f, e.target.checked)} />
+                        Selesai
+                      </label>
+                    )}
+                    <RowMenu items={[
+                      { label: "Buka", onClick: () => onOpenFolder(f) },
+                      ...(f.linked_laptop_id ? [{ label: "Buka di Data Barang", onClick: () => onOpenLaptop(f) }] : []),
+                      ...(canManage ? [{ label: "Info / video (i)", onClick: () => onInfo(f) }] : []),
+                      ...(isCampaign && canEdit ? [{ label: f.linked_laptop_id ? "Ubah Barang Terhubung" : "Hubungkan ke Barang", onClick: () => onLinkFolder(f) }] : []),
+                      ...(canEdit ? [
+                        { label: "Ganti nama", onClick: () => onRenameFolder(f) },
+                        { label: "Hapus", danger: true, onClick: () => onDeleteFolder(f) },
+                      ] : []),
+                    ]} />
+                  </div>
+                </td>
+              </tr>
+            );
+          })}
+          {files.map((f) => {
+            const af = f as DriveFile & { approval_status?: string | null; approved_by_name?: string | null };
+            const isNote = f.kind === "note";
+            const approved = af.approval_status === "approved";
+            return (
+              <tr key={`x-${f.id}`} className="hover:bg-slate-50/60 transition-colors align-top">
+                <td className="px-4 py-3 text-slate-500 whitespace-nowrap">{fmtTanggal(f.created_at)}</td>
+                <td className="px-4 py-3">
+                  <button onClick={() => onOpenFile(f)} className="flex items-center gap-2 text-left font-medium text-slate-800 hover:text-indigo-700 transition-colors">
+                    <span className="flex-shrink-0">
+                      {isNote ? (
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6" /></svg>
+                      ) : <FileIcon mime={f.mime_type} />}
+                    </span>
+                    <span className="truncate">{f.name}</span>
+                  </button>
+                </td>
+                <td className="px-4 py-3 text-center text-slate-300">—</td>
+                <td className="px-4 py-3">
+                  {isNote ? (
+                    <span className="text-xs text-slate-400">Catatan</span>
+                  ) : approved ? (
+                    <span title={`Sudah di ACC oleh ${af.approved_by_name ?? "-"}`} className="inline-flex items-center gap-1 text-[11px] text-emerald-600 font-medium">
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6L9 17l-5-5" /></svg>
+                      ACC: {af.approved_by_name ?? "-"}
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-[11px] text-amber-600 font-medium">
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 2h14M5 22h14M7 2v5l5 5 5-5V2M7 22v-5l5-5 5 5v5" /></svg>
+                      Pending
+                    </span>
+                  )}
+                </td>
+                <td className="px-4 py-3 text-[11px] text-slate-300">—</td>
+                <td className="px-4 py-3 text-[11px] text-slate-300">—</td>
+                <td className="px-4 py-3 text-[11px] text-slate-300">—</td>
+                <td className="px-4 py-3 text-[11px] text-slate-300">—</td>
+                <td className="px-4 py-3 text-[11px] text-slate-300">—</td>
+                <td className="px-4 py-3">
+                  <div className="flex items-center gap-1 justify-end">
+                    {!isNote && canManage && (
+                      <button onClick={() => onAcc(f.id, !approved)} className={`px-2 py-0.5 text-[10px] font-semibold rounded ${approved ? "bg-slate-100 text-slate-600 hover:bg-slate-200" : "bg-emerald-600 text-white hover:bg-emerald-700"}`}>
+                        {approved ? "Batal" : "ACC"}
+                      </button>
+                    )}
+                    {canEdit && (
+                      <button onClick={() => onDeleteFile(f)} title="Hapus" className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /><line x1="10" y1="11" x2="10" y2="17" /><line x1="14" y1="11" x2="14" y2="17" /></svg>
+                      </button>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -1828,7 +2145,7 @@ function DivFolderCreateModal({ divisionId, onClose, onSubmit }: {
           <label className="text-xs font-semibold text-slate-700 uppercase tracking-wider">Nama folder</label>
           <input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={120}
             className="w-full mt-1.5 px-3 py-2.5 border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500/20 outline-none text-sm" />
-          <p className="text-[11px] text-slate-400 mt-1">Otomatis dibuatkan 5 folder channel (WhatsApp, Instagram, dll) di dalamnya.</p>
+          <p className="text-[11px] text-slate-400 mt-1">Otomatis dibuatkan 6 folder channel (Mentahan Bahan Posting, WhatsApp, Instagram, dll) di dalamnya.</p>
         </div>
         <div>
           <label className="text-xs font-semibold text-slate-700 uppercase tracking-wider">Hubungkan ke Barang Siap Jual <span className="text-slate-400 normal-case font-normal">(opsional)</span></label>

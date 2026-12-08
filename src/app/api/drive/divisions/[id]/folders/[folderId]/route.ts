@@ -42,6 +42,9 @@ async function patchHandler(req: NextRequest, ctx: any, user: AuthUser) {
       patch.linked_laptop_id = body.linkedLaptopId ? String(body.linkedLaptopId) : null;
       patch.linked_laptop_label = body.linkedLaptopLabel ? String(body.linkedLaptopLabel) : null;
     }
+    if ("checklistDone" in body) {
+      patch.checklist_done = !!body.checklistDone;
+    }
 
     const { error } = await supabaseAdmin.from("drive_folders").update(patch).eq("id", folderId);
     if (error) {

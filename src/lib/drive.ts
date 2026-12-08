@@ -7,7 +7,7 @@ import { DRIVE_ADMIN_ROLES, DRIVE_QUOTA_MANAGE_ROLES, isPKLRole } from "@/lib/pe
 export const DRIVE_BUCKET = "drive";
 
 // Folder channel yang otomatis dibuat tiap bikin folder baru di Drive Divisi.
-export const DRIVE_DIVISION_CHANNELS = ["Mentahan Foto Produk", "WhatsApp", "Instagram", "E-Commerce", "Katalog", "Website"] as const;
+export const DRIVE_DIVISION_CHANNELS = ["Mentahan Bahan Posting", "WhatsApp", "Instagram", "E-Commerce", "Katalog", "Website"] as const;
 
 // ── Kuota ────────────────────────────────────────────────────────────────────
 const GB = 1024 ** 3;
@@ -30,6 +30,7 @@ export interface DriveFolder {
   info_note: string | null;         // catatan teks (i) per folder
   linked_laptop_id?: string | null;    // model laptop (Barang Siap Jual) yg di-link — hanya folder utama
   linked_laptop_label?: string | null; // teks tampilan barang terhubung
+  checklist_done?: boolean;            // ceklis "dikerjakan" per folder channel
   created_at: string;
   updated_at: string;
 }
