@@ -1310,6 +1310,14 @@ function PostingGroupsModal({ divisionId, groups, canManage, onClose, onChanged 
   );
 }
 
+function ColInfo({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} title="Cara pakai kolom posting" className="text-slate-400 hover:text-indigo-600 flex-shrink-0">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4M12 8h.01" /></svg>
+    </button>
+  );
+}
+
 function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fbAccounts, onOpenFolder, onOpenFile, onInfo, onToggleChecklist, onTogglePosting, onAcc, onDeleteFile, onRenameFolder, onDeleteFolder, onLinkFolder, onOpenLaptop }: {
   folders: DriveFolder[];
   files: DriveFile[];
@@ -1330,6 +1338,7 @@ function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fb
   onLinkFolder: (f: DriveFolder) => void;
   onOpenLaptop: (f: DriveFolder) => void;
 }) {
+  const [infoOpen, setInfoOpen] = useState(false);
   if (loading) return <div className="bg-white rounded-2xl border border-slate-200/80 p-10 text-center text-sm text-slate-500">Memuat…</div>;
   if (folders.length === 0 && files.length === 0) return (
     <div className="bg-white rounded-2xl border border-slate-200/80 p-10 sm:p-14 text-center">
@@ -1338,6 +1347,7 @@ function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fb
     </div>
   );
   return (
+    <>
     <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-x-auto">
       <table className="w-full text-sm border-collapse">
         <thead>
@@ -1346,11 +1356,11 @@ function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fb
             <th className="px-4 py-3">Nama Folder</th>
             <th className="px-4 py-3 text-center w-14">Info</th>
             <th className="px-4 py-3">Status</th>
-            <th className="px-4 py-3 whitespace-nowrap">Posting Internal</th>
-            <th className="px-4 py-3 whitespace-nowrap">Rawat Akun</th>
-            <th className="px-4 py-3 whitespace-nowrap">Posting FB</th>
-            <th className="px-4 py-3 whitespace-nowrap">Posting Ecommerce</th>
-            <th className="px-4 py-3 whitespace-nowrap">Posting Sosmed</th>
+            <th className="px-4 py-3 whitespace-nowrap"><span className="inline-flex items-center gap-1">Posting Internal <ColInfo onClick={() => setInfoOpen(true)} /></span></th>
+            <th className="px-4 py-3 whitespace-nowrap"><span className="inline-flex items-center gap-1">Rawat Akun <ColInfo onClick={() => setInfoOpen(true)} /></span></th>
+            <th className="px-4 py-3 whitespace-nowrap"><span className="inline-flex items-center gap-1">Posting FB <ColInfo onClick={() => setInfoOpen(true)} /></span></th>
+            <th className="px-4 py-3 whitespace-nowrap"><span className="inline-flex items-center gap-1">Posting Ecommerce <ColInfo onClick={() => setInfoOpen(true)} /></span></th>
+            <th className="px-4 py-3 whitespace-nowrap"><span className="inline-flex items-center gap-1">Posting Sosmed <ColInfo onClick={() => setInfoOpen(true)} /></span></th>
             <th className="px-4 py-3 text-right rounded-tr-2xl">Aksi</th>
           </tr>
         </thead>
@@ -1422,8 +1432,8 @@ function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fb
                 <td className="px-4 py-3">
                   <div className="flex items-center justify-end gap-2">
                     {!isCampaign && canEdit && (
-                      <label className="inline-flex items-center gap-1 text-[11px] text-slate-500 cursor-pointer select-none" title="Tandai selesai (ACC)">
-                        <input type="checkbox" checked={!!row.checklist_done} onChange={(e) => onToggleChecklist(f, e.target.checked)} />
+                      <label className={`inline-flex items-center gap-1 text-[11px] select-none ${st === "belum" ? "text-slate-300 cursor-not-allowed" : "text-slate-500 cursor-pointer"}`} title={st === "belum" ? "Belum ada isi — belum bisa ditandai selesai" : "Tandai selesai (ACC)"}>
+                        <input type="checkbox" disabled={st === "belum"} checked={!!row.checklist_done} onChange={(e) => onToggleChecklist(f, e.target.checked)} />
                         Selesai
                       </label>
                     )}
@@ -1500,6 +1510,22 @@ function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fb
         </tbody>
       </table>
     </div>
+    {infoOpen && (
+      <ModalShell title="Cara pakai kolom posting" onClose={() => setInfoOpen(false)}>
+        <div className="space-y-3 text-sm text-slate-600">
+          <p>Dibuka per baris campaign. Alurnya: <b>pilih tujuan → centang channel yang sudah &ldquo;Selesai dicek&rdquo; (ACC) → Kirim manual.</b> Channel baru bisa dikirim kalau statusnya sudah ✓ selesai.</p>
+          <ul className="space-y-1.5 list-disc pl-4">
+            <li><b>Posting Internal</b> — kirim ke grup WA internal (Mitra, Reseller, dll). Kelola grup lewat tombol &ldquo;Posting Internal&rdquo; di atas.</li>
+            <li><b>Rawat Akun</b> — tandai akun Facebook yang sudah dirawat (manual). Akun yang belum dirawat muncul titik kuning di Posting FB.</li>
+            <li><b>Posting FB</b> — kirim ke akun Facebook (SOLIT).</li>
+            <li><b>Posting Ecommerce</b> — kirim ke Shopee.</li>
+            <li><b>Posting Sosmed</b> — kirim ke Threads / X / Web (bisa pilih &ldquo;Semua&rdquo;).</li>
+          </ul>
+          <p className="text-[12px] text-slate-400">Posting otomatis masih dikembangkan — sekarang manual dulu.</p>
+        </div>
+      </ModalShell>
+    )}
+    </>
   );
 }
 
