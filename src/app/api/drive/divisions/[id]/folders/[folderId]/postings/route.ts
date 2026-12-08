@@ -25,20 +25,25 @@ async function postHandler(req: NextRequest, ctx: any, user: AuthUser) {
     if (!group)
       return NextResponse.json({ success: false, message: "Target wajib diisi" }, { status: 400 });
 
+    const isAccountId = async (id: string) => {
+      const { data: akun } = await supabaseAdmin
+        .from("marketing_platform_accounts")
+        .select("id").eq("id", id).maybeSingle();
+      return !!akun;
+    };
+
     if (kind === "internal") {
       const { data: grp } = await supabaseAdmin
         .from("drive_posting_groups")
         .select("id").eq("id", group).eq("division_id", divisionId).maybeSingle();
       if (!grp) return NextResponse.json({ success: false, message: "Grup tidak valid" }, { status: 400 });
-    } else if (kind === "ecom") {
-      if (group !== "shopee") return NextResponse.json({ success: false, message: "Target ecommerce tidak valid" }, { status: 400 });
+    } else if (kind === "ecom" || kind === "fb" || kind === "rawat") {
+      // ecom = akun Shopee/TOCO, fb/rawat = akun Facebook — semua akun marketing
+      if (!(await isAccountId(group))) return NextResponse.json({ success: false, message: "Akun tidak valid" }, { status: 400 });
     } else if (kind === "sosmed") {
-      if (!["threads", "x", "web"].includes(group)) return NextResponse.json({ success: false, message: "Target sosmed tidak valid" }, { status: 400 });
-    } else if (kind === "fb" || kind === "rawat") {
-      const { data: akun } = await supabaseAdmin
-        .from("marketing_platform_accounts")
-        .select("id").eq("id", group).maybeSingle();
-      if (!akun) return NextResponse.json({ success: false, message: "Akun tidak valid" }, { status: 400 });
+      // X & Web = item tetap; selain itu harus akun (Threads)
+      if (!["x", "web"].includes(group) && !(await isAccountId(group)))
+        return NextResponse.json({ success: false, message: "Target sosmed tidak valid" }, { status: 400 });
     } else {
       return NextResponse.json({ success: false, message: "Jenis posting tidak valid" }, { status: 400 });
     }

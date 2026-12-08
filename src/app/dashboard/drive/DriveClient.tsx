@@ -65,6 +65,8 @@ export default function DriveClient() {
   const [groupsModalOpen, setGroupsModalOpen] = useState(false);
   const [postingGroups, setPostingGroups] = useState<{ id: string; name: string }[]>([]);
   const [fbAccounts, setFbAccounts] = useState<{ id: string; name: string; brand: string | null }[]>([]);
+  const [ecomAccounts, setEcomAccounts] = useState<{ id: string; name: string; brand: string | null }[]>([]);
+  const [threadsAccounts, setThreadsAccounts] = useState<{ id: string; name: string; brand: string | null }[]>([]);
   const [linkModal, setLinkModal] = useState<{ folderId: string; name: string; current: { id: string; label: string } | null } | null>(null);
 
   const [prompt, setPrompt] = useState<{ title: string; label: string; value: string; onSubmit: (v: string) => void } | null>(null);
@@ -158,6 +160,8 @@ export default function DriveClient() {
       setDivFolders(j.folders ?? []); setDivFiles(j.files ?? []); setDivBreadcrumb(j.breadcrumb ?? []);
       setPostingGroups(j.groups ?? []);
       setFbAccounts(j.fbAccounts ?? []);
+      setEcomAccounts(j.ecomAccounts ?? []);
+      setThreadsAccounts(j.threadsAccounts ?? []);
     } catch (e: any) {
       toast.error("Gagal memuat: " + (e?.message ?? "unknown"));
     } finally { setDivLoading(false); }
@@ -682,6 +686,9 @@ export default function DriveClient() {
                 canManage={divView.canManage}
                 groups={postingGroups}
                 fbAccounts={fbAccounts}
+                ecomAccounts={ecomAccounts}
+                threadsAccounts={threadsAccounts}
+                showPosting={divFolderId === null}
                 onOpenFolder={(f) => setDivFolderId(f.id)}
                 onOpenFile={(f) => openDivFile(f)}
                 onInfo={(f) => editDivFolderInfo(f)}
@@ -1000,9 +1007,6 @@ type PostItem = { id: string; name: string; sub?: string; warn?: boolean; warnTi
 type ChannelPostings = { internal: string[]; fb: string[]; ecom: string[]; sosmed: string[] };
 type ChannelState = { id?: string; name: string; state: string; postings?: ChannelPostings };
 
-const ECOM_ITEMS: PostItem[] = [{ id: "shopee", name: "Shopee" }];
-const SOSMED_ITEMS: PostItem[] = [{ id: "threads", name: "Threads" }, { id: "x", name: "X" }, { id: "web", name: "Web" }];
-
 function workLabel(s: string): { text: string; cls: string } {
   if (s === "selesai") return { text: "Selesai dicek", cls: "text-emerald-600" };
   if (s === "dikerjakan") return { text: "Sudah dikerjakan", cls: "text-amber-600" };
@@ -1062,7 +1066,7 @@ function RowMenu({ items }: { items: { label: string; onClick: () => void; dange
   );
 }
 
-function PostingCell({ channels, items, kind, label, allowAll, canEdit, onToggle }: {
+function PostingPopout({ channels, items, kind, label, allowAll, canEdit, onToggle, title }: {
   channels: ChannelState[];
   items: PostItem[];
   kind: string;
@@ -1070,7 +1074,9 @@ function PostingCell({ channels, items, kind, label, allowAll, canEdit, onToggle
   allowAll: boolean;
   canEdit: boolean;
   onToggle: (folderId: string, itemId: string, sent: boolean, kind: string) => void;
+  title: string;
 }) {
+  const [open, setOpen] = useState(false);
   const [target, setTarget] = useState<string | null>(null);
   const [sel, setSel] = useState<Record<string, boolean>>({});
   const ready = channels.filter((c) => c.state === "selesai" && c.id);
@@ -1082,7 +1088,6 @@ function PostingCell({ channels, items, kind, label, allowAll, canEdit, onToggle
   }
 
   const isAll = target === "__all__";
-  const activeItem = items.find((i) => i.id === target);
   const targets = isAll ? items.map((i) => i.id) : (target ? [target] : []);
   const isSent = (c: ChannelState) => targets.length > 0 && targets.every((id) => postingsOf(c).includes(id));
   const pilihan = ready.filter((c) => sel[c.id!] && !isSent(c)).length;
@@ -1096,130 +1101,169 @@ function PostingCell({ channels, items, kind, label, allowAll, canEdit, onToggle
   const batalkan = (c: ChannelState) => {
     for (const id of targets) if (postingsOf(c).includes(id)) onToggle(c.id!, id, false, kind);
   };
+  const close = () => { setOpen(false); setTarget(null); setSel({}); };
 
   return (
-    <details className="group/pi inline-block" onToggle={(e) => { if (!(e.currentTarget as HTMLDetailsElement).open) { setTarget(null); setSel({}); } }}>
-      <summary className="list-none [&::-webkit-details-marker]:hidden inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-indigo-200 bg-indigo-50 text-xs font-medium text-indigo-700 hover:bg-indigo-100 cursor-pointer select-none whitespace-nowrap">
+    <>
+      <button type="button" onClick={() => setOpen(true)}
+        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-indigo-200 bg-indigo-50 text-xs font-medium text-indigo-700 hover:bg-indigo-100 cursor-pointer select-none whitespace-nowrap">
         {label}{sentCount > 0 ? ` (${sentCount})` : ""}
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="transition-transform group-open/pi:rotate-180"><path d="M6 9l6 6 6-6" /></svg>
-      </summary>
-      <div className="mt-1.5 w-64 bg-white rounded-lg border border-slate-100 shadow-sm py-1">
-        {!target ? (
-          <>
-            <p className="px-3 py-1 text-[11px] text-slate-500">Pilih tujuan:</p>
-            {items.length === 0 ? (
-              <p className="px-3 py-1.5 text-xs text-slate-400">Belum ada data.</p>
-            ) : (
-              <>
-                {allowAll && items.length > 1 && (
-                  <button onClick={() => setTarget("__all__")}
-                    className="w-full flex items-center justify-between px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 border-b border-slate-100">
-                    Semua
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#6366f1" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 18l6-6-6-6" /></svg>
-                  </button>
-                )}
-                <div className="max-h-56 overflow-y-auto">
-                  {items.map((it) => (
-                    <button key={it.id} onClick={() => setTarget(it.id)}
-                      className="w-full flex items-center justify-between gap-2 px-3 py-1.5 text-xs text-slate-700 hover:bg-indigo-50">
-                      <span className="truncate text-left min-w-0">
-                        {it.name}
-                        {it.sub && <span className="block text-[10px] text-slate-400 truncate">{it.sub}</span>}
-                      </span>
-                      <span className="flex items-center gap-1 flex-shrink-0">
-                        {it.warn && <span title={it.warnTitle ?? "Belum dirawat"} className="w-1.5 h-1.5 rounded-full bg-amber-400" />}
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 18l6-6-6-6" /></svg>
-                      </span>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9l6 6 6-6" /></svg>
+      </button>
+      {open && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={close}>
+          <div className="bg-white w-full sm:max-w-2xl sm:rounded-2xl rounded-t-2xl shadow-2xl overflow-hidden" onClick={(e) => e.stopPropagation()}>
+            <div className="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between">
+              <h3 className="text-base sm:text-lg font-bold text-slate-900">{title}</h3>
+              <button onClick={close} className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg" aria-label="Tutup">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-slate-100 max-h-[70vh] overflow-y-auto">
+              {/* 1 · Tujuan */}
+              <div className="p-3 sm:p-4">
+                <p className="text-[11px] font-bold uppercase tracking-wide text-slate-400 mb-2">1 · Pilih tujuan</p>
+                <div className="space-y-1">
+                  {allowAll && items.length > 1 && (
+                    <button type="button" onClick={() => { setTarget("__all__"); setSel({}); }}
+                      className={`w-full text-left px-3 py-2 rounded-lg text-xs font-semibold border ${isAll ? "bg-indigo-600 text-white border-indigo-600" : "bg-white text-indigo-700 border-indigo-200 hover:bg-indigo-50"}`}>
+                      Semua
                     </button>
-                  ))}
-                </div>
-              </>
-            )}
-          </>
-        ) : (
-          <>
-            <button onClick={() => { setTarget(null); setSel({}); }} className="w-full flex items-center gap-1 px-3 py-1.5 border-b border-slate-100 text-[11px] font-medium text-slate-500 hover:text-indigo-600">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
-              {isAll ? "Semua" : activeItem?.name}
-            </button>
-            {ready.map((c) => {
-              const ok = isSent(c);
-              return (
-                <label key={c.id} className="flex items-center justify-between gap-2 px-3 py-1.5 cursor-pointer hover:bg-slate-50">
-                  <span className="flex items-center gap-2 text-xs text-slate-700 truncate">
-                    {ok ? (
-                      <span className="inline-flex items-center justify-center w-4 h-4 rounded bg-emerald-100 text-emerald-600 flex-shrink-0">
-                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6L9 17l-5-5" /></svg>
-                      </span>
-                    ) : (
-                      <input type="checkbox" disabled={!canEdit} checked={!!sel[c.id!]} onChange={(e) => setSel((s) => ({ ...s, [c.id!]: e.target.checked }))} className="flex-shrink-0" />
-                    )}
-                    <span className="truncate">{c.name}</span>
-                  </span>
-                  {ok && canEdit && (
-                    <button type="button" onClick={(e) => { e.preventDefault(); batalkan(c); }} title="Batalkan" className="text-[10px] text-slate-300 hover:text-rose-500 flex-shrink-0">✕</button>
                   )}
-                </label>
-              );
-            })}
-            {canEdit && (
-              <div className="px-3 pt-1.5 mt-1 border-t border-slate-100">
-                <button type="button" onClick={kirim} disabled={pilihan === 0}
-                  className="w-full py-1.5 text-[11px] font-semibold rounded bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-40">
-                  Kirim manual{pilihan > 0 ? ` (${pilihan})` : ""}
-                </button>
-                <p className="text-[10px] text-slate-400 mt-1 text-center">Otomatis — segera hadir</p>
+                  {items.length === 0 ? (
+                    <p className="px-2 py-2 text-xs text-slate-400">Belum ada data.</p>
+                  ) : items.map((it) => {
+                    const active = target === it.id;
+                    return (
+                      <button key={it.id} type="button" onClick={() => { setTarget(it.id); setSel({}); }}
+                        className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs border ${active ? "bg-indigo-600 text-white border-indigo-600" : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"}`}>
+                        <span className="truncate text-left min-w-0">{it.name}
+                          {it.sub && <span className={`block text-[10px] truncate ${active ? "text-indigo-100" : "text-slate-400"}`}>{it.sub}</span>}
+                        </span>
+                        {it.warn && <span title={it.warnTitle ?? "Belum dirawat"} className="w-1.5 h-1.5 rounded-full bg-amber-400 flex-shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            )}
-          </>
-        )}
-      </div>
-    </details>
+              {/* 2 · Folder */}
+              <div className="p-3 sm:p-4">
+                <p className="text-[11px] font-bold uppercase tracking-wide text-slate-400 mb-2">2 · Pilih folder (ACC)</p>
+                {!target ? (
+                  <p className="px-1 py-2 text-xs text-slate-400">Pilih tujuan dulu di kiri.</p>
+                ) : (
+                  <div className="space-y-0.5">
+                    {ready.map((c) => {
+                      const ok = isSent(c);
+                      return (
+                        <label key={c.id} className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg cursor-pointer hover:bg-slate-50">
+                          <span className="flex items-center gap-2 text-xs text-slate-700 truncate">
+                            {ok ? (
+                              <span className="inline-flex items-center justify-center w-4 h-4 rounded bg-emerald-100 text-emerald-600 flex-shrink-0">
+                                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6L9 17l-5-5" /></svg>
+                              </span>
+                            ) : (
+                              <input type="checkbox" disabled={!canEdit} checked={!!sel[c.id!]} onChange={(e) => setSel((s) => ({ ...s, [c.id!]: e.target.checked }))} className="flex-shrink-0" />
+                            )}
+                            <span className="truncate">{c.name}</span>
+                          </span>
+                          {ok && canEdit && (
+                            <button type="button" onClick={(e) => { e.preventDefault(); batalkan(c); }} title="Batalkan" className="text-[10px] text-slate-300 hover:text-rose-500 flex-shrink-0">✕</button>
+                          )}
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+              {/* 3 · Cara kirim */}
+              <div className="p-3 sm:p-4">
+                <p className="text-[11px] font-bold uppercase tracking-wide text-slate-400 mb-2">3 · Cara kirim</p>
+                {!target ? (
+                  <p className="px-1 py-2 text-xs text-slate-400">—</p>
+                ) : canEdit ? (
+                  <div className="space-y-2">
+                    <button type="button" onClick={kirim} disabled={pilihan === 0}
+                      className="w-full py-2 text-xs font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-40">
+                      Manual{pilihan > 0 ? ` (${pilihan})` : ""}
+                    </button>
+                    <button type="button" disabled title="Segera hadir"
+                      className="w-full py-2 text-xs font-semibold rounded-lg bg-slate-100 text-slate-400 cursor-not-allowed">
+                      Otomatis
+                    </button>
+                    <p className="text-[10px] text-slate-400 text-center">Otomatis — segera hadir.</p>
+                  </div>
+                ) : (
+                  <p className="px-1 py-2 text-xs text-slate-400">Tidak punya akses edit.</p>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 
-function RawatAkunCell({ folderId, accounts, rawat, canEdit, onToggle }: {
+function RawatPopout({ folderId, accounts, rawat, canEdit, onToggle, title }: {
   folderId: string;
   accounts: PostItem[];
   rawat: string[];
   canEdit: boolean;
   onToggle: (folderId: string, itemId: string, sent: boolean, kind: string) => void;
+  title: string;
 }) {
+  const [open, setOpen] = useState(false);
   if (accounts.length === 0) return <span className="text-[11px] text-slate-300" title="Belum ada akun Facebook">—</span>;
   const done = rawat.length;
+  const close = () => setOpen(false);
   return (
-    <details className="group/ra inline-block">
-      <summary className="list-none [&::-webkit-details-marker]:hidden inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-violet-200 bg-violet-50 text-xs font-medium text-violet-700 hover:bg-violet-100 cursor-pointer select-none whitespace-nowrap">
+    <>
+      <button type="button" onClick={() => setOpen(true)}
+        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-violet-200 bg-violet-50 text-xs font-medium text-violet-700 hover:bg-violet-100 cursor-pointer select-none whitespace-nowrap">
         Rawat{done > 0 ? ` (${done})` : ""}
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="transition-transform group-open/ra:rotate-180"><path d="M6 9l6 6 6-6" /></svg>
-      </summary>
-      <div className="mt-1.5 w-60 bg-white rounded-lg border border-slate-100 shadow-sm py-1 max-h-72 overflow-y-auto">
-        <p className="px-3 py-1 text-[11px] text-slate-500">Klik akun = tandai dirawat (manual):</p>
-        {accounts.map((a) => {
-          const ok = rawat.includes(a.id);
-          return (
-            <div key={a.id} className="flex items-center justify-between gap-2 px-3 py-1.5 hover:bg-slate-50">
-              <span className="text-xs text-slate-700 truncate min-w-0">
-                {a.name}
-                {a.sub && <span className="block text-[10px] text-slate-400 truncate">{a.sub}</span>}
-              </span>
-              {ok ? (
-                <span className="inline-flex items-center gap-1 text-[11px] text-emerald-600 font-medium flex-shrink-0">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6L9 17l-5-5" /></svg>
-                  Dirawat
-                  {canEdit && <button onClick={() => onToggle(folderId, a.id, false, "rawat")} title="Batalkan" className="ml-1 text-slate-300 hover:text-rose-500">✕</button>}
-                </span>
-              ) : canEdit ? (
-                <button onClick={() => onToggle(folderId, a.id, true, "rawat")} className="px-2 py-0.5 text-[10px] font-semibold rounded bg-violet-600 text-white hover:bg-violet-700 flex-shrink-0">Manual</button>
-              ) : (
-                <span className="text-[11px] text-slate-400">Belum</span>
-              )}
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9l6 6 6-6" /></svg>
+      </button>
+      {open && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={close}>
+          <div className="bg-white w-full sm:max-w-md sm:rounded-2xl rounded-t-2xl shadow-2xl overflow-hidden" onClick={(e) => e.stopPropagation()}>
+            <div className="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between">
+              <h3 className="text-base sm:text-lg font-bold text-slate-900">{title}</h3>
+              <button onClick={close} className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg" aria-label="Tutup">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+              </button>
             </div>
-          );
-        })}
-        <p className="text-[10px] text-slate-400 mt-1 px-3 pt-1.5 border-t border-slate-100">Otomatis — segera hadir</p>
-      </div>
-    </details>
+            <div className="p-3 sm:p-4 max-h-[70vh] overflow-y-auto">
+              <p className="text-[11px] text-slate-500 mb-2">Klik <b>Manual</b> untuk menandai akun sudah dirawat.</p>
+              <div className="space-y-1">
+                {accounts.map((a) => {
+                  const ok = rawat.includes(a.id);
+                  return (
+                    <div key={a.id} className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg hover:bg-slate-50">
+                      <span className="text-xs text-slate-700 truncate min-w-0">{a.name}
+                        {a.sub && <span className="block text-[10px] text-slate-400 truncate">{a.sub}</span>}
+                      </span>
+                      {ok ? (
+                        <span className="inline-flex items-center gap-1 text-[11px] text-emerald-600 font-medium flex-shrink-0">
+                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6L9 17l-5-5" /></svg>
+                          Dirawat
+                          {canEdit && <button onClick={() => onToggle(folderId, a.id, false, "rawat")} title="Batalkan" className="ml-1 text-slate-300 hover:text-rose-500">✕</button>}
+                        </span>
+                      ) : canEdit ? (
+                        <button onClick={() => onToggle(folderId, a.id, true, "rawat")} className="px-2.5 py-1 text-[10px] font-semibold rounded bg-violet-600 text-white hover:bg-violet-700 flex-shrink-0">Manual</button>
+                      ) : (
+                        <span className="text-[11px] text-slate-400">Belum</span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              <p className="text-[10px] text-slate-400 mt-2 pt-2 border-t border-slate-100">Otomatis — segera hadir.</p>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -1318,7 +1362,7 @@ function ColInfo({ onClick }: { onClick: () => void }) {
   );
 }
 
-function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fbAccounts, onOpenFolder, onOpenFile, onInfo, onToggleChecklist, onTogglePosting, onAcc, onDeleteFile, onRenameFolder, onDeleteFolder, onLinkFolder, onOpenLaptop }: {
+function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fbAccounts, ecomAccounts, threadsAccounts, showPosting, onOpenFolder, onOpenFile, onInfo, onToggleChecklist, onTogglePosting, onAcc, onDeleteFile, onRenameFolder, onDeleteFolder, onLinkFolder, onOpenLaptop }: {
   folders: DriveFolder[];
   files: DriveFile[];
   loading: boolean;
@@ -1326,6 +1370,9 @@ function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fb
   canManage: boolean;
   groups: { id: string; name: string }[];
   fbAccounts: { id: string; name: string; brand: string | null }[];
+  ecomAccounts: { id: string; name: string; brand: string | null }[];
+  threadsAccounts: { id: string; name: string; brand: string | null }[];
+  showPosting: boolean;
   onOpenFolder: (f: DriveFolder) => void;
   onOpenFile: (f: DriveFile) => void;
   onInfo: (f: DriveFolder) => void;
@@ -1356,11 +1403,13 @@ function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fb
             <th className="px-4 py-3">Nama Folder</th>
             <th className="px-4 py-3 text-center w-14">Info</th>
             <th className="px-4 py-3">Status</th>
+            {showPosting && (<>
             <th className="px-4 py-3 whitespace-nowrap"><span className="inline-flex items-center gap-1">Posting Internal <ColInfo onClick={() => setInfoOpen(true)} /></span></th>
             <th className="px-4 py-3 whitespace-nowrap"><span className="inline-flex items-center gap-1">Rawat Akun <ColInfo onClick={() => setInfoOpen(true)} /></span></th>
             <th className="px-4 py-3 whitespace-nowrap"><span className="inline-flex items-center gap-1">Posting FB <ColInfo onClick={() => setInfoOpen(true)} /></span></th>
             <th className="px-4 py-3 whitespace-nowrap"><span className="inline-flex items-center gap-1">Posting Ecommerce <ColInfo onClick={() => setInfoOpen(true)} /></span></th>
             <th className="px-4 py-3 whitespace-nowrap"><span className="inline-flex items-center gap-1">Posting Sosmed <ColInfo onClick={() => setInfoOpen(true)} /></span></th>
+            </>)}
             <th className="px-4 py-3 text-right rounded-tr-2xl">Aksi</th>
           </tr>
         </thead>
@@ -1375,6 +1424,12 @@ function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fb
             const rawat = ((row as any).rawat ?? []) as string[];
             const fbItems: PostItem[] = fbAccounts.map((a) => ({ id: a.id, name: a.name, sub: a.brand ?? undefined }));
             const fbItemsWarn: PostItem[] = fbAccounts.map((a) => ({ id: a.id, name: a.name, sub: a.brand ?? undefined, warn: !rawat.includes(a.id), warnTitle: "Akun ini belum di Rawat Akun" }));
+            const ecomItems: PostItem[] = ecomAccounts.map((a) => ({ id: a.id, name: a.name }));
+            const sosmedItems: PostItem[] = [
+              ...threadsAccounts.map((a) => ({ id: a.id, name: a.name })),
+              { id: "x", name: "X" },
+              { id: "web", name: "Web" },
+            ];
             return (
               <tr key={`f-${f.id}`} className="hover:bg-slate-50/60 transition-colors align-top">
                 <td className="px-4 py-3 text-slate-500 whitespace-nowrap">{fmtTanggal(f.created_at)}</td>
@@ -1404,31 +1459,33 @@ function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fb
                     </span>
                   )}
                 </td>
+                {showPosting && (<>
                 <td className="px-4 py-3">
                   {isCampaign ? (
-                    <PostingCell channels={chs} items={groups} kind="internal" label="Posting" allowAll canEdit={canEdit} onToggle={onTogglePosting} />
+                    <PostingPopout channels={chs} items={groups} kind="internal" label="Posting" allowAll canEdit={canEdit} onToggle={onTogglePosting} title={`Posting Internal — ${f.name}`} />
                   ) : (<span className="text-[11px] text-slate-300">—</span>)}
                 </td>
                 <td className="px-4 py-3">
                   {isCampaign ? (
-                    <RawatAkunCell folderId={f.id} accounts={fbItems} rawat={rawat} canEdit={canEdit} onToggle={onTogglePosting} />
+                    <RawatPopout folderId={f.id} accounts={fbItems} rawat={rawat} canEdit={canEdit} onToggle={onTogglePosting} title={`Rawat Akun — ${f.name}`} />
                   ) : (<span className="text-[11px] text-slate-300">—</span>)}
                 </td>
                 <td className="px-4 py-3">
                   {isCampaign ? (
-                    <PostingCell channels={chs} items={fbItemsWarn} kind="fb" label="Posting" allowAll={false} canEdit={canEdit} onToggle={onTogglePosting} />
+                    <PostingPopout channels={chs} items={fbItemsWarn} kind="fb" label="Posting" allowAll={false} canEdit={canEdit} onToggle={onTogglePosting} title={`Posting FB — ${f.name}`} />
                   ) : (<span className="text-[11px] text-slate-300">—</span>)}
                 </td>
                 <td className="px-4 py-3">
                   {isCampaign ? (
-                    <PostingCell channels={chs} items={ECOM_ITEMS} kind="ecom" label="Posting" allowAll={false} canEdit={canEdit} onToggle={onTogglePosting} />
+                    <PostingPopout channels={chs} items={ecomItems} kind="ecom" label="Posting" allowAll={false} canEdit={canEdit} onToggle={onTogglePosting} title={`Posting Ecommerce — ${f.name}`} />
                   ) : (<span className="text-[11px] text-slate-300">—</span>)}
                 </td>
                 <td className="px-4 py-3">
                   {isCampaign ? (
-                    <PostingCell channels={chs} items={SOSMED_ITEMS} kind="sosmed" label="Posting" allowAll canEdit={canEdit} onToggle={onTogglePosting} />
+                    <PostingPopout channels={chs} items={sosmedItems} kind="sosmed" label="Posting" allowAll canEdit={canEdit} onToggle={onTogglePosting} title={`Posting Sosmed — ${f.name}`} />
                   ) : (<span className="text-[11px] text-slate-300">—</span>)}
                 </td>
+                </>)}
                 <td className="px-4 py-3">
                   <div className="flex items-center justify-end gap-2">
                     {!isCampaign && canEdit && (
@@ -1440,7 +1497,6 @@ function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fb
                     <RowMenu items={[
                       { label: "Buka", onClick: () => onOpenFolder(f) },
                       ...(f.linked_laptop_id ? [{ label: "Buka di Data Barang", onClick: () => onOpenLaptop(f) }] : []),
-                      ...(canManage ? [{ label: "Info / video (i)", onClick: () => onInfo(f) }] : []),
                       ...(isCampaign && canEdit ? [{ label: f.linked_laptop_id ? "Ubah Barang Terhubung" : "Hubungkan ke Barang", onClick: () => onLinkFolder(f) }] : []),
                       ...(canEdit ? [
                         { label: "Ganti nama", onClick: () => onRenameFolder(f) },
@@ -1485,11 +1541,13 @@ function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fb
                     </span>
                   )}
                 </td>
+                {showPosting && (<>
                 <td className="px-4 py-3 text-[11px] text-slate-300">—</td>
                 <td className="px-4 py-3 text-[11px] text-slate-300">—</td>
                 <td className="px-4 py-3 text-[11px] text-slate-300">—</td>
                 <td className="px-4 py-3 text-[11px] text-slate-300">—</td>
                 <td className="px-4 py-3 text-[11px] text-slate-300">—</td>
+                </>)}
                 <td className="px-4 py-3">
                   <div className="flex items-center gap-1 justify-end">
                     {!isNote && canManage && (
@@ -1518,8 +1576,8 @@ function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fb
             <li><b>Posting Internal</b> — kirim ke grup WA internal (Mitra, Reseller, dll). Kelola grup lewat tombol &ldquo;Posting Internal&rdquo; di atas.</li>
             <li><b>Rawat Akun</b> — tandai akun Facebook yang sudah dirawat (manual). Akun yang belum dirawat muncul titik kuning di Posting FB.</li>
             <li><b>Posting FB</b> — kirim ke akun Facebook (SOLIT).</li>
-            <li><b>Posting Ecommerce</b> — kirim ke Shopee.</li>
-            <li><b>Posting Sosmed</b> — kirim ke Threads / X / Web (bisa pilih &ldquo;Semua&rdquo;).</li>
+            <li><b>Posting Ecommerce</b> — kirim ke akun Shopee &amp; TOCO (toko SOLIT).</li>
+            <li><b>Posting Sosmed</b> — kirim ke akun Threads, atau X / Web (bisa pilih &ldquo;Semua&rdquo;).</li>
           </ul>
           <p className="text-[12px] text-slate-400">Posting otomatis masih dikembangkan — sekarang manual dulu.</p>
         </div>
