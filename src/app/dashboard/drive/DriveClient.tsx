@@ -1398,9 +1398,9 @@ function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fb
   return (
     <>
     <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-x-auto">
-      <table className="w-full text-sm border-collapse">
+      <table className="w-full min-w-[1120px] text-sm border-collapse [&_th]:border-r [&_th]:border-slate-100 [&_td]:border-r [&_td]:border-slate-100 [&_tr>*:last-child]:border-r-0 [&_tbody_tr:nth-child(even)]:bg-slate-50/40">
         <thead>
-          <tr className="bg-slate-50/80 text-left text-xs font-semibold text-slate-500 border-b border-slate-100">
+          <tr className="bg-slate-50/80 text-left text-[11px] font-bold uppercase tracking-wide text-slate-500 border-b-2 border-slate-200/70">
             <th className="px-4 py-3 whitespace-nowrap rounded-tl-2xl">Tanggal</th>
             <th className="px-4 py-3">Nama Folder</th>
             <th className="px-4 py-3 text-center w-14">Info</th>
@@ -1433,16 +1433,16 @@ function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fb
               { id: "web", name: "Web" },
             ];
             return (
-              <tr key={`f-${f.id}`} className="hover:bg-slate-50/60 transition-colors align-top">
+              <tr key={`f-${f.id}`} className="hover:bg-slate-50/60 transition-colors align-middle">
                 <td className="px-4 py-3 text-slate-500 whitespace-nowrap">{fmtTanggal(f.created_at)}</td>
-                <td className="px-4 py-3">
-                  <button onClick={() => onOpenFolder(f)} className="text-left group/row">
+                <td className="px-4 py-3 min-w-[300px]">
+                  <button onClick={() => onOpenFolder(f)} className="text-left group/row block w-full">
                     <span className="flex items-center gap-2 font-semibold text-slate-800 group-hover/row:text-violet-700 transition-colors">
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
-                      {f.name}
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="flex-shrink-0"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
+                      <span>{f.name}</span>
                     </span>
                     {f.linked_laptop_label && (
-                      <span className="block text-[11px] text-slate-400 mt-0.5 pl-6">Sumber Stok : {f.linked_laptop_label}</span>
+                      <span className="block text-[11px] text-slate-400 mt-0.5 pl-6 break-words">Sumber Stok : {f.linked_laptop_label}</span>
                     )}
                   </button>
                 </td>
@@ -1515,7 +1515,7 @@ function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fb
             const isNote = f.kind === "note";
             const approved = af.approval_status === "approved";
             return (
-              <tr key={`x-${f.id}`} className="hover:bg-slate-50/60 transition-colors align-top">
+              <tr key={`x-${f.id}`} className="hover:bg-slate-50/60 transition-colors align-middle">
                 <td className="px-4 py-3 text-slate-500 whitespace-nowrap">{fmtTanggal(f.created_at)}</td>
                 <td className="px-4 py-3">
                   <button onClick={() => onOpenFile(f)} className="flex items-center gap-2 text-left font-medium text-slate-800 hover:text-indigo-700 transition-colors">
