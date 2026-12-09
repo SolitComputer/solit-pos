@@ -291,7 +291,7 @@ function buildCellHtml(u: QcPrintUnit): string {
         <tr><td class="lbl">RAM</td><td class="val" colspan="3">${v(u.laptop.ram)}</td></tr>
         <tr><td class="lbl">SSD/HDD</td><td class="val" colspan="3">${v(u.laptop.storage)}</td></tr>
 
-        <tr><td class="lbl">BH/WL</td><td class="val">${t("BH WL")}</td><td class="lbl">CAS TES</td><td class="val">${t("CAS")}</td></tr>
+              <tr class="tsec"><td class="lbl">BH/WL</td><td class="val">${t("BH WL")}</td><td class="lbl">CAS TES</td><td class="val">${t("CAS")}</td></tr>
         <tr><td class="lbl">KEY TES</td><td class="val">${t("KEY")}</td><td class="lbl">TP TES</td><td class="val">${t("TP")}</td></tr>
         <tr><td class="lbl">LCD TES</td><td class="val">${t("LCD")}</td><td class="lbl">BODY TES</td><td class="val">${t("BODY")}</td></tr>
         <tr><td class="lbl">CAM TES</td><td class="val">${t("CAM")}</td><td class="lbl">SPEAKER TES</td><td class="val">${t("SPEAKER")}</td></tr>
@@ -299,9 +299,8 @@ function buildCellHtml(u: QcPrintUnit): string {
         <tr><td class="lbl">USB TES</td><td class="val">${t("USB")}</td><td class="lbl">HDMI TES</td><td class="val">${t("HDMI")}</td></tr>
         <tr><td class="lbl">FINGER TES</td><td class="val">${t("FINGER")}</td><td class="lbl">WIFI TES</td><td class="val">${t("WIFI")}</td></tr>
 
-        <tr><td class="lbl minus">MINUS</td><td class="val" colspan="3">${v(u.condition_note)}</td></tr>
-        <tr><td class="lbl">SN</td><td class="val">${v(u.serial_number)}</td><td class="lbl">NAMA</td><td class="val"></td></tr>
-        <tr><td class="lbl">DI-QC OLEH</td><td class="val" colspan="3">${v(u.qc_tested_by)}</td></tr>
+             <tr class="fsec"><td class="lbl minus">MINUS</td><td class="val" colspan="3">${v(u.condition_note)}</td></tr>
+        <tr><td class="lbl">SN</td><td class="val">${v(u.serial_number)}</td><td class="lbl">DI-QC OLEH</td><td class="val">${v(u.qc_tested_by)}</td></tr>
       </tbody>
     </table>
   </div>`;
@@ -332,14 +331,18 @@ function buildPrintDocument(units: QcPrintUnit[]): string {
   .cell { padding: 1.5mm; background:#fff; overflow: hidden; min-width: 0; min-height: 0; }
   .sheet { width:100%; height:100%; background:#fff; }
   table.qc { width:100%; height:100%; border-collapse:collapse; table-layout:fixed; background:#fff; }
-  table.qc td { border:0.35mm solid #000; padding:0.2mm 1.2mm; font-size:6.5pt; line-height:1.05; vertical-align:middle; overflow:hidden; background:#fff; }
-  td.lbl { font-weight:800; font-size:6.5pt; background:#f3f3f3; white-space:nowrap; }
+  table.qc td { border:0.3mm solid #000; padding:0.35mm 1.4mm; font-size:6.5pt; line-height:1.1; vertical-align:middle; overflow:hidden; background:#fff; }
+  td.lbl { font-weight:800; font-size:6.3pt; letter-spacing:0.2px; background:#ededed; white-space:nowrap; }
   td.val { font-weight:600; word-break:break-word; background:#fff; }
   td.minus { color:#e00000; }
-  .mk { display:block; text-align:center; font-weight:900; font-size:8pt; line-height:1; }
+  /* Garis tebal pemisah antar blok: Spesifikasi | Tes Kondisi | Footer */
+  tr.tsec td, tr.fsec td { border-top:0.7mm solid #000; }
+  /* Sel hasil tes: ✓/✗ + note SEBARIS & di tengah → baris gak ketinggian, footer gak kepotong */
+  table.qc td.val:has(.mk), table.qc td.val:has(.note) { text-align:center; }
+  .mk { font-weight:900; font-size:7.5pt; line-height:1; }
   .mk.ok { color:#0a7a28; }
   .mk.no { color:#c00000; }
-  .note { display:block; text-align:center; font-size:5pt; line-height:1.1; font-style:italic; color:#333; margin-top:0.4mm; word-break:break-word; white-space:normal; }
+  .note { font-size:4.6pt; font-style:italic; color:#444; margin-left:0.6mm; }
   @media screen {
     html, body { background:#fff; }
     body { display:flex; flex-direction:column; align-items:center; gap:14px; padding:20px; }

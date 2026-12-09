@@ -131,9 +131,10 @@ export function computeRondaSummary(
     .map((s) => {
       const w = rondaWindowFor(s);
       const inMs = ins.find((t) => t >= w.openMs && t <= w.endMs) ?? null;              // IN paling awal dlm window
-           const outMs = [...outs].reverse().find((t) => t >= w.openMs && t <= w.outEndMs) ?? null; // OUT paling akhir (termasuk grace pulang)
+      const outMs = [...outs].reverse().find((t) => t >= w.openMs && t <= w.outEndMs) ?? null; // OUT paling akhir (termasuk grace pulang)
       const checkedInAt = inMs != null ? new Date(inMs).toISOString() : null;
-      const credit = rondaCreditFromTimes(w.startMs, checkedInAt);
+      // ✅ Hadir ronda WAJIB lengkap: masuk + pulang. Lupa absen pulang → kredit 0 (tidak hadir).
+      const credit: RondaCredit = outMs != null ? rondaCreditFromTimes(w.startMs, checkedInAt) : 0;
       return {
         ronda_date: s.ronda_date,
         openTime: `${pad2(s.open_hour)}:${pad2(s.open_minute)}`,
