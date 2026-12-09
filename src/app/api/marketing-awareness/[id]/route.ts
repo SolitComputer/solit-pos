@@ -56,6 +56,10 @@ async function putHandler(req: NextRequest, ctx: any, user: AuthUser) {
         : null;
     }
 
+    if (body.merk !== undefined) {
+      payload.merk = body.merk ? String(body.merk).trim() : null;
+    }
+
     const { error } = await supabaseAdmin
       .from("marketing_awareness_reports")
       .update(payload)

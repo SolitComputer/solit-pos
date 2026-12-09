@@ -141,6 +141,8 @@ export default function AwarenessFormModal({
   const [accountId, setAccountId] = useState("");
   const [jangkauan, setJangkauan] = useState(0);
   const [tanggal, setTanggal] = useState(getYesterday());
+  const [merk, setMerk] = useState("");
+  const [merkList, setMerkList] = useState<string[]>([]);
   const [fotoFiles, setFotoFiles] = useState<File[]>([]);
   const [fotoPreviews, setFotoPreviews] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
@@ -166,6 +168,13 @@ export default function AwarenessFormModal({
       if (j.success) setAccounts(j.data);
     });
   }, [platformId, refreshKey]);
+
+  // Merk dari Data Barang (distinct)
+  useEffect(() => {
+    fetch("/api/laptops/brands").then((r) => r.json()).then((j) => {
+      if (j.success) setMerkList(j.data ?? []);
+    }).catch(() => {});
+  }, []);
 
   const addFiles = async (files: File[]) => {
     const remaining = MAX_PHOTOS - fotoFiles.length;
@@ -252,6 +261,7 @@ export default function AwarenessFormModal({
           jangkauan,
           foto_bukti_urls: urls,
           tanggal,
+          merk: merk || null,
         }),
       });
       const json = await res.json();
@@ -295,6 +305,13 @@ export default function AwarenessFormModal({
             canAdd={false}
             onAdd={() => {}}
             disabled={!platformId} />
+            
+          <SearchableSelect label="Merk (dari Data Barang)" value={merk}
+            options={merkList.map((b) => ({ id: b, name: b }))}
+            onChange={(v) => setMerk(v?.id || "")}
+            placeholder="Pilih merk..."
+            canAdd={false}
+            onAdd={() => {}} />
 
           <div>
             <label className="block text-xs font-semibold text-gray-700 mb-1.5">Jangkauan</label>

@@ -18,6 +18,7 @@ interface AwarenessRow {
   jangkauan: number;
   foto_bukti_url: string | null;
   tanggal: string;
+  merk?: string | null;
   created_at: string;
   edited_by_name?: string | null;
   edited_at?: string | null;
@@ -359,6 +360,11 @@ export default function AwarenessReport() {
                     <span className="inline-flex mt-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-gray-100 text-gray-600">
                       {row.account?.platform?.brand?.name ?? "—"}
                     </span>
+                    {row.merk && (
+                      <span className="inline-flex mt-0.5 ml-1 text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-indigo-50 text-indigo-600 border border-indigo-100">
+                        {row.merk}
+                      </span>
+                    )}
                   </div>
                   <p className="font-mono font-black text-base tabular-nums text-violet-700 shrink-0">
                     {Number(row.jangkauan).toLocaleString("id-ID")}
@@ -397,7 +403,7 @@ export default function AwarenessReport() {
 
           {/* Desktop table */}
           <div className="hidden sm:block overflow-x-auto">
-            <table className="w-full text-sm" style={{ minWidth: 820 }}>
+            <table className="w-full text-sm" style={{ minWidth: 940 }}>
               <thead>
                 <tr className="bg-gray-50/80 border-b-2 border-gray-100">
                   {[
@@ -406,6 +412,7 @@ export default function AwarenessReport() {
                     { label: "Platform", align: "left" },
                     { label: "Brand Toko", align: "left" },
                     { label: "Daftar Akun", align: "left" },
+                    { label: "Merk", align: "left" },
                     { label: "Jangkauan", align: "right" },
                     { label: "Foto", align: "center" },
                     { label: "Aksi", align: "center" },
@@ -451,6 +458,9 @@ export default function AwarenessReport() {
                           </div>
                         )}
                       </div>
+                    </td>
+                    <td className="px-3.5 py-3">
+                      <span className="text-[12px] text-gray-700">{row.merk ?? "—"}</span>
                     </td>
                     <td className="px-3.5 py-3 text-right">
                       <span className="font-mono font-bold text-[13px] tabular-nums text-violet-700">

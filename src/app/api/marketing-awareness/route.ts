@@ -34,6 +34,7 @@ async function getHandler(req: NextRequest, _ctx: any, user: AuthUser) {
         jangkauan,
         foto_bukti_url,
         tanggal,
+        merk,
         created_at,
         edited_by_name,
         edited_at,
@@ -96,6 +97,7 @@ async function postHandler(req: NextRequest, _ctx: any, user: AuthUser) {
     const account_id = String(body.account_id ?? "").trim();
     const jangkauan = Number(body.jangkauan ?? 0);
     const tanggal = String(body.tanggal ?? "").trim();
+    const merk = body.merk ? String(body.merk).trim() : null;
 
     // Support both single url (legacy) and array of urls
     let foto_bukti_url: string | null = null;
@@ -131,6 +133,7 @@ async function postHandler(req: NextRequest, _ctx: any, user: AuthUser) {
         jangkauan: Math.trunc(jangkauan),
         foto_bukti_url,
         tanggal,
+        merk,
         created_by: user.id,
       })
       .select("id")

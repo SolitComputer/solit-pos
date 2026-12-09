@@ -50,6 +50,7 @@ interface Props {
     jangkauan: number;
     foto_bukti_url: string | null;
     tanggal: string;
+    merk?: string | null;
     account: {
       name: string;
       platform: { name: string; brand: { name: string } | null } | null;
@@ -61,7 +62,15 @@ interface Props {
 
 export default function AwarenessEditModal({ row, onClose, onSuccess }: Props) {
   const [jangkauan, setJangkauan] = useState(Number(row.jangkauan));
+  const [merk, setMerk] = useState(row.merk ?? "");
+  const [brands, setBrands] = useState<string[]>([]);
   const [editReason, setEditReason] = useState("");
+
+  useEffect(() => {
+    fetch("/api/laptops/brands").then((r) => r.json()).then((j) => {
+      if (j.success) setBrands(j.data ?? []);
+    }).catch(() => {});
+  }, []);
   const existingUrls = parseFotoUrls(row.foto_bukti_url);
   const [keepUrls, setKeepUrls] = useState<string[]>(existingUrls);
   const [newFiles, setNewFiles] = useState<File[]>([]);
@@ -136,7 +145,6 @@ export default function AwarenessEditModal({ row, onClose, onSuccess }: Props) {
     setError("");
     if (!editReason.trim()) return setError("Alasan edit wajib diisi");
     if (jangkauan <= 0) return setError("Jangkauan harus > 0");
-    if (totalPhotos === 0) return setError("Minimal 1 foto bukti wajib ada");
 
     try {
       setLoading(true);
@@ -159,6 +167,7 @@ export default function AwarenessEditModal({ row, onClose, onSuccess }: Props) {
           jangkauan,
           foto_bukti_urls: allUrls,
           edit_reason: editReason.trim(),
+          merk: merk || null,
         }),
       });
       const json = await res.json();
@@ -194,6 +203,16 @@ export default function AwarenessEditModal({ row, onClose, onSuccess }: Props) {
             <label className="block text-xs font-semibold text-gray-700 mb-1.5">Jangkauan</label>
             <CurrencyInput value={jangkauan} onChange={setJangkauan} placeholder="0"
               className="w-full h-10 px-3 text-sm bg-gray-50 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-violet-500/20 focus:bg-white" />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 mb-1.5">Merk (dari Data Barang)</label>
+            <select value={merk} onChange={(e) => setMerk(e.target.value)}
+              className="w-full h-10 px-3 text-sm bg-gray-50 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-violet-500/20 focus:bg-white">
+              <option value="">— Tidak ada —</option>
+              {merk && !brands.includes(merk) && <option value={merk}>{merk}</option>}
+              {brands.map((b) => <option key={b} value={b}>{b}</option>)}
+            </select>
           </div>
 
           <div>
