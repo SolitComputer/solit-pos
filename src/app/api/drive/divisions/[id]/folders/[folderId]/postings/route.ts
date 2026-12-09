@@ -90,7 +90,8 @@ async function postHandler(req: NextRequest, ctx: any, user: AuthUser) {
             .select("work_date")
             .eq("id", rootId)
             .maybeSingle();
-          const awTanggal = campaignRow?.work_date ?? new Date().toISOString().slice(0, 10);
+                 // Tanggal Awareness = tanggal posting beneran (WIB hari ini), bukan tanggal folder Drive
+          const awTanggal = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
           // MERK: cari folder MANA PUN di rantai (campaign/channel) yang punya barang ter-link
           let awMerk: string | null = null;

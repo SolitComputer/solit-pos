@@ -78,7 +78,24 @@ export default function MerkTree({ from, to, stage = "awareness" }: { from: stri
 
   const isInterest = stage === "interest";
 
-  const { level, segs, back } = useMemo(() => {
+   const { level, segs, back } = useMemo(() => {
+    // 1 baris bisa punya banyak merk ("Acer, Asus") → dipisah koma
+    const merksOf = (r: BreakdownRow): string[] =>
+      (r.merk ? r.merk.split(",").map((s) => s.trim()).filter(Boolean) : []);
+
+    if (!merkSel) {
+      // Level 1: tiap baris dihitung ke SETIAP merk-nya; tanpa merk di-skip
+      const map = new Map<string, M>();
+      for (const r of rows) {
+        for (const mk of merksOf(r)) {
+          if (!map.has(mk)) map.set(mk, emptyM());
+          addM(map.get(mk)!, r);
+        }
+      }
+      const segs = [...map].map(([name, m]) => ({ name, m })).sort((a, b) => b.m.total - a.m.total);
+      return { level: 1 as const, segs, back: null };
+    }
+
     const groupBy = (predicate: (r: BreakdownRow) => boolean, keyOf: (r: BreakdownRow) => string) => {
       const map = new Map<string, M>();
       for (const r of rows) {
@@ -90,17 +107,13 @@ export default function MerkTree({ from, to, stage = "awareness" }: { from: stri
       return [...map].map(([name, m]) => ({ name, m })).sort((a, b) => b.m.total - a.m.total);
     };
 
-    if (!merkSel) {
-      // Funnel Merk: HANYA baris yang punya merk — "Tanpa Merk" tidak dihitung
-      return { level: 1 as const, segs: groupBy((r) => merkOf(r) !== null, (r) => merkOf(r)!), back: null };
-    }
     if (!tokoSel) {
-      return { level: 2 as const, segs: groupBy((r) => merkOf(r) === merkSel, (r) => r.brand || "—"), back: () => setMerkSel(null) };
+      return { level: 2 as const, segs: groupBy((r) => merksOf(r).includes(merkSel), (r) => r.brand || "—"), back: () => setMerkSel(null) };
     }
     return {
       level: 3 as const,
-      segs: groupBy((r) => merkOf(r) === merkSel && (r.brand || "—") === tokoSel, (r) => r.platform || "—"),
-      back: () => setTokoSel(null),
+      segs: groupBy((r) => merksOf(r).includes(merkSel) && (r.brand || "—") === tokoSel, (r) => r.platform || "—"),
+    back: () => setTokoSel(null),
     };
   }, [rows, merkSel, tokoSel]);
 

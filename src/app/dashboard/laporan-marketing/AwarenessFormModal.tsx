@@ -130,6 +130,74 @@ function SearchableSelect({
   );
 }
 
+function MerkMultiSelect({ label, selected, options, onChange }: {
+  label: string;
+  selected: string[];
+  options: string[];
+  onChange: (next: string[]) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return q ? options.filter((o) => o.toLowerCase().includes(q)) : options;
+  }, [options, search]);
+  const toggle = (val: string) => {
+    if (selected.includes(val)) onChange(selected.filter((s) => s !== val));
+    else onChange([...selected, val]);
+  };
+  return (
+    <div>
+      <label className="block text-xs font-semibold text-gray-700 mb-1.5">{label}</label>
+      <div className="relative">
+        <button type="button" onClick={() => setOpen((v) => !v)}
+          className="w-full min-h-[40px] px-3 py-2 text-sm text-left bg-gray-50 border border-gray-200 rounded-xl flex items-center justify-between gap-2 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-violet-500/20">
+          <span className="flex flex-wrap gap-1 flex-1 min-w-0">
+            {selected.length === 0 ? (
+              <span className="text-gray-400">Pilih merk (boleh lebih dari 1)...</span>
+            ) : selected.map((m) => (
+              <span key={m} className="inline-flex items-center gap-1 text-[11px] font-semibold bg-violet-100 text-violet-700 px-2 py-0.5 rounded-full">
+                {m}
+                <span onClick={(e) => { e.stopPropagation(); toggle(m); }} className="cursor-pointer hover:text-violet-900">×</span>
+              </span>
+            ))}
+          </span>
+        </button>
+        {open && (
+          <>
+            <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
+            <div className="absolute z-20 mt-1 w-full bg-white border border-gray-100 rounded-xl shadow-xl overflow-hidden">
+              <div className="p-2 border-b border-gray-100">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input autoFocus value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari..."
+                    className="w-full pl-8 pr-2 py-1.5 text-xs bg-gray-50 border border-gray-200 rounded-lg outline-none focus:border-violet-400" />
+                </div>
+              </div>
+              <div className="max-h-48 overflow-y-auto">
+                {filtered.length === 0 ? (
+                  <div className="px-3 py-4 text-center text-xs text-gray-400">Belum ada data</div>
+                ) : filtered.map((opt) => {
+                  const checked = selected.includes(opt);
+                  return (
+                    <button key={opt} type="button" onClick={() => toggle(opt)}
+                      className={`w-full text-left px-3 py-2 text-xs flex items-center gap-2 hover:bg-violet-50 ${checked ? "bg-violet-50/60 text-violet-700 font-semibold" : "text-gray-700"}`}>
+                      <span className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${checked ? "bg-violet-600 border-violet-600 text-white" : "border-gray-300"}`}>
+                        {checked && <span className="text-[10px] leading-none">✓</span>}
+                      </span>
+                      {opt}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function AwarenessFormModal({
   onClose, onSuccess, refreshKey,
 }: Props) {
@@ -141,7 +209,7 @@ export default function AwarenessFormModal({
   const [accountId, setAccountId] = useState("");
   const [jangkauan, setJangkauan] = useState(0);
   const [tanggal, setTanggal] = useState(getYesterday());
-  const [merk, setMerk] = useState("");
+   const [merks, setMerks] = useState<string[]>([]);
   const [merkList, setMerkList] = useState<string[]>([]);
   const [fotoFiles, setFotoFiles] = useState<File[]>([]);
   const [fotoPreviews, setFotoPreviews] = useState<string[]>([]);
@@ -261,7 +329,7 @@ export default function AwarenessFormModal({
           jangkauan,
           foto_bukti_urls: urls,
           tanggal,
-          merk: merk || null,
+                   merk: merks.length > 0 ? merks.join(", ") : null,
         }),
       });
       const json = await res.json();
@@ -306,12 +374,10 @@ export default function AwarenessFormModal({
             onAdd={() => {}}
             disabled={!platformId} />
             
-          <SearchableSelect label="Merk (dari Data Barang)" value={merk}
-            options={merkList.map((b) => ({ id: b, name: b }))}
-            onChange={(v) => setMerk(v?.id || "")}
-            placeholder="Pilih merk..."
-            canAdd={false}
-            onAdd={() => {}} />
+               <MerkMultiSelect label="Merk (dari Data Barang) — boleh lebih dari 1"
+            selected={merks}
+            options={merkList}
+            onChange={setMerks} />
 
           <div>
             <label className="block text-xs font-semibold text-gray-700 mb-1.5">Jangkauan</label>
