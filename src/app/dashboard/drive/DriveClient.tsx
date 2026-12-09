@@ -44,6 +44,9 @@ export default function DriveClient() {
   const [divisions, setDivisions] = useState<DriveDivision[]>([]);
   const [divView, setDivView] = useState<{ id: string; name: string; canEdit: boolean; canManage: boolean } | null>(null);
   const [divFolderId, setDivFolderId] = useState<string | null>(null);
+  const [divDate, setDivDate] = useState<string | null>(null); // YYYY-MM-DD, khusus Drive Marketing
+  const [calYear, setCalYear] = useState(() => new Date().getFullYear());
+  const [calMonth, setCalMonth] = useState(() => new Date().getMonth() + 1); // 1-12
   const [divFolders, setDivFolders] = useState<DriveFolder[]>([]);
   const [divFiles, setDivFiles] = useState<DriveFile[]>([]);
   const [divBreadcrumb, setDivBreadcrumb] = useState<Crumb[]>([]);
@@ -155,6 +158,7 @@ export default function DriveClient() {
     try {
       const qs = new URLSearchParams();
       if (divFolderId) qs.set("folderId", divFolderId);
+      else if (divDate) qs.set("date", divDate);
       const r = await fetch(`/api/drive/divisions/${divView.id}/contents?${qs.toString()}`, { cache: "no-store" });
       const j = await r.json();
       if (!j.success) { toast.error(j.message ?? "Gagal memuat"); return; }
@@ -167,12 +171,13 @@ export default function DriveClient() {
     } catch (e: any) {
       toast.error("Gagal memuat: " + (e?.message ?? "unknown"));
     } finally { setDivLoading(false); }
-  }, [divView, divFolderId]);
+  }, [divView, divFolderId, divDate]);
 
    useEffect(() => { loadDivisions(); }, [loadDivisions]);
   useEffect(() => { if (divView) loadDivContents(); }, [divView, divFolderId, loadDivContents]);
 
   const nearFull = quota && quota.max > 0 && quota.used / quota.max >= 0.9;
+  const isMarketingDiv = !!divView && /marketing/i.test(divView.name);
 
   // ── Navigasi beranda <-> drive ─────────────────────────────────────────────
   const enterDrive = (ownerId: string) => { setViewOwnerId(ownerId); setCurrentFolderId(null); setEntered(true); };
@@ -187,6 +192,7 @@ export default function DriveClient() {
   const enterDivision = (d: DriveDivision) => {
     setDivView({ id: d.id, name: d.name, canEdit: !!d.can_edit, canManage: !!d.can_manage });
     setDivFolderId(null); setDivFolders([]); setDivFiles([]); setDivBreadcrumb([]);
+    setDivDate(null); setCalYear(new Date().getFullYear()); setCalMonth(new Date().getMonth() + 1);
   };
   const goHomeFromDiv = () => {
     setDivView(null); setDivFolderId(null);
@@ -234,7 +240,7 @@ export default function DriveClient() {
     if (!divView) return;
     const r = await fetch(`/api/drive/divisions/${divView.id}/folders`, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, parentId: null, linkedLaptopId: laptop?.id ?? null, linkedLaptopLabel: laptop?.label ?? null }),
+      body: JSON.stringify({ name, parentId: null, linkedLaptopId: laptop?.id ?? null, linkedLaptopLabel: laptop?.label ?? null, workDate: divDate }),
     });
     const j = await r.json();
     if (j.success) { toast.success("Folder dibuat (+ folder channel)"); reloadDiv(); }
@@ -620,6 +626,17 @@ export default function DriveClient() {
         <input ref={fileInputRef} type="file" multiple hidden onChange={(e) => doUpload(e.target.files)} />
 
         {divView ? (
+          (isMarketingDiv && !divDate) ? (
+            <DivDateGate
+              divisionName={divView.name}
+              year={calYear}
+              month={calMonth}
+              onYear={setCalYear}
+              onMonth={setCalMonth}
+              onBack={goHomeFromDiv}
+              onPick={(d) => { setDivFolderId(null); setDivDate(d); }}
+            />
+          ) : (
           /* ───────────────── ISI DRIVE DIVISI ───────────────── */
           <>
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -667,6 +684,13 @@ export default function DriveClient() {
                 )}
               </div>
             </div>
+            {isMarketingDiv && divDate && (
+              <div className="flex items-center gap-2 text-sm bg-indigo-50/60 border border-indigo-100 rounded-xl px-3 py-2">
+                <span className="text-slate-500">Tanggal:</span>
+                <span className="font-semibold text-slate-800">{divDate.split("-").reverse().join("-")}</span>
+                <button onClick={() => setDivDate(null)} className="ml-auto text-xs font-semibold text-indigo-600 hover:underline">Ganti tanggal</button>
+              </div>
+            )}
             <input ref={divFileRef} type="file" multiple hidden onChange={(e) => doDivUpload(e.target.files)} />
             <input ref={divCamRef} type="file" accept="image/*,video/*" capture="environment" hidden onChange={(e) => doDivUpload(e.target.files)} />
 
@@ -723,6 +747,7 @@ export default function DriveClient() {
               />
             </div>
           </>
+          )
         ) : !entered ? (
           /* ───────────────── BERANDA (kartu drive) ───────────────── */
               <>
@@ -1022,6 +1047,65 @@ function fmtTanggal(iso: string | null | undefined): string {
   const m = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   return `${String(d.getDate()).padStart(2, "0")}-${m[d.getMonth()]}-${String(d.getFullYear()).slice(-2)}`;
 }
+
+function DivDateGate({ divisionName, year, month, onYear, onMonth, onBack, onPick }: {
+  divisionName: string;
+  year: number;
+  month: number;
+  onYear: (y: number) => void;
+  onMonth: (m: number) => void;
+  onBack: () => void;
+  onPick: (date: string) => void;
+}) {
+  const monthNames = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+  const dowNames = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
+  const daysInMonth = new Date(year, month, 0).getDate();
+  const today = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const prev = () => { if (month === 1) { onMonth(12); onYear(year - 1); } else onMonth(month - 1); };
+  const next = () => { if (month === 12) { onMonth(1); onYear(year + 1); } else onMonth(month + 1); };
+  return (
+    <>
+      <div className="flex items-center gap-2 min-w-0">
+        <button onClick={onBack} className="p-2 rounded-xl text-slate-500 hover:bg-violet-50 hover:text-violet-600 flex-shrink-0 transition-colors" title="Kembali" aria-label="Kembali">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
+        </button>
+        <div>
+          <p className="text-[11px] font-bold uppercase tracking-wider text-violet-500">Pilih Tanggal</p>
+          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight truncate">Drive {divisionName}</h1>
+        </div>
+      </div>
+
+      <div className="flex items-center justify-center gap-3 bg-white border border-slate-200/80 rounded-2xl px-4 py-3 shadow-sm">
+        <button onClick={prev} className="p-2 rounded-lg text-slate-500 hover:bg-slate-100" aria-label="Bulan sebelumnya">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
+        </button>
+        <span className="text-base sm:text-lg font-bold text-slate-800 min-w-[170px] text-center">{monthNames[month - 1]} {year}</span>
+        <button onClick={next} className="p-2 rounded-lg text-slate-500 hover:bg-slate-100" aria-label="Bulan berikutnya">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M9 18l6-6-6-6" /></svg>
+        </button>
+      </div>
+
+      <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-7 gap-2.5 sm:gap-3">
+        {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((d) => {
+          const date = `${year}-${pad(month)}-${pad(d)}`;
+          const isToday = today.getFullYear() === year && today.getMonth() + 1 === month && today.getDate() === d;
+          const dow = dowNames[new Date(year, month - 1, d).getDay()];
+          return (
+            <button key={d} onClick={() => onPick(date)}
+              className={`group relative flex flex-col items-center justify-center aspect-square rounded-2xl border transition-all duration-200 hover:shadow-md hover:shadow-indigo-500/10 ${isToday ? "border-indigo-400 bg-indigo-50" : "border-slate-200/80 bg-white hover:border-indigo-300 hover:bg-indigo-50/50"}`}>
+              <span className="text-[11px] font-medium text-slate-400">{dow}</span>
+              <span className="text-2xl sm:text-3xl font-bold text-slate-800 group-hover:text-indigo-700 transition-colors">{pad(d)}</span>
+              {isToday && <span className="absolute top-2 right-2 text-[8px] font-bold uppercase text-indigo-600 bg-indigo-100 rounded px-1 py-0.5">Hari ini</span>}
+            </button>
+          );
+        })}
+      </div>
+
+      <p className="text-xs text-slate-400 text-center">Data folder dipisah per tanggal. Pilih tanggal untuk masuk ke Drive {divisionName}.</p>
+    </>
+  );
+} 
 
 type PostItem = { id: string; name: string; sub?: string; warn?: boolean; warnTitle?: string };
 type ChannelPostings = { internal: string[]; fb: string[]; ecom: string[]; sosmed: string[] };

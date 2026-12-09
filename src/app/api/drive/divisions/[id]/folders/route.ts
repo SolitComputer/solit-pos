@@ -21,6 +21,8 @@ async function postHandler(req: NextRequest, ctx: any, user: AuthUser) {
     // Link barang HANYA buat folder utama (parent null); nested/channel diabaikan.
     const linkedLaptopId = !parentId && body.linkedLaptopId ? String(body.linkedLaptopId) : null;
     const linkedLaptopLabel = !parentId && body.linkedLaptopLabel ? String(body.linkedLaptopLabel) : null;
+    // Tanggal kerja HANYA utk folder utama/campaign (parent null) — dipakai Drive Marketing buat pisah per tanggal.
+    const workDate = !parentId && body.workDate ? String(body.workDate) : null;
     if (!name) return NextResponse.json({ success: false, message: "Nama folder wajib" }, { status: 400 });
 
     if (parentId) {
@@ -31,7 +33,7 @@ async function postHandler(req: NextRequest, ctx: any, user: AuthUser) {
 
     const { data: created, error } = await supabaseAdmin
       .from("drive_folders")
-      .insert({ owner_id: user.id, created_by: user.id, division_id: divisionId, parent_id: parentId, name, is_public: false, linked_laptop_id: linkedLaptopId, linked_laptop_label: linkedLaptopLabel })
+      .insert({ owner_id: user.id, created_by: user.id, division_id: divisionId, parent_id: parentId, name, is_public: false, linked_laptop_id: linkedLaptopId, linked_laptop_label: linkedLaptopLabel, work_date: workDate })
       .select("id, name")
       .single();
     if (error) {

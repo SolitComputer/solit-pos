@@ -21,6 +21,7 @@ async function getHandler(req: NextRequest, ctx: any, user: AuthUser) {
 
     const { searchParams } = new URL(req.url);
     const folderId = searchParams.get("folderId");
+    const dateParam = searchParams.get("date");
 
     let breadcrumb: { id: string; name: string }[] = [];
     let currentFolder: { id: string; name: string; info_youtube_url: string | null } | null = null;
@@ -38,6 +39,7 @@ async function getHandler(req: NextRequest, ctx: any, user: AuthUser) {
       .eq("division_id", divisionId)
       .is("deleted_at", null);
     fq = folderId ? fq.eq("parent_id", folderId) : fq.is("parent_id", null);
+    if (!folderId && dateParam) fq = fq.eq("work_date", dateParam);
     const { data: folderRows, error: fErr } = await fq.order("name", { ascending: true });
     if (fErr) throw new Error(fErr.message);
 
