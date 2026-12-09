@@ -157,16 +157,17 @@ function flattenDataBarang(folders: unknown[]): Record<string, unknown>[] {
                 serial_number: u.serial_number,
                 grade: u.grade,
                 source: u.source,
-                condition_note: folder.condition_note,
+                condition_note: u.condition_note ?? folder.condition_note,
                 purchase_price: u.purchase_price,
                 sparepart_cost: u.sparepart_cost,
                 selling_price: u.selling_price,
                 official_price: u.official_price,
                 branch: u.branch,
                 category: folder.category_name ?? folder.category,
-                condition_checks: folder.condition_checks, // level model
+                condition_checks: u.condition_checks ?? folder.condition_checks, // ⬅️ FIX: hasil Tes Kondisi QC per-unit, fallback folder
                 created_at: u.created_at,
                 qc_printed_at: u.qc_printed_at ?? null,
+                qc_tested_by: u.qc_tested_by ?? null, // ⬅️ FIX: "DI-QC OLEH" dari unit
                 laptop: {
                     laptop_name: folder.laptop_name,
                     brand: folder.brand,

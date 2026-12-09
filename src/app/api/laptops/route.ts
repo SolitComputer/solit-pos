@@ -42,8 +42,12 @@ async function handler(req: NextRequest, ctx: any, user: AuthUser) {
                  so_at,
           so_by,
           audited_at,
-          audited_by,
-          branch
+        audited_by,
+          branch,
+          condition_note,
+          condition_checks,
+          qc_tested_by,
+          qc_printed_at
         )
       `)
       .order("laptop_name", { ascending: true });
@@ -81,34 +85,39 @@ async function handler(req: NextRequest, ctx: any, user: AuthUser) {
     const privateData = canSeeHargaModal
       ? withReadyFlag
       : withReadyFlag.map((l: Record<string, any>) => ({
-          ...l,
-          laptop_units: (l.laptop_units ?? []).map((u: Record<string, any>) =>
-            stripHargaModalFromUnit(u)
-          ),
-        }));
+        ...l,
+        laptop_units: (l.laptop_units ?? []).map((u: Record<string, any>) =>
+          stripHargaModalFromUnit(u)
+        ),
+      }));
 
     const safe = canSeePrivate
       ? privateData
       : withReadyFlag.map((l: Record<string, any>) => ({
         ...l,
-       laptop_units: (l.laptop_units ?? []).map((u: Record<string, any>) => ({
-            id: u.id,
-            serial_number: u.serial_number,
-            grade: u.grade,
-            status: u.status,
-            qc_status: u.qc_status ?? null, // ⬅️ BARU: dipakai untuk badge "Sedang di QC" di Data Barang
-            selling_price: u.selling_price,
-            official_price: u.official_price,
-            is_price_complete: u.is_price_complete,
-            is_pedagang_listed: u.is_pedagang_listed,
-            msj_group_id: u.msj_group_id, // penanda sudah masuk Kelompok MSJ — dipakai filter Data Barang
-            // SO & Audit per-unit ikut dikirim ke SEMUA role (bukan data sensitif
-            // seperti harga) supaya tabel Data Barang bisa hitung progress X/Y.
-                      so_at: u.so_at ?? null,
-            so_by: u.so_by ?? null,
-            audited_at: u.audited_at ?? null,
-            audited_by: u.audited_by ?? null,
-            branch: u.branch ?? null, // ⬅️ BARU: cabang per unit (bukan sensitif)
+        laptop_units: (l.laptop_units ?? []).map((u: Record<string, any>) => ({
+          id: u.id,
+          serial_number: u.serial_number,
+          grade: u.grade,
+          status: u.status,
+          qc_status: u.qc_status ?? null, // ⬅️ BARU: dipakai untuk badge "Sedang di QC" di Data Barang
+          selling_price: u.selling_price,
+          official_price: u.official_price,
+          is_price_complete: u.is_price_complete,
+          is_pedagang_listed: u.is_pedagang_listed,
+          msj_group_id: u.msj_group_id, // penanda sudah masuk Kelompok MSJ — dipakai filter Data Barang
+          // SO & Audit per-unit ikut dikirim ke SEMUA role (bukan data sensitif
+          // seperti harga) supaya tabel Data Barang bisa hitung progress X/Y.
+          so_at: u.so_at ?? null,
+          so_by: u.so_by ?? null,
+          audited_at: u.audited_at ?? null,
+          audited_by: u.audited_by ?? null,
+           branch: u.branch ?? null, // ⬅️ BARU: cabang per unit (bukan sensitif)
+            // ⬅️ FIX: hasil QC per-unit (bukan sensitif) — biar Print QC laptop lama yang sudah di-QC gak kosong
+            condition_note: u.condition_note ?? null,
+            condition_checks: u.condition_checks ?? null,
+            qc_tested_by: u.qc_tested_by ?? null,
+            qc_printed_at: u.qc_printed_at ?? null,
           })),
       }));
 
