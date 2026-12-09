@@ -83,14 +83,7 @@ async function postHandler(req: NextRequest, ctx: any, user: AuthUser) {
           .limit(1);
 
         if (!existing || existing.length === 0) {
-                  // tanggal dari campaign (folder root)
-          const rootId = chain[chain.length - 1]?.id ?? folderId;
-          const { data: campaignRow } = await supabaseAdmin
-            .from("drive_folders")
-            .select("work_date")
-            .eq("id", rootId)
-            .maybeSingle();
-                 // Tanggal Awareness = tanggal posting beneran (WIB hari ini), bukan tanggal folder Drive
+          // Tanggal Awareness = tanggal posting beneran (WIB hari ini), bukan tanggal folder Drive
           const awTanggal = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
           // MERK: cari folder MANA PUN di rantai (campaign/channel) yang punya barang ter-link
