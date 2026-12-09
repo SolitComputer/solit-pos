@@ -8,13 +8,13 @@ async function handler(_req: NextRequest, _ctx: any, _user: AuthUser) {
   try {
     const { data, error } = await supabaseAdmin
       .from("laptops")
-      .select("merk")          // ⬅️ kalau kolom merk di tabel laptops namanya beda, ganti di sini
-      .not("merk", "is", null);
+      .select("brand")
+      .not("brand", "is", null);
     if (error) throw new Error(error.message);
 
     const set = new Set<string>();
     for (const r of (data ?? []) as any[]) {
-      const m = String(r.merk ?? "").trim();
+        const m = String(r.brand ?? "").trim();
       if (m) set.add(m);
     }
     const brands = Array.from(set).sort((a, b) => a.localeCompare(b));
