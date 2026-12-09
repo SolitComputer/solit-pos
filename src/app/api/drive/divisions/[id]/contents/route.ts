@@ -177,6 +177,14 @@ async function getHandler(req: NextRequest, ctx: any, user: AuthUser) {
       }
     }
 
+    // ── Info per kolom posting (catatan + video YouTube), per divisi ──
+    const { data: ciRows } = await supabaseAdmin
+      .from("drive_posting_column_info")
+      .select("kind, note, youtube_url")
+      .eq("division_id", divisionId);
+    const columnInfo: Record<string, { note: string | null; youtube_url: string | null }> = {};
+    for (const ci of (ciRows ?? []) as any[]) columnInfo[ci.kind] = { note: ci.note, youtube_url: ci.youtube_url };
+
     const folders = (folderRows ?? []).map((f: any) => ({
       id: f.id, owner_id: f.owner_id, parent_id: f.parent_id, name: f.name,
       is_public: f.is_public, has_pin: !!f.pin_hash,
@@ -192,7 +200,7 @@ async function getHandler(req: NextRequest, ctx: any, user: AuthUser) {
     return NextResponse.json({
       success: true,
       canEdit: acc.canEdit, canManage: acc.canManage,
-      currentFolder, breadcrumb, folders, files: fileRows ?? [], groups, fbAccounts, ecomAccounts, threadsAccounts,
+      currentFolder, breadcrumb, folders, files: fileRows ?? [], groups, fbAccounts, ecomAccounts, threadsAccounts, columnInfo,
     });
   } catch (e: any) {
     console.error("GET /api/drive/divisions/[id]/contents error:", e);

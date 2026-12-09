@@ -67,6 +67,7 @@ export default function DriveClient() {
   const [fbAccounts, setFbAccounts] = useState<{ id: string; name: string; brand: string | null }[]>([]);
   const [ecomAccounts, setEcomAccounts] = useState<{ id: string; name: string; brand: string | null }[]>([]);
   const [threadsAccounts, setThreadsAccounts] = useState<{ id: string; name: string; brand: string | null }[]>([]);
+  const [columnInfo, setColumnInfo] = useState<Record<string, { note: string | null; youtube_url: string | null }>>({});
   const [linkModal, setLinkModal] = useState<{ folderId: string; name: string; current: { id: string; label: string } | null } | null>(null);
 
   const [prompt, setPrompt] = useState<{ title: string; label: string; value: string; onSubmit: (v: string) => void } | null>(null);
@@ -162,6 +163,7 @@ export default function DriveClient() {
       setFbAccounts(j.fbAccounts ?? []);
       setEcomAccounts(j.ecomAccounts ?? []);
       setThreadsAccounts(j.threadsAccounts ?? []);
+      setColumnInfo(j.columnInfo ?? {});
     } catch (e: any) {
       toast.error("Gagal memuat: " + (e?.message ?? "unknown"));
     } finally { setDivLoading(false); }
@@ -383,6 +385,23 @@ export default function DriveClient() {
       if (!divView) return;
       const r = await fetch(`/api/drive/divisions/${divView.id}/folders/${f.id}`, {
         method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ infoYoutubeUrl: url, infoNote: note }),
+      });
+      const j = await r.json();
+      if (j.success) { toast.success("Info disimpan"); reloadDiv(); }
+      else { toast.error(j.message ?? "Gagal"); throw new Error(j.message); }
+    },
+  });
+
+  const editColumnInfo = (kind: string, label: string) => setInfoModal({
+    title: `Info — ${label}`,
+    url: columnInfo[kind]?.youtube_url ?? null,
+    note: columnInfo[kind]?.note ?? null,
+    canManage: !!divView?.canManage,
+    onSave: async ({ url, note }) => {
+      if (!divView) return;
+      const r = await fetch(`/api/drive/divisions/${divView.id}/column-info`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind, youtubeUrl: url, note }),
       });
       const j = await r.json();
       if (j.success) { toast.success("Info disimpan"); reloadDiv(); }
@@ -692,6 +711,7 @@ export default function DriveClient() {
                 onOpenFolder={(f) => setDivFolderId(f.id)}
                 onOpenFile={(f) => openDivFile(f)}
                 onInfo={(f) => editDivFolderInfo(f)}
+                onColumnInfo={editColumnInfo}
                 onToggleChecklist={toggleChecklist}
                 onTogglePosting={togglePosting}
                 onAcc={accDivFile}
@@ -1269,6 +1289,134 @@ function RawatPopout({ folderId, accounts, rawat, canEdit, onToggle, title }: {
   );
 }
 
+function PostingInternalUnified({ folders, groups, canEdit, onToggle }: {
+  folders: DriveFolder[];
+  groups: { id: string; name: string }[];
+  canEdit: boolean;
+  onToggle: (folderId: string, itemId: string, sent: boolean, kind: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [selFolders, setSelFolders] = useState<Record<string, boolean>>({});
+  const [selGroups, setSelGroups] = useState<Record<string, boolean>>({});
+
+  // Kumpulin semua channel folder yang SELESAI (ACC) dari semua campaign → label "channel - campaign"
+  const targets: { channelId: string; label: string; posted: string[] }[] = [];
+  const isWa = (name: string) => (name ?? "").trim().toLowerCase().includes("whatsapp");
+  for (const f of folders) {
+    const chs = (f as DriveFolder & { channels?: ChannelState[] | null }).channels;
+    if (!Array.isArray(chs)) continue;
+    for (const c of chs) {
+      if (c.state === "selesai" && c.id && isWa(c.name)) {
+        targets.push({ channelId: c.id, label: `${c.name} - ${f.name}`, posted: ((c.postings as any)?.internal ?? []) as string[] });
+      }
+    }
+  }
+  const totalFolders = targets.length;
+  const postedFolders = targets.filter((t) => t.posted.length > 0).length;
+
+  const chosenFolders = targets.filter((t) => selFolders[t.channelId]);
+  const chosenGroups = groups.filter((g) => selGroups[g.id]);
+  const toSend = chosenFolders.reduce((n, t) => n + chosenGroups.filter((g) => !t.posted.includes(g.id)).length, 0);
+  const toCancel = chosenFolders.reduce((n, t) => n + chosenGroups.filter((g) => t.posted.includes(g.id)).length, 0);
+
+  const kirim = () => {
+    for (const t of chosenFolders) for (const g of chosenGroups) if (!t.posted.includes(g.id)) onToggle(t.channelId, g.id, true, "internal");
+    setSelFolders({}); setSelGroups({});
+  };
+  const batalkan = () => {
+    for (const t of chosenFolders) for (const g of chosenGroups) if (t.posted.includes(g.id)) onToggle(t.channelId, g.id, false, "internal");
+    setSelFolders({}); setSelGroups({});
+  };
+  const close = () => { setOpen(false); setSelFolders({}); setSelGroups({}); };
+  const allGroupsChosen = groups.length > 0 && groups.every((g) => selGroups[g.id]);
+  const toggleAllGroups = () => {
+    if (allGroupsChosen) { setSelGroups({}); return; }
+    const m: Record<string, boolean> = {}; for (const g of groups) m[g.id] = true; setSelGroups(m);
+  };
+
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}
+        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-indigo-200 bg-indigo-50 text-xs font-medium text-indigo-700 hover:bg-indigo-100 cursor-pointer select-none whitespace-nowrap">
+        Posting Internal ({postedFolders}/{totalFolders})
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9l6 6 6-6" /></svg>
+      </button>
+      {open && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={close}>
+          <div className="bg-white w-full sm:max-w-2xl sm:rounded-2xl rounded-t-2xl shadow-2xl overflow-hidden" onClick={(e) => e.stopPropagation()}>
+            <div className="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between">
+              <h3 className="text-base sm:text-lg font-bold text-slate-900">Posting Internal</h3>
+              <button onClick={close} className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg" aria-label="Tutup">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+              </button>
+            </div>
+            {targets.length === 0 ? (
+              <div className="p-8 text-center text-sm text-slate-400">Belum ada folder channel yang <b>Selesai dicek</b> (ACC) di campaign mana pun.</div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-slate-100 max-h-[70vh] overflow-y-auto">
+                {/* 1 · Folder */}
+                <div className="p-3 sm:p-4">
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-slate-400 mb-2">1 · Pilih folder (ACC)</p>
+                  <div className="space-y-0.5 max-h-72 overflow-y-auto">
+                    {targets.map((t) => (
+                      <label key={t.channelId} className="flex items-center gap-2 px-2 py-1.5 rounded-lg cursor-pointer hover:bg-slate-50 text-xs text-slate-700">
+                        <input type="checkbox" disabled={!canEdit} checked={!!selFolders[t.channelId]} onChange={(e) => setSelFolders((s) => ({ ...s, [t.channelId]: e.target.checked }))} className="flex-shrink-0" />
+                        <span className="truncate">{t.label}</span>
+                        {t.posted.length > 0 && <span className="ml-auto text-[10px] text-emerald-600 flex-shrink-0">{t.posted.length} grup</span>}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+                {/* 2 · Grup tujuan */}
+                <div className="p-3 sm:p-4">
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-slate-400 mb-2">2 · Pilih grup tujuan</p>
+                  {groups.length === 0 ? (
+                    <p className="px-1 py-2 text-xs text-slate-400">Belum ada grup. Kelola lewat tombol "Posting Internal" di atas.</p>
+                  ) : (
+                    <div className="space-y-0.5 max-h-72 overflow-y-auto">
+                      <button type="button" onClick={toggleAllGroups} className="w-full text-left px-2 py-1.5 rounded-lg text-xs font-semibold text-indigo-700 hover:bg-indigo-50 border-b border-slate-100 mb-1">
+                        {allGroupsChosen ? "Hapus semua" : "Pilih semua"}
+                      </button>
+                      {groups.map((g) => (
+                        <label key={g.id} className="flex items-center gap-2 px-2 py-1.5 rounded-lg cursor-pointer hover:bg-slate-50 text-xs text-slate-700">
+                          <input type="checkbox" disabled={!canEdit} checked={!!selGroups[g.id]} onChange={(e) => setSelGroups((s) => ({ ...s, [g.id]: e.target.checked }))} className="flex-shrink-0" />
+                          <span className="truncate">{g.name}</span>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                {/* 3 · Kirim */}
+                <div className="p-3 sm:p-4">
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-slate-400 mb-2">3 · Cara kirim</p>
+                  {canEdit ? (
+                    <div className="space-y-2">
+                      <button type="button" onClick={kirim} disabled={toSend === 0}
+                        className="w-full py-2 text-xs font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-40">
+                        Kirim manual{toSend > 0 ? ` (${toSend})` : ""}
+                      </button>
+                      {toCancel > 0 && (
+                        <button type="button" onClick={batalkan}
+                          className="w-full py-2 text-xs font-semibold rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50">
+                          Batalkan ({toCancel})
+                        </button>
+                      )}
+                      <button type="button" disabled title="Segera hadir" className="w-full py-2 text-xs font-semibold rounded-lg bg-slate-100 text-slate-400 cursor-not-allowed">Otomatis</button>
+                      <p className="text-[10px] text-slate-400 text-center">Pilih folder + grup (boleh banyak), lalu Kirim.</p>
+                    </div>
+                  ) : (
+                    <p className="px-1 py-2 text-xs text-slate-400">Tidak punya akses edit.</p>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 function PostingGroupsModal({ divisionId, groups, canManage, onClose, onChanged }: {
   divisionId: string;
   groups: { id: string; name: string }[];
@@ -1364,7 +1512,7 @@ function ColInfo({ onClick }: { onClick: () => void }) {
   );
 }
 
-function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fbAccounts, ecomAccounts, threadsAccounts, showPosting, onOpenFolder, onOpenFile, onInfo, onToggleChecklist, onTogglePosting, onAcc, onDeleteFile, onRenameFolder, onDeleteFolder, onLinkFolder, onOpenLaptop }: {
+function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fbAccounts, ecomAccounts, threadsAccounts, showPosting, onOpenFolder, onOpenFile, onInfo, onColumnInfo, onToggleChecklist, onTogglePosting, onAcc, onDeleteFile, onRenameFolder, onDeleteFolder, onLinkFolder, onOpenLaptop }: {
   folders: DriveFolder[];
   files: DriveFile[];
   loading: boolean;
@@ -1378,6 +1526,7 @@ function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fb
   onOpenFolder: (f: DriveFolder) => void;
   onOpenFile: (f: DriveFile) => void;
   onInfo: (f: DriveFolder) => void;
+  onColumnInfo: (kind: string, label: string) => void;
   onToggleChecklist: (f: DriveFolder, done: boolean) => void;
   onTogglePosting: (folderId: string, group: string, sent: boolean, kind: string) => void;
   onAcc: (id: string, approve: boolean) => void;
@@ -1387,7 +1536,6 @@ function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fb
   onLinkFolder: (f: DriveFolder) => void;
   onOpenLaptop: (f: DriveFolder) => void;
 }) {
-  const [infoOpen, setInfoOpen] = useState(false);
   if (loading) return <div className="bg-white rounded-2xl border border-slate-200/80 p-10 text-center text-sm text-slate-500">Memuat…</div>;
   if (folders.length === 0 && files.length === 0) return (
     <div className="bg-white rounded-2xl border border-slate-200/80 p-10 sm:p-14 text-center">
@@ -1395,6 +1543,9 @@ function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fb
       {canEdit && <p className="text-xs text-slate-400 mt-1">Buat folder, atau tarik / upload file ke sini.</p>}
     </div>
   );
+  const campaignFolders = folders.filter((cf) => Array.isArray((cf as DriveFolder & { channels?: ChannelState[] | null }).channels));
+  const campaignCount = campaignFolders.length;
+  const firstCampaignId = campaignFolders[0]?.id;
   return (
     <>
     <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-x-auto">
@@ -1405,11 +1556,11 @@ function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fb
             <th className="px-4 py-3 text-center w-14">Info</th>
             <th className="px-4 py-3">Status</th>
             {showPosting && (<>
-            <th className="px-4 py-3 whitespace-nowrap"><span className="inline-flex items-center gap-1">Posting Internal <ColInfo onClick={() => setInfoOpen(true)} /></span></th>
-            <th className="px-4 py-3 whitespace-nowrap"><span className="inline-flex items-center gap-1">Rawat Akun <ColInfo onClick={() => setInfoOpen(true)} /></span></th>
-            <th className="px-4 py-3 whitespace-nowrap"><span className="inline-flex items-center gap-1">Posting FB <ColInfo onClick={() => setInfoOpen(true)} /></span></th>
-            <th className="px-4 py-3 whitespace-nowrap"><span className="inline-flex items-center gap-1">Posting Ecommerce <ColInfo onClick={() => setInfoOpen(true)} /></span></th>
-            <th className="px-4 py-3 whitespace-nowrap"><span className="inline-flex items-center gap-1">Posting Sosmed <ColInfo onClick={() => setInfoOpen(true)} /></span></th>
+            <th className="px-4 py-3 whitespace-nowrap"><span className="inline-flex items-center gap-1">Posting Internal <ColInfo onClick={() => onColumnInfo("internal", "Posting Internal")} /></span></th>
+            <th className="px-4 py-3 whitespace-nowrap"><span className="inline-flex items-center gap-1">Rawat Akun <ColInfo onClick={() => onColumnInfo("rawat", "Rawat Akun")} /></span></th>
+            <th className="px-4 py-3 whitespace-nowrap"><span className="inline-flex items-center gap-1">Posting FB <ColInfo onClick={() => onColumnInfo("fb", "Posting FB")} /></span></th>
+            <th className="px-4 py-3 whitespace-nowrap"><span className="inline-flex items-center gap-1">Posting Ecommerce <ColInfo onClick={() => onColumnInfo("ecom", "Posting Ecommerce")} /></span></th>
+            <th className="px-4 py-3 whitespace-nowrap"><span className="inline-flex items-center gap-1">Posting Sosmed <ColInfo onClick={() => onColumnInfo("sosmed", "Posting Sosmed")} /></span></th>
             </>)}
             <th className="px-4 py-3 text-right rounded-tr-2xl">Aksi</th>
           </tr>
@@ -1461,11 +1612,15 @@ function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fb
                   )}
                 </td>
                 {showPosting && (<>
-                <td className="px-4 py-3">
-                  {isCampaign ? (
-                    <PostingPopout channels={chs} items={groups} kind="internal" label="Posting" allowAll canEdit={canEdit} onToggle={onTogglePosting} title={`Posting Internal — ${f.name}`} />
-                  ) : (<span className="text-[11px] text-slate-300">—</span>)}
-                </td>
+                {isCampaign ? (
+                  f.id === firstCampaignId ? (
+                    <td rowSpan={campaignCount} className="px-4 py-3 align-middle text-center border-l-2 border-indigo-300 bg-indigo-50/20">
+                      <PostingInternalUnified folders={folders} groups={groups} canEdit={canEdit} onToggle={onTogglePosting} />
+                    </td>
+                  ) : null
+                ) : (
+                  <td className="px-4 py-3"><span className="text-[11px] text-slate-300">—</span></td>
+                )}
                 <td className="px-4 py-3">
                   {isCampaign ? (
                     <RawatPopout folderId={f.id} accounts={fbItems} rawat={rawat} canEdit={canEdit} onToggle={onTogglePosting} title={`Rawat Akun — ${f.name}`} />
@@ -1496,8 +1651,6 @@ function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fb
                       </label>
                     )}
                     <RowMenu items={[
-                      { label: "Buka", onClick: () => onOpenFolder(f) },
-                      ...(f.linked_laptop_id ? [{ label: "Buka di Data Barang", onClick: () => onOpenLaptop(f) }] : []),
                       ...(isCampaign && canEdit ? [{ label: f.linked_laptop_id ? "Ubah Barang Terhubung" : "Hubungkan ke Barang", onClick: () => onLinkFolder(f) }] : []),
                       ...(canEdit ? [
                         { label: "Ganti nama", onClick: () => onRenameFolder(f) },
@@ -1569,21 +1722,6 @@ function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fb
         </tbody>
       </table>
     </div>
-    {infoOpen && (
-      <ModalShell title="Cara pakai kolom posting" onClose={() => setInfoOpen(false)}>
-        <div className="space-y-3 text-sm text-slate-600">
-          <p>Dibuka per baris campaign. Alurnya: <b>pilih tujuan → centang channel yang sudah &ldquo;Selesai dicek&rdquo; (ACC) → Kirim manual.</b> Channel baru bisa dikirim kalau statusnya sudah ✓ selesai.</p>
-          <ul className="space-y-1.5 list-disc pl-4">
-            <li><b>Posting Internal</b> — kirim ke grup WA internal (Mitra, Reseller, dll). Kelola grup lewat tombol &ldquo;Posting Internal&rdquo; di atas.</li>
-            <li><b>Rawat Akun</b> — tandai akun Facebook yang sudah dirawat (manual). Akun yang belum dirawat muncul titik kuning di Posting FB.</li>
-            <li><b>Posting FB</b> — kirim ke akun Facebook (SOLIT).</li>
-            <li><b>Posting Ecommerce</b> — kirim ke akun Shopee &amp; TOCO (toko SOLIT).</li>
-            <li><b>Posting Sosmed</b> — kirim ke akun Threads, atau X / Web (bisa pilih &ldquo;Semua&rdquo;).</li>
-          </ul>
-          <p className="text-[12px] text-slate-400">Posting otomatis masih dikembangkan — sekarang manual dulu.</p>
-        </div>
-      </ModalShell>
-    )}
     </>
   );
 }
