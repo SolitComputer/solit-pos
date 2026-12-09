@@ -36,10 +36,15 @@ export function toRondaDateKey(iso: string): string {
   return new Date(new Date(iso).getTime() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
+/** Toleransi absen PULANG ronda setelah jam selesai. 180 mnt = 3 jam.
+ *  Contoh: selesai 06:00 → absen pulang boleh sampai 09:00. */
+export const RONDA_CHECKOUT_GRACE_MS = 180 * 60 * 1000;
+
 export type RondaWindow = {
-  openMs: number;   // absen mulai dibuka
-  startMs: number;  // batas tepat waktu (lewat ini telat)
-  endMs: number;    // absen ditutup / selesai ronda
+  openMs: number;    // absen MASUK mulai dibuka
+  startMs: number;   // batas tepat waktu (lewat ini telat)
+  endMs: number;     // jam selesai = tutup MASUK & paling awal boleh PULANG
+  outEndMs: number;  // batas akhir absen PULANG (= endMs + grace)
 };
 
 /**
@@ -57,10 +62,12 @@ export function rondaWindowFor(s: RondaScheduleRow): RondaWindow {
   const openDay = openMinOfDay > startMinOfDay ? addDaysToDateStr(s.ronda_date, -1) : s.ronda_date;
   const endDay = endMinOfDay < startMinOfDay ? addDaysToDateStr(s.ronda_date, 1) : s.ronda_date;
 
+  const endMs = Date.parse(`${endDay}T${pad2(s.scheduled_end_hour)}:${pad2(s.scheduled_end_minute)}:00+07:00`);
   return {
     openMs: Date.parse(`${openDay}T${pad2(s.open_hour)}:${pad2(s.open_minute)}:00+07:00`),
     startMs: Date.parse(`${s.ronda_date}T${pad2(s.scheduled_start_hour)}:${pad2(s.scheduled_start_minute)}:00+07:00`),
-    endMs: Date.parse(`${endDay}T${pad2(s.scheduled_end_hour)}:${pad2(s.scheduled_end_minute)}:00+07:00`),
+    endMs,
+    outEndMs: endMs + RONDA_CHECKOUT_GRACE_MS,
   };
 }
 
@@ -72,7 +79,8 @@ export function findActiveRondaSchedule(
   const now = Date.parse(nowISO);
   for (const s of schedules) {
     const w = rondaWindowFor(s);
-    if (now >= w.openMs && now <= w.endMs) return s;
+    // aktif sampai batas grace pulang, biar kartu absen pulang tetap muncul
+    if (now >= w.openMs && now <= w.outEndMs) return s;
   }
   return null;
 }
@@ -123,7 +131,7 @@ export function computeRondaSummary(
     .map((s) => {
       const w = rondaWindowFor(s);
       const inMs = ins.find((t) => t >= w.openMs && t <= w.endMs) ?? null;              // IN paling awal dlm window
-      const outMs = [...outs].reverse().find((t) => t >= w.openMs && t <= w.endMs) ?? null; // OUT paling akhir
+           const outMs = [...outs].reverse().find((t) => t >= w.openMs && t <= w.outEndMs) ?? null; // OUT paling akhir (termasuk grace pulang)
       const checkedInAt = inMs != null ? new Date(inMs).toISOString() : null;
       const credit = rondaCreditFromTimes(w.startMs, checkedInAt);
       return {

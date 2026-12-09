@@ -60,7 +60,7 @@ export async function processRondaVerification(p: ProcessRondaParams): Promise<R
 
   // 3) Tentukan arah (dalam window aktif)
   const winStartISO = new Date(win.openMs).toISOString();
-  const winEndISO = new Date(win.endMs).toISOString();
+    const winEndISO = new Date(win.outEndMs).toISOString(); // termasuk grace pulang → cek duplikat RONDA_OUT akurat
   const [{ data: rondaIn }, { data: rondaOut }] = await Promise.all([
     supabaseAdmin.from("face_verifications").select("id, created_at")
       .eq("user_id", userId).eq("status", "SUCCESS").eq("direction", "RONDA_IN")
@@ -76,8 +76,20 @@ export async function processRondaVerification(p: ProcessRondaParams): Promise<R
     return { ok: false, status: 400, code: "RONDA_DONE", message: "Kamu sudah absen masuk & pulang ronda ini." };
   }
 
+    // 3b) Validasi window per-arah:
+  //   MASUK  → cuma boleh [buka → selesai]. Lewat jam selesai = tutup.
+  //   PULANG → baru boleh DARI jam selesai s/d batas grace (selesai + 3 jam).
+  const nowMs = Date.parse(nowISO);
+  const endClock = `${String(sched.scheduled_end_hour).padStart(2, "0")}.${String(sched.scheduled_end_minute).padStart(2, "0")}`;
+  if (direction === "RONDA_IN" && nowMs > win.endMs) {
+    return { ok: false, status: 403, code: "RONDA_IN_CLOSED", message: `Absen masuk ronda sudah ditutup (batas pukul ${endClock} WIB).` };
+  }
+  if (direction === "RONDA_OUT" && nowMs < win.endMs) {
+    return { ok: false, status: 403, code: "RONDA_OUT_TOO_EARLY", message: `Absen pulang ronda baru bisa mulai pukul ${endClock} WIB.` };
+  }
+
   // 4) Telat? (hanya saat masuk) — lewat batas tepat waktu
-  const late = direction === "RONDA_IN" && Date.parse(nowISO) > win.startMs;
+  const late = direction === "RONDA_IN" && nowMs > win.startMs;
 
   // 5) Simpan
   const payload: Record<string, any> = {
