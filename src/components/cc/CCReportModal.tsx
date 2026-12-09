@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { Ban, X, RefreshCw, Trash2 } from "lucide-react";
 import { useRegisterOverlay } from "@/contexts/OverlayContext";
+import MerkSelect from "@/components/cc/MerkSelect";
 import {
   type CCReport, type CCPosting, type CCBrand,
   CC_STATUS_META, CC_PLATFORMS, PLATFORM_COLOR, platformLabel, CC_BRANDS, BRAND_META, DEFAULT_BRAND,
@@ -64,6 +65,21 @@ export default function CCReportModal({ report, canManage, onClose, onChanged }:
   const [saving, setSaving] = useState(false);
   const [brand, setBrand] = useState<CCBrand>(report.brand ?? DEFAULT_BRAND);
 
+  // ── Merk laptop yang diposting (sumber: Data Barang, dedupe laptop only) ──
+  const [merk, setMerk] = useState(report.posting_merk ?? "");
+  const [merkOptions, setMerkOptions] = useState<string[]>([]);
+  const [merkLoading, setMerkLoading] = useState(true);
+  useEffect(() => {
+    fetch("/api/cc-reports/laptop-brands")
+      .then((r) => r.json())
+      .then((d) => { if (d.success) setMerkOptions(d.brands ?? []); })
+      .catch(() => { })
+      .finally(() => setMerkLoading(false));
+  }, []);
+  // Kalau merk tersimpan tidak ada di daftar (mis. merk-nya sudah dihapus dari
+  // Data Barang), tetap tampilkan sebagai opsi biar nilainya tidak "hilang".
+  const merkChoices = merk && !merkOptions.includes(merk) ? [merk, ...merkOptions] : merkOptions;
+
   // Daftar user divisi Konten untuk dropdown Videographer / Talent / Editor.
   const [kontenUsers, setKontenUsers] = useState<{ id: string; name: string; role: string }[]>([]);
   useEffect(() => {
@@ -80,6 +96,16 @@ export default function CCReportModal({ report, canManage, onClose, onChanged }:
       await patch({ brand: b });
     } catch {
       setBrand(prev);
+    }
+  };
+
+  const changeMerk = async (m: string) => {
+    const prev = merk;
+    setMerk(m);
+    try {
+      await patch({ posting_merk: m || null });
+    } catch {
+      setMerk(prev);
     }
   };
 
@@ -206,6 +232,17 @@ export default function CCReportModal({ report, canManage, onClose, onChanged }:
                     <polyline points="6 9 12 15 18 9" />
                   </svg>
                 </div>
+
+                {/*  Merk laptop yang diposting — ambil dari Data Barang, searchable */}
+                <MerkSelect
+                  value={merk}
+                  options={merkChoices}
+                  loading={merkLoading}
+                  disabled={saving || locked}
+                  onChange={changeMerk}
+                  placeholder="Merk: —"
+                  className="flex items-center justify-between gap-1 rounded-md border border-gray-200 bg-white py-0.5 pl-2 pr-2 text-[11px] font-bold text-gray-700 outline-none transition focus:ring-2 focus:ring-gray-900/10 disabled:opacity-50"
+                />
               </div>
             </div>
             <button
@@ -502,8 +539,8 @@ function MultiPersonComboField({
           <span
             key={`${nm}-${i}`}
             className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-semibold ${isKnown(nm)
-                ? "bg-violet-50 text-violet-700 ring-1 ring-violet-200"
-                : "bg-gray-100 text-gray-600 ring-1 ring-gray-200"
+              ? "bg-violet-50 text-violet-700 ring-1 ring-violet-200"
+              : "bg-gray-100 text-gray-600 ring-1 ring-gray-200"
               }`}
           >
             {nm}
@@ -888,7 +925,7 @@ function PostingSection({
             ? "Tandai Konten Selesai "
             : "Tambah minimal 1 posting untuk menyelesaikan"}
 
-            
+
         </button>
       )}
     </div>

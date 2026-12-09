@@ -115,11 +115,13 @@ export async function POST(req: NextRequest) {
 
   const brands = normalizeBrands(body?.brands ?? body?.brand);
   const brand = brands[0]; // toko utama = toko pertama yang dipilih
-  const contentType = normalizeContentType(body?.content_type);
+   const contentType = normalizeContentType(body?.content_type);
+  // Merk laptop yang diposting — opsional, string dari daftar Data Barang.
+  const postingMerk = String(body?.posting_merk ?? "").trim() || null;
 
   const { data, error } = await supabaseAdmin
     .from("cc_reports")
-    .insert({ title, brand, brands, content_type: contentType, created_by: userId, created_by_name: userName })
+    .insert({ title, brand, brands, content_type: contentType, posting_merk: postingMerk, created_by: userId, created_by_name: userName })
     .select(SELECT)
     .single();
 

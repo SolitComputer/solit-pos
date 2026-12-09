@@ -11,6 +11,7 @@ import {
 } from "@/lib/ccReports";import { hasAnyRole, CC_REPORT_MANAGE_ROLES, CC_REPORT_DELETE_ROLES } from "@/lib/permissions";
 import type { UserRole } from "@/lib/auth";
 import CCReportModal from "@/components/cc/CCReportModal";
+import MerkSelect from "@/components/cc/MerkSelect";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import { getAuthUser } from "@/hooks/useAuthUser";
 
@@ -39,6 +40,10 @@ export default function CCLaporanPage() {
   const [title, setTitle] = useState("");
   const [newBrands, setNewBrands] = useState<CCBrand[]>([DEFAULT_BRAND]);
   const [newType, setNewType] = useState<CCContentType>(DEFAULT_CONTENT_TYPE);
+  // ── Merk laptop yang diposting (ambil dari Data Barang, dedupe) ──
+  const [newMerk, setNewMerk] = useState("");
+  const [merkOptions, setMerkOptions] = useState<string[]>([]);
+  const [merkLoading, setMerkLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [canManage, setCanManage] = useState(false);
@@ -93,6 +98,22 @@ export default function CCLaporanPage() {
     load();
   }, [load]);
 
+  // Ambil daftar MERK laptop dari Data Barang sekali saat mount.
+  // Sumber: GET /api/cc-reports/laptop-brands (sudah dedupe + laptop only).
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await fetch("/api/cc-reports/laptop-brands");
+        const json = await res.json();
+        if (json.success) setMerkOptions(json.brands ?? []);
+      } catch {
+        /* ignore */
+      } finally {
+        setMerkLoading(false);
+      }
+    })();
+  }, []);
+
   useEffect(() => {
     (async () => {
       try {
@@ -123,11 +144,12 @@ export default function CCLaporanPage() {
       const res = await fetch("/api/cc-reports", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: t, brands: newBrands, content_type: newType }),
+               body: JSON.stringify({ title: t, brands: newBrands, content_type: newType, posting_merk: newMerk || null }),
       });
       const json = await res.json();
       if (json.success) {
         setTitle("");
+        setNewMerk("");
         setPage(1);
         await load();
       } else {
@@ -225,6 +247,21 @@ export default function CCLaporanPage() {
                 </div>
               </div>
 
+              {/* Merk laptop yang diposting — ambil dari Data Barang (laptop only, dedupe) */}
+              <div className="sm:w-44">
+                <label className="text-[11px] font-bold uppercase tracking-widest text-gray-400">
+                  Merk Laptop
+                </label>
+                             <div className="mt-2">
+                  <MerkSelect
+                    value={newMerk}
+                    options={merkOptions}
+                    loading={merkLoading}
+                    onChange={setNewMerk}
+                  />
+                </div>
+              </div>
+
               {/* Brand tujuan konten — bisa pilih > 1 toko */}
               <div className="sm:w-52">
                 <label className="text-[11px] font-bold uppercase tracking-widest text-gray-400">
@@ -303,6 +340,7 @@ export default function CCLaporanPage() {
                     <th className="px-5 py-3">Judul Konten</th>
                     <th className="px-4 py-3">Brand</th>
                     <th className="px-4 py-3">Type</th>
+                    <th className="px-4 py-3">Merk</th>
                     <th className="px-4 py-3">Status</th>
                     <th className="px-4 py-3">Device</th>
                     <th className="px-4 py-3 text-center">Take</th>
@@ -318,7 +356,7 @@ export default function CCLaporanPage() {
                   {loading ? (
                     [...Array(5)].map((_, i) => (
                       <tr key={i} className="border-b border-gray-50">
-                        <td colSpan={canDelete ? 12 : 11} className="px-5 py-4">
+                        <td colSpan={canDelete ? 13 : 12} className="px-5 py-4">
                           <div className="h-4 animate-pulse rounded bg-gray-100" />
                         </td>
                       </tr>
@@ -360,9 +398,14 @@ export default function CCLaporanPage() {
                               })}
                             </span>
                           </td>
-                          <td className="px-4 py-3.5">
+                                                  <td className="px-4 py-3.5">
                             {r.content_type?.trim()
                               ? <span className="inline-block rounded-md bg-gray-100 px-2 py-0.5 text-[11px] font-bold text-gray-600 ring-1 ring-gray-200">{r.content_type}</span>
+                              : <span className="text-gray-300">—</span>}
+                          </td>
+                          <td className="px-4 py-3.5">
+                            {r.posting_merk?.trim()
+                              ? <span className="inline-block rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-bold text-indigo-700 ring-1 ring-indigo-200">{r.posting_merk}</span>
                               : <span className="text-gray-300">—</span>}
                           </td>
                           <td className="px-4 py-3.5">

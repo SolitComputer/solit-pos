@@ -24,6 +24,7 @@ const ALLOWED = new Set<string>([
   ...POSTING_FIELDS,
   "title",
   "brand",
+  "posting_merk",   // ⬅️ BARU: merk laptop yang diposting (editable dari modal)
   "needs_revision",
   "is_cancelled",
 ]);

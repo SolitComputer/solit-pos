@@ -96,6 +96,7 @@ export interface CCReport {
   brand: CCBrand;            // toko utama (badge, backward-compat, CHECK constraint)
   brands: CCBrand[] | null;  // semua toko tujuan konten ini (multi-toko)
   content_type: string | null;
+  posting_merk: string | null;   // ⬅️ BARU: merk laptop yang diposting (sumber: Data Barang)
   posting_count?: number;
   take_done: boolean;
   videographer: string | null;
