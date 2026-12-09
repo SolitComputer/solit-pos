@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { Archive, Search, User, Calendar, UserCog, ArrowLeft, Shield, AlertCircle } from "lucide-react";
+import { Archive, Search, User, Calendar, UserCog, ArrowLeft, Shield, AlertCircle, RotateCcw, UserCheck, CheckCircle2, X } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";  
 
 interface ArchivedUser {
@@ -68,6 +68,9 @@ export default function ArsipUserPage() {
     const [currentUser, setCurrentUser] = useState<any>(null);
     const [search, setSearch] = useState("");
     const [filterType, setFilterType] = useState<"all" | "karyawan" | "pkl">("all");
+    const [restoreTarget, setRestoreTarget] = useState<ArchivedUser | null>(null);
+    const [restoring, setRestoring] = useState(false);
+    const [toast, setToast] = useState<{ msg: string; type: "ok" | "err" } | null>(null);
 
     // Fetch current user info
     useEffect(() => {
@@ -142,6 +145,39 @@ export default function ArsipUserPage() {
         pkl: users.filter((u) => isPKLRole(u.role)).length,
     }), [users]);
 
+    // ── Restore user dari arsip ────────────────────────────────────────────
+    const handleRestore = async () => {
+        if (!restoreTarget) return;
+        setRestoring(true);
+        try {
+            const res = await fetch("/api/users", {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ id: restoreTarget.id, _restore: true }),
+            });
+            const data = await res.json();
+            if (data.success) {
+                // Sudah balik ke Management User → buang dari daftar arsip
+                setUsers((prev) => prev.filter((u) => u.id !== restoreTarget.id));
+                setToast({ msg: data.message ?? "User berhasil di-restore", type: "ok" });
+                setRestoreTarget(null);
+            } else {
+                setToast({ msg: data.message ?? "Gagal restore user", type: "err" });
+            }
+        } catch {
+            setToast({ msg: "Terjadi kesalahan", type: "err" });
+        } finally {
+            setRestoring(false);
+        }
+    };
+
+    // Auto-hilang toast setelah 3.5 detik
+    useEffect(() => {
+        if (!toast) return;
+        const t = setTimeout(() => setToast(null), 3500);
+        return () => clearTimeout(t);
+    }, [toast]);
+
     // ── Render — Loading ───────────────────────────────────────────────────
     if (loading && !currentUser) {
         return (
@@ -182,6 +218,51 @@ export default function ArsipUserPage() {
     // ── Render — Main Content ──────────────────────────────────────────────
     return (
         <DashboardLayout>
+            {/* TOAST */}
+            {toast && (
+                <div className={`fixed top-4 right-4 left-4 sm:left-auto sm:right-5 z-[9999] px-4 py-3 rounded-2xl shadow-2xl text-sm font-semibold flex items-center gap-3 ${toast.type === "ok" ? "bg-white text-slate-700 border border-slate-100" : "bg-white text-red-600 border border-red-100"}`}>
+                    <div className={`w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 ${toast.type === "ok" ? "bg-emerald-500" : "bg-red-500"}`}>
+                        {toast.type === "ok" ? <CheckCircle2 className="w-4 h-4 text-white" /> : <X className="w-4 h-4 text-white" />}
+                    </div>
+                    <span>{toast.msg}</span>
+                </div>
+            )}
+
+            {/* MODAL KONFIRMASI RESTORE */}
+            {restoreTarget && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+                    <div className="absolute inset-0 bg-black/50" style={{ backdropFilter: "blur(6px)" }} onClick={() => !restoring && setRestoreTarget(null)} />
+                    <div className="relative bg-white rounded-3xl shadow-2xl w-full max-w-sm p-6 sm:p-7">
+                        <div className="w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-4 bg-emerald-50 border border-emerald-100">
+                            <UserCheck className="w-8 h-8 text-emerald-600" />
+                        </div>
+                        <h3 className="font-black text-slate-800 text-center text-base mb-1">
+                            Restore {getCleanName(restoreTarget.name).clean}?
+                        </h3>
+                        <p className="text-sm text-slate-400 text-center mb-2 leading-relaxed">
+                            Akun ini dikembalikan ke Management User dengan role &amp; hak akses seperti semula, dan bisa login lagi.
+                        </p>
+                        <div className="px-3 py-2 rounded-xl mb-5 text-center text-xs font-semibold flex items-center justify-center gap-1.5 bg-amber-50 text-amber-700 border border-amber-200">
+                            <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" />
+                            User set password baru + scan wajah/sidik jari ulang saat login.
+                        </div>
+                        <div className="flex gap-2.5">
+                            <button onClick={() => setRestoreTarget(null)} disabled={restoring}
+                                className="flex-1 h-11 sm:h-10 rounded-full text-sm font-semibold disabled:opacity-50 transition-all hover:bg-slate-100 bg-gray-50 text-gray-500 border border-gray-200">
+                                Batal
+                            </button>
+                            <button onClick={handleRestore} disabled={restoring}
+                                className="flex-1 h-11 sm:h-10 rounded-full text-sm font-bold text-white disabled:opacity-50 flex items-center justify-center gap-2 transition-all active:scale-95"
+                                style={{ background: "linear-gradient(135deg, #10b981, #059669)", boxShadow: "0 4px 14px rgba(16,185,129,0.3)" }}>
+                                {restoring
+                                    ? <div className="w-4 h-4 border-2 rounded-full animate-spin" style={{ borderColor: "rgba(255,255,255,0.3)", borderTopColor: "#fff" }} />
+                                    : <><RotateCcw className="w-4 h-4" /> Ya, Restore</>}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
             <div className="p-4 md:p-6">
                 {/* HEADER */}
             <div className="max-w-7xl mx-auto mb-6">
@@ -290,6 +371,7 @@ export default function ArsipUserPage() {
                                     <th className="px-4 py-4 text-left text-[10px] font-black text-gray-400 uppercase tracking-widest">Role Lama</th>
                                     <th className="px-4 py-4 text-left text-[10px] font-black text-gray-400 uppercase tracking-widest">Tanggal Diarsipkan</th>
                                     <th className="px-4 py-4 text-left text-[10px] font-black text-gray-400 uppercase tracking-widest">Diarsipkan Oleh</th>
+                                    <th className="px-4 py-4 text-right text-[10px] font-black text-gray-400 uppercase tracking-widest">Aksi</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-gray-50">
@@ -329,6 +411,16 @@ export default function ArsipUserPage() {
                                                     {u.deleted_by ? (allUsersMap[u.deleted_by] ?? "—") : "—"}
                                                 </div>
                                             </td>
+                                            <td className="px-4 py-4 text-right">
+                                                <button
+                                                    onClick={() => setRestoreTarget(u)}
+                                                    title={`Restore ${clean}`}
+                                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 transition-all active:scale-95"
+                                                >
+                                                    <RotateCcw className="w-3.5 h-3.5" />
+                                                    Restore
+                                                </button>
+                                            </td>
                                         </tr>
                                     );
                                 })}
@@ -342,8 +434,7 @@ export default function ArsipUserPage() {
             <div className="max-w-7xl mx-auto mt-4 flex items-start gap-2 px-4 py-3 bg-slate-50 rounded-xl border border-slate-100">
                 <AlertCircle className="w-4 h-4 text-slate-400 flex-shrink-0 mt-0.5" />
                 <p className="text-[11px] text-slate-500 leading-relaxed">
-                    <b>Info:</b> User yang diarsipkan sudah <b>tidak bisa login</b> ke sistem, dan datanya tidak muncul lagi di Absensi, Laporan, dan modul aktif lainnya. Namun nama mereka <b>tetap muncul</b> di jurnal akuntansi, cashflow, invoice, dan laporan historis untuk keperluan audit. Fitur arsip ini <b>tidak bisa di-undo</b> — kalau ada user yang salah diarsipkan, hubungi programmer untuk restore manual via database.
-                </p>
+                    <b>Info:</b> User yang diarsipkan sudah <b>tidak bisa login</b> ke sistem, dan datanya tidak muncul lagi di Absensi, Laporan, dan modul aktif lainnya. Namun nama mereka <b>tetap muncul</b> di jurnal akuntansi, cashflow, invoice, dan laporan historis untuk keperluan audit. Kalau ada user yang salah diarsipkan, klik tombol <b>Restore</b> untuk mengembalikannya ke Management User — user akan set password baru &amp; scan wajah/sidik jari ulang saat login.                </p>
             </div>
             </div>
         </DashboardLayout>

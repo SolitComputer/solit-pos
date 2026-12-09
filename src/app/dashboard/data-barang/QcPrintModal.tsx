@@ -309,10 +309,10 @@ function buildCellHtml(u: QcPrintUnit): string {
 
 // Dokumen A4 penuh: tiap halaman grid 2×4 (8 lembar), sisa sel dibiarkan kosong.
 function buildPrintDocument(units: QcPrintUnit[]): string {
-    const pages = chunk(units, 8)
+    const pages = chunk(units, 6)
         .map((group) => {
             const cells = group.map((u) => `<div class="cell">${buildCellHtml(u)}</div>`).join("");
-            const empties = Array.from({ length: 8 - group.length })
+            const empties = Array.from({ length: 6 - group.length })
                 .map(() => `<div class="cell"></div>`)
                 .join("");
             return `<div class="page">${cells}${empties}</div>`;
@@ -326,7 +326,7 @@ function buildPrintDocument(units: QcPrintUnit[]): string {
   * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   html, body { margin: 0; padding: 0; background:#fff; font-family: Arial, Helvetica, sans-serif; color:#000; }
   .page { width: 297mm; height: 210mm; background:#fff; display: grid;
-    grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr 1fr 1fr;
+    grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr 1fr; gap: 20mm;
     overflow: hidden; page-break-after: always; break-after: page; }
   .page:last-child { page-break-after: auto; break-after: auto; }
   .cell { padding: 1.5mm; background:#fff; overflow: hidden; min-width: 0; min-height: 0; }
@@ -486,7 +486,7 @@ export default function QcPrintModal({ onClose }: { onClose: () => void }) {
     };
 
     const selectedCount = selected.size;
-    const pageCount = Math.ceil(selectedCount / 8);
+    const pageCount = Math.ceil(selectedCount / 6);
 
     // ── Tema: modal ikut light/dark (cabang DARK = kelas asli → dark mode identik) ──
     const isDark = useIsDark();
@@ -535,7 +535,7 @@ export default function QcPrintModal({ onClose }: { onClose: () => void }) {
                 <div className="px-5 flex-shrink-0">
                     <div className={`rounded-xl border ${banner} px-3.5 py-2.5`}>
                         <p className={`text-[11px] leading-relaxed ${bannerTxt}`}>
-                            Centang satu atau beberapa laptop. Daftar <b>urut otomatis berdasarkan SN</b>. Hasil dicetak di kertas <b>A4 dibagi 8 bagian</b> (2×4) per halaman.</p>
+                            Centang satu atau beberapa laptop. Daftar <b>urut otomatis berdasarkan SN</b>.Hasil dicetak di kertas <b>A4 dibagi 6 bagian</b> (2×3), tiap kertas berjarak 2cm.</p>
                     </div>
                 </div>
 
@@ -656,7 +656,7 @@ export default function QcPrintModal({ onClose }: { onClose: () => void }) {
                         <div className={`flex items-center gap-2 ${tPrimary} min-w-0`}>
                             <Printer className="w-5 h-5 text-indigo-300 flex-shrink-0" />
                             <div className="min-w-0">
-                                <p className="font-bold text-sm truncate">Preview Hasil QC — 8 per A4</p>
+                                <p className="font-bold text-sm truncate">Preview Hasil QC — 6 per A4</p>
                                 <p className="text-[11px] text-gray-400">{selectedCount} laptop · {pageCount} halaman A4</p>
                             </div>
                         </div>

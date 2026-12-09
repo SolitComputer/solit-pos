@@ -259,10 +259,112 @@ async function putHandler(req: NextRequest, ctx: any, currentUser: AuthUser) {
     _toggleBiometric,
     _resetBiometric,
     _toggleActive,
+    _restore,
   } = body;
 
   if (!id) {
     return NextResponse.json({ success: false, message: "ID user wajib" }, { status: 400 });
+  }
+
+  // ── Handle RESTORE user dari arsip ─────────────────────────────────────────
+  // Mengembalikan user arsip (soft-delete) ke Management User. Data identitas
+  // asli (nama/email/no WA/role/roles) diambil dari snapshot archived_meta yang
+  // disimpan saat arsip. Password lama TIDAK bisa dipulihkan (hash-nya ditimpa),
+  // jadi password_set di-reset false → user bikin password baru saat login.
+  // Akses: siapa pun yang lolos isFullAccess di atas (ADMIN/PROGRAMMER/ASISTEN_CEO).
+  if (_restore === true) {
+    const { data: target, error: fetchErr } = await supabaseAdmin
+      .from("users")
+      .select("id, name, role, roles, deleted_at, archived_meta")
+      .eq("id", id)
+      .maybeSingle();
+
+    if (fetchErr) {
+      return NextResponse.json({ success: false, message: fetchErr.message }, { status: 500 });
+    }
+    if (!target) {
+      return NextResponse.json({ success: false, message: "User tidak ditemukan" }, { status: 404 });
+    }
+    // Restore HANYA untuk user yang memang ada di arsip.
+    if (!target.deleted_at) {
+      return NextResponse.json(
+        { success: false, message: "User ini tidak ada di arsip — tidak perlu di-restore" },
+        { status: 400 }
+      );
+    }
+
+    const meta = (target.archived_meta ?? null) as {
+      name?: string; email?: string; phone_number?: string; role?: string; roles?: string[];
+    } | null;
+
+    // Nama: dari snapshot kalau ada, kalau tidak strip suffix "(Ex ...)".
+    const strippedName = target.name.replace(/\s*\((?:Ex|EX) .*?\)\s*$/, "").trim();
+    const restoredName = meta?.name ?? strippedName;
+    // Role & kontak: dari snapshot. User lama (diarsipkan sebelum fitur ini)
+    // tidak punya snapshot → role/kontak tidak bisa auto-pulih.
+    const restoredRole = meta?.role ?? "";
+    const restoredRoles = Array.isArray(meta?.roles) ? meta!.roles! : (restoredRole ? [restoredRole] : []);
+    const restoredEmail = meta?.email ?? null;
+    const restoredPhone = meta?.phone_number ?? null;
+
+    // ── Anti-duplikasi: nomor/email asli bisa saja sudah dipakai akun aktif lain
+    if (restoredPhone) {
+      const { data: dup } = await supabaseAdmin
+        .from("users").select("id")
+        .eq("phone_number", restoredPhone).is("deleted_at", null).neq("id", id)
+        .maybeSingle();
+      if (dup) {
+        return NextResponse.json(
+          { success: false, message: "Gagal restore — nomor WA user ini sudah dipakai akun aktif lain. Ubah dulu nomor akun yang bentrok." },
+          { status: 409 }
+        );
+      }
+    }
+    if (restoredEmail) {
+      const { data: dup } = await supabaseAdmin
+        .from("users").select("id")
+        .eq("email", restoredEmail).is("deleted_at", null).neq("id", id)
+        .maybeSingle();
+      if (dup) {
+        return NextResponse.json(
+          { success: false, message: "Gagal restore — email user ini sudah dipakai akun aktif lain." },
+          { status: 409 }
+        );
+      }
+    }
+
+    const restoreUpdates: Record<string, any> = {
+      name: restoredName,
+      role: restoredRole,
+      roles: restoredRoles,
+      is_active: true,
+      deleted_at: null,
+      deleted_by: null,
+      deactivated_at: null,
+      deactivated_by: null,
+      force_logout_at: null,
+      archived_meta: null,
+      // Password lama sudah ditimpa saat arsip → paksa user set password baru.
+      password_set: false,
+    };
+    // Tulis email/phone HANYA kalau snapshot-nya ada, supaya user lama tidak
+    // malah ketimpa null yang bikin login error.
+    if (restoredEmail !== null) restoreUpdates.email = restoredEmail;
+    if (restoredPhone !== null) restoreUpdates.phone_number = restoredPhone;
+
+    const { error: restoreErr } = await supabaseAdmin
+      .from("users").update(restoreUpdates).eq("id", id);
+
+    if (restoreErr) {
+      return NextResponse.json({ success: false, message: restoreErr.message }, { status: 500 });
+    }
+
+    return NextResponse.json({
+      success: true,
+      message: meta
+        ? `${restoredName} berhasil di-restore ke Management User. User set password baru saat login berikutnya.`
+        : `${restoredName} berhasil di-restore. Catatan: akun lama (sebelum fitur snapshot) — role & nomor WA perlu di-set ulang lewat Edit User.`,
+    });
   }
 
   // ── Handle force logout ────────────────────────────────────────────────────
