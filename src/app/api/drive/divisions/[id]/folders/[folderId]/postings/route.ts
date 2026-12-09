@@ -83,24 +83,35 @@ async function postHandler(req: NextRequest, ctx: any, user: AuthUser) {
           .limit(1);
 
         if (!existing || existing.length === 0) {
-          // tanggal + merk diambil dari campaign (folder root) yang ke-link ke barang
-          const rootId = chain[chain.length - 1]?.id ?? folderId;
-          const { data: campaign } = await supabaseAdmin
-            .from("drive_folders")
-            .select("work_date, linked_laptop_id")
-            .eq("id", rootId)
-            .maybeSingle();
+          // Tanggal Awareness = tanggal posting beneran (WIB hari ini), bukan tanggal folder Drive
+          const awTanggal = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
+          // MERK: cari folder MANA PUN di rantai (campaign/channel) yang punya barang ter-link
           let awMerk: string | null = null;
-          if (campaign?.linked_laptop_id) {
-            const { data: lap } = await supabaseAdmin
-              .from("laptops")
-              .select("merk") // ⬅️ samakan dgn /api/laptops/brands kalau nama kolom beda
-              .eq("id", campaign.linked_laptop_id)
-              .maybeSingle();
-            awMerk = lap?.merk ? String(lap.merk) : null;
+          const chainIds = chain.map((c: any) => c.id);
+          if (chainIds.length > 0) {
+            const { data: chainFolders } = await supabaseAdmin
+              .from("drive_folders")
+              .select("id, linked_laptop_id, linked_laptop_label")
+              .in("id", chainIds);
+            const linked = (chainFolders ?? []).find(
+              (f: any) => f.linked_laptop_id || f.linked_laptop_label
+            );
+            if (linked?.linked_laptop_id) {
+              const { data: lap } = await supabaseAdmin
+                .from("laptops")
+                .select("brand")
+                .eq("id", linked.linked_laptop_id)
+                .maybeSingle();
+              awMerk = lap?.brand ? String(lap.brand) : null;
+            }
+            // fallback: parse dari label "Nama · Merk · CPU · RAM · Storage"
+            if (!awMerk && linked?.linked_laptop_label) {
+              const parts = String(linked.linked_laptop_label)
+                .split("·").map((s: string) => s.trim()).filter(Boolean);
+              if (parts.length >= 2) awMerk = parts[1] || null;
+            }
           }
-          const awTanggal = campaign?.work_date ?? new Date().toISOString().slice(0, 10);
 
           await supabaseAdmin.from("marketing_awareness_reports").insert({
             account_id: group,
