@@ -63,6 +63,71 @@ async function postHandler(req: NextRequest, ctx: any, user: AuthUser) {
         .delete().eq("folder_id", folderId).eq("group_key", group).eq("kind", kind);
       if (error) throw new Error(error.message);
     }
+
+    // ── Sinkron ke Laporan Awareness (FB / Ecom / Sosmed yang pakai akun marketing) ──
+    // X & Web di Sosmed belum punya akun di Awareness → di-skip.
+    try {
+      const isAwarenessKind = kind === "fb" || kind === "ecom" || kind === "sosmed";
+      const usesAccount = isAwarenessKind && !["x", "web"].includes(group);
+
+      if (usesAccount && sent) {
+        // cek biar nggak dobel (biarkan jangkauan yang mungkin sudah diisi)
+        const { data: existing } = await supabaseAdmin
+          .from("marketing_awareness_reports")
+          .select("id")
+          .eq("source", "drive")
+          .eq("src_folder_id", folderId)
+          .eq("src_kind", kind)
+          .eq("account_id", group)
+          .is("deleted_at", null)
+          .limit(1);
+
+        if (!existing || existing.length === 0) {
+          // tanggal + merk diambil dari campaign (folder root) yang ke-link ke barang
+          const rootId = chain[chain.length - 1]?.id ?? folderId;
+          const { data: campaign } = await supabaseAdmin
+            .from("drive_folders")
+            .select("work_date, linked_laptop_id")
+            .eq("id", rootId)
+            .maybeSingle();
+
+          let awMerk: string | null = null;
+          if (campaign?.linked_laptop_id) {
+            const { data: lap } = await supabaseAdmin
+              .from("laptops")
+              .select("merk") // ⬅️ samakan dgn /api/laptops/brands kalau nama kolom beda
+              .eq("id", campaign.linked_laptop_id)
+              .maybeSingle();
+            awMerk = lap?.merk ? String(lap.merk) : null;
+          }
+          const awTanggal = campaign?.work_date ?? new Date().toISOString().slice(0, 10);
+
+          await supabaseAdmin.from("marketing_awareness_reports").insert({
+            account_id: group,
+            jangkauan: 0,
+            foto_bukti_url: null,
+            tanggal: awTanggal,
+            merk: awMerk,
+            source: "drive",
+            src_folder_id: folderId,
+            src_kind: kind,
+            created_by: user.id,
+          });
+        }
+      } else if (usesAccount && !sent) {
+        // batal posting → hapus baris Awareness hasil auto dari sumber yang sama
+        await supabaseAdmin.from("marketing_awareness_reports")
+          .delete()
+          .eq("source", "drive")
+          .eq("src_folder_id", folderId)
+          .eq("src_kind", kind)
+          .eq("account_id", group);
+      }
+    } catch (awErr) {
+      console.error("Sync awareness dari drive posting gagal:", awErr);
+      // posting tetap sukses walau sync awareness gagal
+    }
+
     return NextResponse.json({ success: true });
   } catch (e: any) {
     console.error("POST division postings error:", e);
