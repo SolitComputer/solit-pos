@@ -26,8 +26,21 @@ function fmtTanggalShort(dateStr: string): string {
     day: "2-digit", month: "2-digit", year: "2-digit",
   });
 }
-
+// Deteksi dark mode buat warna yang nggak enak kalau cuma di-remap globals
+function useIsDark() {
+  const [isDark, setIsDark] = useState(false);
+  useEffect(() => {
+    const el = document.documentElement;
+    const update = () => setIsDark(el.classList.contains("dark"));
+    update();
+    const obs = new MutationObserver(update);
+    obs.observe(el, { attributes: true, attributeFilter: ["class"] });
+    return () => obs.disconnect();
+  }, []);
+  return isDark;
+}
 export default function DataAnalystPage() {
+  const isDark = useIsDark();
   const [division, setDivision] = useState<DivisionKey>("marketing");
   const [period, setPeriod] = useState<"today" | "week" | "month">("month");
   // bulan spesifik yang dipilih user (format "YYYY-MM"). null = pakai preset di atas.
@@ -199,9 +212,9 @@ export default function DataAnalystPage() {
             {/* Card header */}
             <div className="px-5 sm:px-6 py-4 border-b border-gray-100">
               <h2 className="text-base font-bold text-gray-900">Marketing Funnel</h2>
-              <p className="text-xs text-gray-400 mt-0.5">
+              <p className="text-gray-400 dark:text-gray-300 mt-0.5text-gray-400 mt-0.5">
                 Atas: funnel Marketing. Bawah: funnel Merk → Toko → Platform. Klik bagian funnel untuk detail per toko/platform.
-              </p>
+              </p> 
             </div>
 
             {/* Funnel Marketing + detail di samping (muncul saat klik stage) */}
@@ -267,7 +280,7 @@ export default function DataAnalystPage() {
             </div>
 
             {/* Funnel Merk (bawah) */}
-            <div className="border-t border-gray-100 bg-gradient-to-br from-gray-50 via-indigo-50/30 to-violet-50/20">
+           <div className={`border-t border-gray-100 ${isDark ? "bg-gradient-to-br from-[#121a2e] to-[#0e1424]" : "bg-gradient-to-br from-gray-50 via-indigo-50/30 to-violet-50/20"}`}>
               <div className="p-4 sm:p-5">
                 <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
                   <div>
