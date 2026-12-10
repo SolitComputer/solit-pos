@@ -210,7 +210,8 @@ export default function AwarenessFormModal({
   const [jangkauan, setJangkauan] = useState(0);
   const [tanggal, setTanggal] = useState(getYesterday());
    const [merks, setMerks] = useState<string[]>([]);
-  const [merkList, setMerkList] = useState<string[]>([]);
+   const [merkList, setMerkList] = useState<string[]>([]);
+  const [merkJangkauan, setMerkJangkauan] = useState<Record<string, number>>({});
   const [fotoFiles, setFotoFiles] = useState<File[]>([]);
   const [fotoPreviews, setFotoPreviews] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
@@ -321,16 +322,23 @@ export default function AwarenessFormModal({
         urls.push(json.url);
       }
 
+       const payload: Record<string, unknown> = {
+        account_id: accountId,
+        foto_bukti_urls: urls,
+        tanggal,
+      };
+      if (merks.length > 0) {
+        // 1 baris per merk + jangkauan masing-masing
+        payload.merk_entries = merks.map((m) => ({ merk: m, jangkauan: Number(merkJangkauan[m] ?? 0) }));
+      } else {
+        payload.jangkauan = jangkauan;
+        payload.merk = null;
+      }
+
       const res = await fetch("/api/marketing-awareness", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          account_id: accountId,
-          jangkauan,
-          foto_bukti_urls: urls,
-          tanggal,
-                   merk: merks.length > 0 ? merks.join(", ") : null,
-        }),
+        body: JSON.stringify(payload),
       });
       const json = await res.json();
       if (!res.ok || !json.success) throw new Error(json.message || "Gagal menyimpan");
@@ -377,14 +385,41 @@ export default function AwarenessFormModal({
                <MerkMultiSelect label="Merk (dari Data Barang) — boleh lebih dari 1"
             selected={merks}
             options={merkList}
-            onChange={setMerks} />
+                  onChange={(next) => {
+              setMerks(next);
+              setMerkJangkauan((prev) => {
+                const m: Record<string, number> = {};
+                for (const k of next) m[k] = prev[k] ?? 0;
+                return m;
+              });
+            }} />
 
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1.5">Jangkauan</label>
-            <CurrencyInput value={jangkauan} onChange={setJangkauan} placeholder="0"
-              className="w-full h-10 px-3 text-sm bg-gray-50 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-violet-500/20 focus:bg-white" />
-            <p className="mt-1 text-[11px] text-gray-400">Jumlah orang yang melihat konten</p>
-          </div>
+                  {merks.length > 0 ? (
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1.5">Jangkauan per Merk</label>
+              <div className="space-y-2">
+                {merks.map((m) => (
+                  <div key={m} className="flex items-center gap-2">
+                    <span className="inline-flex items-center justify-center text-[11px] font-semibold bg-violet-100 text-violet-700 px-2 py-1 rounded-lg min-w-[88px] text-center">{m}</span>
+                    <CurrencyInput
+                      value={merkJangkauan[m] ?? 0}
+                      onChange={(v) => setMerkJangkauan((prev) => ({ ...prev, [m]: v }))}
+                      placeholder="0"
+                      className="flex-1 h-10 px-3 text-sm bg-gray-50 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-violet-500/20 focus:bg-white"
+                    />
+                  </div>
+                ))}
+              </div>
+              <p className="mt-1 text-[11px] text-gray-400">Isi jangkauan tiap merk. Tiap merk disimpan jadi baris sendiri di laporan.</p>
+            </div>
+          ) : (
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1.5">Jangkauan</label>
+              <CurrencyInput value={jangkauan} onChange={setJangkauan} placeholder="0"
+                className="w-full h-10 px-3 text-sm bg-gray-50 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-violet-500/20 focus:bg-white" />
+              <p className="mt-1 text-[11px] text-gray-400">Jumlah orang yang melihat konten</p>
+            </div>
+          )}
 
           <div>
             <label className="block text-xs font-semibold text-gray-700 mb-1.5">Tanggal</label>

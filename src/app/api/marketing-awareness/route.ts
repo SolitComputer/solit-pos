@@ -34,7 +34,9 @@ async function getHandler(req: NextRequest, _ctx: any, user: AuthUser) {
         jangkauan,
         foto_bukti_url,
         tanggal,
-        merk,
+          merk,
+        source,
+        created_by,
         created_at,
         edited_by_name,
         edited_at,
@@ -64,15 +66,31 @@ async function getHandler(req: NextRequest, _ctx: any, user: AuthUser) {
 
     if (error) throw new Error(error.message);
 
-    const totalJangkauan = (data ?? []).reduce(
+       // Req 6: resolve nama penginput (created_by → users.name). Kalau gagal, biarin kosong.
+    let rows = (data ?? []) as any[];
+    try {
+      const ids = Array.from(new Set(rows.map((r) => r.created_by).filter(Boolean)));
+      if (ids.length > 0) {
+        const { data: users } = await supabaseAdmin
+          .from("users")
+          .select("id, name")
+          .in("id", ids);
+        const nameById = new Map((users ?? []).map((u: any) => [u.id, u.name]));
+        rows = rows.map((r) => ({ ...r, created_by_name: nameById.get(r.created_by) ?? null }));
+      }
+    } catch (e) {
+      console.error("resolve created_by_name gagal:", e);
+    }
+
+    const totalJangkauan = rows.reduce(
       (s: number, r: any) => s + Number(r.jangkauan ?? 0),
       0
     );
 
     return NextResponse.json({
       success: true,
-      data: data ?? [],
-      summary: { totalJangkauan, totalReports: (data ?? []).length },
+      data: rows,
+      summary: { totalJangkauan, totalReports: rows.length },
     });
   } catch (error: any) {
     console.error("GET /api/marketing-awareness error:", error);
@@ -95,9 +113,7 @@ async function postHandler(req: NextRequest, _ctx: any, user: AuthUser) {
 
     const body = await req.json();
     const account_id = String(body.account_id ?? "").trim();
-    const jangkauan = Number(body.jangkauan ?? 0);
-    const tanggal = String(body.tanggal ?? "").trim();
-    const merk = body.merk ? String(body.merk).trim() : null;
+       const tanggal = String(body.tanggal ?? "").trim();
 
     // Support both single url (legacy) and array of urls
     let foto_bukti_url: string | null = null;
@@ -119,25 +135,51 @@ async function postHandler(req: NextRequest, _ctx: any, user: AuthUser) {
         { status: 400 }
       );
     }
-    if (!Number.isFinite(jangkauan) || jangkauan < 0) {
-      return NextResponse.json(
-        { success: false, message: "Jangkauan harus angka >= 0" },
-        { status: 400 }
-      );
+      // Req 5: jangkauan per-merk → 1 baris per merk. Fallback: single (tanpa merk / legacy / auto-Drive).
+    type Row = { merk: string | null; jangkauan: number };
+    let insertRows: Row[];
+    if (Array.isArray(body.merk_entries) && body.merk_entries.length > 0) {
+      insertRows = (body.merk_entries as any[])
+        .map((e) => ({
+          merk: e?.merk ? String(e.merk).trim() : null,
+          jangkauan: Math.trunc(Number(e?.jangkauan ?? 0)),
+        }))
+        .filter((e) => !!e.merk);
+      if (insertRows.length === 0) {
+        return NextResponse.json(
+          { success: false, message: "Merk tidak valid" },
+          { status: 400 }
+        );
+      }
+    } else {
+      insertRows = [{
+        merk: body.merk ? String(body.merk).trim() : null,
+        jangkauan: Math.trunc(Number(body.jangkauan ?? 0)),
+      }];
     }
+
+    for (const r of insertRows) {
+      if (!Number.isFinite(r.jangkauan) || r.jangkauan < 0) {
+        return NextResponse.json(
+          { success: false, message: "Jangkauan harus angka >= 0" },
+          { status: 400 }
+        );
+      }
+    }
+
+    const payload = insertRows.map((r) => ({
+      account_id,
+      jangkauan: r.jangkauan,
+      foto_bukti_url,
+      tanggal,
+      merk: r.merk,
+      created_by: user.id,
+    }));
 
     const { data, error } = await supabaseAdmin
       .from("marketing_awareness_reports")
-      .insert({
-        account_id,
-        jangkauan: Math.trunc(jangkauan),
-        foto_bukti_url,
-        tanggal,
-        merk,
-        created_by: user.id,
-      })
-      .select("id")
-      .single();
+      .insert(payload)
+      .select("id");
 
     if (error) throw new Error(error.message);
     return NextResponse.json({ success: true, data }, { status: 201 });
