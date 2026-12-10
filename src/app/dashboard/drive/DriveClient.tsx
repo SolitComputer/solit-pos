@@ -1185,8 +1185,13 @@ function PostingPopout({ channels, items, kind, label, allowAll, canEdit, onTogg
   const [sel, setSel] = useState<Record<string, boolean>>({});
   const ready = channels.filter((c) => c.state === "selesai" && c.id);
   const postingsOf = (c: ChannelState) => (((c.postings as any)?.[kind]) ?? []) as string[];
-  const total = channels.length;                                                // total folder channel (sama kaya Status)
-  const postedCount = channels.filter((c) => postingsOf(c).length > 0).length;  // channel yang sudah diposting
+  // Hitung PER-AKUN (tujuan), bukan per-folder-channel:
+  // total       = jumlah akun/tujuan (FB = semua akun FB, Ecom = semua toko, Sosmed = semua akun sosmed)
+  // postedCount = akun yang sudah diposting ke minimal 1 folder (ACC)
+  const total = items.length;
+  const postedItemIds = new Set<string>();
+  for (const c of channels) for (const id of postingsOf(c)) postedItemIds.add(id);
+  const postedCount = items.filter((it) => postedItemIds.has(it.id)).length;
 
   if (ready.length === 0) {
     return <span className="text-[11px] text-slate-300" title="Belum ada channel yang selesai di-ACC">—</span>;
@@ -1442,13 +1447,33 @@ function PostingInternalUnified({ folders, groups, canEdit, onToggle }: {
                 <div className="p-3 sm:p-4">
                   <p className="text-[11px] font-bold uppercase tracking-wide text-slate-400 mb-2">1 · Pilih folder (ACC)</p>
                   <div className="space-y-0.5 max-h-72 overflow-y-auto">
-                    {targets.map((t) => (
-                      <label key={t.channelId} className="flex items-center gap-2 px-2 py-1.5 rounded-lg cursor-pointer hover:bg-slate-50 text-xs text-slate-700">
-                        <input type="checkbox" disabled={!canEdit} checked={!!selFolders[t.channelId]} onChange={(e) => setSelFolders((s) => ({ ...s, [t.channelId]: e.target.checked }))} className="flex-shrink-0" />
-                        <span className="truncate">{t.label}</span>
-                        {t.posted.length > 0 && <span className="ml-auto text-[10px] text-emerald-600 flex-shrink-0">{t.posted.length} grup</span>}
-                      </label>
-                    ))}
+                                   {targets.map((t) => {
+                      // Req 1 & 2: tampilkan NAMA grup yang sudah dikirim + centang kalau sudah terkirim
+                      const postedNames = t.posted
+                        .map((id) => groups.find((g) => g.id === id)?.name)
+                        .filter((n): n is string => !!n);
+                      const sent = postedNames.length > 0;
+                      return (
+                        <label key={t.channelId} className="flex items-start gap-2 px-2 py-1.5 rounded-lg cursor-pointer hover:bg-slate-50 text-xs text-slate-700">
+                          <input type="checkbox" disabled={!canEdit} checked={!!selFolders[t.channelId]} onChange={(e) => setSelFolders((s) => ({ ...s, [t.channelId]: e.target.checked }))} className="flex-shrink-0 mt-0.5" />
+                          <span className="min-w-0 flex-1">
+                            <span className="flex items-center gap-1">
+                              {sent && (
+                                <span className="inline-flex items-center justify-center w-3.5 h-3.5 rounded bg-emerald-100 text-emerald-600 flex-shrink-0" title="Sudah terkirim">
+                                  <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6L9 17l-5-5" /></svg>
+                                </span>
+                              )}
+                              <span className="truncate">{t.label}</span>
+                            </span>
+                            {sent && (
+                              <span className="block text-[10px] text-emerald-600 mt-0.5 leading-snug" title={postedNames.join(", ")}>
+                                Terkirim ke: {postedNames.join(", ")}
+                              </span>
+                            )}
+                          </span>
+                        </label>
+                      );
+                    })}
                   </div>
                 </div>
                 {/* 2 · Grup tujuan */}
