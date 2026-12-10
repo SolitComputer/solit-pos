@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Loader2, AlertTriangle, ChevronRight, ChevronLeft } from "lucide-react";
+import { Loader2, AlertTriangle, ChevronRight, ChevronLeft, Store, Globe, X } from "lucide-react";
+import AwarenessTree from "./AwarenessTree";
 
 interface BreakdownRow {
   merk?: string | null;
@@ -18,7 +19,7 @@ const fmt = (n: number) => Number(n).toLocaleString("id-ID");
 const merksOf = (r: BreakdownRow): string[] =>
   r.merk ? r.merk.split(",").map((s) => s.trim()).filter(Boolean) : [];
 
-// ── Bentuk segitiga: sama persis dengan Marketing Funnel ──────────────────────
+// ── Bentuk segitiga (sama persis dengan Marketing Funnel) ─────────────────────
 function roundedPolygonPath(pts: [number, number][], r: number): string {
   const n = pts.length;
   let d = "";
@@ -108,7 +109,7 @@ export default function MerkTree({ from, to }: { from: string; to: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [merkSel, setMerkSel] = useState<string | null>(null);
-  const [tokoSel, setTokoSel] = useState<string | null>(null);
+  const [view, setView] = useState<"toko" | "platform">("toko");
 
   useEffect(() => {
     (async () => {
@@ -122,7 +123,6 @@ export default function MerkTree({ from, to }: { from: string; to: string }) {
           if (to) p.set("to", to);
           return `/api/data-analyst/funnel-breakdown?${p}`;
         };
-        // Ambil Awareness + Interest sekaligus (buat 2 tahap teratas tiap segitiga)
         const [aw, inr] = await Promise.all([
           fetch(url("awareness"), { cache: "no-store" }).then((r) => r.json()),
           fetch(url("interest"), { cache: "no-store" }).then((r) => r.json()),
@@ -138,80 +138,69 @@ export default function MerkTree({ from, to }: { from: string; to: string }) {
     })();
   }, [from, to]);
 
-  useEffect(() => { setMerkSel(null); setTokoSel(null); }, [from, to]);
+  useEffect(() => { setMerkSel(null); }, [from, to]);
 
-  const { level, items, back } = useMemo(() => {
-    const sumBy = (
-      keysOf: (r: BreakdownRow) => string[],
-      pred: (r: BreakdownRow) => boolean
-    ): Item[] => {
-      const aw = new Map<string, number>();
-      const inr = new Map<string, number>();
-      for (const r of awRows) if (pred(r)) for (const k of keysOf(r)) aw.set(k, (aw.get(k) ?? 0) + r.total);
-      for (const r of inRows) if (pred(r)) for (const k of keysOf(r)) inr.set(k, (inr.get(k) ?? 0) + r.total);
-      const keys = new Set<string>([...aw.keys(), ...inr.keys()]);
-      return [...keys]
-        .map((name) => ({ name, awareness: aw.get(name) ?? 0, interest: inr.get(name) ?? 0, decision: 0, action: 0 }))
-        .sort((a, b) => b.awareness - a.awareness || b.interest - a.interest);
-    };
+  const merkItems = useMemo<Item[]>(() => {
+    const aw = new Map<string, number>();
+    const inr = new Map<string, number>();
+    for (const r of awRows) for (const k of merksOf(r)) aw.set(k, (aw.get(k) ?? 0) + r.total);
+    for (const r of inRows) for (const k of merksOf(r)) inr.set(k, (inr.get(k) ?? 0) + r.total);
+    const keys = new Set<string>([...aw.keys(), ...inr.keys()]);
+    return [...keys]
+      .map((name) => ({ name, awareness: aw.get(name) ?? 0, interest: inr.get(name) ?? 0, decision: 0, action: 0 }))
+      .sort((a, b) => b.awareness - a.awareness || b.interest - a.interest);
+  }, [awRows, inRows]);
 
-    if (!merkSel) {
-      // Level 1: per merk (1 baris bisa banyak merk → di-split; tanpa merk di-skip otomatis)
-      return { level: 1 as const, items: sumBy(merksOf, () => true), back: null };
-    }
-    if (!tokoSel) {
-      // Level 2: Toko di dalam merk terpilih
-      return {
-        level: 2 as const,
-        items: sumBy((r) => [r.brand || "—"], (r) => merksOf(r).includes(merkSel)),
-        back: () => setMerkSel(null),
-      };
-    }
-    // Level 3: Platform di dalam merk + toko terpilih
-    return {
-      level: 3 as const,
-      items: sumBy((r) => [r.platform || "—"], (r) => merksOf(r).includes(merkSel) && (r.brand || "—") === tokoSel),
-      back: () => setTokoSel(null),
-    };
-  }, [awRows, inRows, merkSel, tokoSel]);
+  const selected = merkItems.find((m) => m.name === merkSel) ?? null;
 
   if (loading) return <div className="flex items-center justify-center py-12"><Loader2 className="w-5 h-5 animate-spin text-indigo-500" /></div>;
   if (error) return <div className="flex items-center gap-1.5 text-xs text-red-500 px-3 py-6"><AlertTriangle className="w-3.5 h-3.5" /> {error}</div>;
 
-  const clickable = level < 3;
-  const onPick = (name: string) => {
-    if (level === 1) setMerkSel(name);
-    else if (level === 2) setTokoSel(name);
-  };
+  // ── Klik 1 merk → segitiga (kiri) + tree detail AwarenessTree (kanan) ──
+  if (merkSel && selected) {
+    return (
+      <div className="flex flex-col lg:flex-row gap-6 lg:items-start">
+        <div className="lg:w-[260px] shrink-0 flex flex-col items-center">
+          <MiniFunnel uid="mk-sel" title={selected.name} data={selected} clickable={false} />
+          <button onClick={() => setMerkSel(null)} className="inline-flex items-center gap-1 text-[11px] font-semibold text-gray-500 hover:text-gray-800 mt-2">
+            <ChevronLeft className="w-3 h-3" /> Kembali ke semua merk
+          </button>
+        </div>
 
+        <div className="flex-1 min-w-0 border-t lg:border-t-0 lg:border-l border-gray-100 pt-4 lg:pt-0 lg:pl-6">
+          <div className="flex items-center justify-between flex-wrap gap-3 mb-3">
+            <h3 className="text-sm font-bold text-gray-800">Detail {selected.name} per toko/platform</h3>
+            <div className="flex items-center gap-2">
+              <div className="inline-flex items-center gap-1 bg-gray-100 rounded-full p-1 border border-gray-200">
+                <button onClick={() => setView("toko")} className={`inline-flex items-center gap-1.5 px-3 h-7 rounded-full text-[11px] font-semibold transition-all ${view === "toko" ? "bg-gradient-to-br from-indigo-600 to-purple-600 text-white shadow-sm" : "text-gray-500 hover:text-gray-800 hover:bg-white"}`}>
+                  <Store className="w-3 h-3" /> Toko
+                </button>
+                <button onClick={() => setView("platform")} className={`inline-flex items-center gap-1.5 px-3 h-7 rounded-full text-[11px] font-semibold transition-all ${view === "platform" ? "bg-gradient-to-br from-indigo-600 to-purple-600 text-white shadow-sm" : "text-gray-500 hover:text-gray-800 hover:bg-white"}`}>
+                  <Globe className="w-3 h-3" /> Platform
+                </button>
+              </div>
+              <button onClick={() => setMerkSel(null)} className="w-7 h-7 flex items-center justify-center rounded-full text-gray-400 hover:bg-gray-200 hover:text-gray-600">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          <AwarenessTree from={from} to={to} view={view === "toko" ? "brand" : "platform"} merk={merkSel} />
+        </div>
+      </div>
+    );
+  }
+
+  // ── Grid semua merk ──
   return (
     <div>
-      {/* Breadcrumb */}
-      <div className="flex items-center gap-1.5 mb-3 text-[11px] flex-wrap">
-        <button onClick={() => { setMerkSel(null); setTokoSel(null); }} className={`font-semibold ${!merkSel ? "text-indigo-600" : "text-gray-400 hover:text-indigo-600"}`}>Merk</button>
-        {merkSel && (<><ChevronRight className="w-3 h-3 text-gray-300" /><button onClick={() => setTokoSel(null)} className={`font-semibold ${merkSel && !tokoSel ? "text-violet-600" : "text-gray-400 hover:text-violet-600"}`}>{merkSel}</button></>)}
-        {tokoSel && (<><ChevronRight className="w-3 h-3 text-gray-300" /><span className="font-semibold text-emerald-600">{tokoSel}</span></>)}
-      </div>
-
-      {back && (
-        <button onClick={back} className="inline-flex items-center gap-1 text-[11px] font-semibold text-gray-500 hover:text-gray-800 mb-3">
-          <ChevronLeft className="w-3 h-3" /> Kembali
-        </button>
-      )}
-
-      {items.length === 0 ? (
+      <div className="mb-3 text-[11px]"><span className="font-semibold text-indigo-600">Merk</span></div>
+      {merkItems.length === 0 ? (
         <p className="text-center text-sm text-gray-400 py-10">Belum ada data ber-merk pada periode ini.</p>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 justify-items-center py-2">
-          {items.map((it, i) => (
-            <MiniFunnel
-              key={it.name}
-              uid={`mk-${level}-${i}`}
-              title={it.name}
-              data={it}
-              clickable={clickable}
-              onClick={() => onPick(it.name)}
-            />
+          {merkItems.map((it, i) => (
+            <MiniFunnel key={it.name} uid={`mk-${i}`} title={it.name} data={it} clickable onClick={() => setMerkSel(it.name)} />
           ))}
         </div>
       )}

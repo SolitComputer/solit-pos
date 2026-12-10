@@ -7,6 +7,7 @@ type Source = "marketing" | "konten";
 
 interface BreakdownRow {
   source: Source;
+  merk?: string | null;
   brand: string;
   platform: string;
   account: string;
@@ -201,9 +202,10 @@ interface Props {
   to: string;
   view: "brand" | "platform";
   stage?: string;
+  merk?: string | null;
 }
 
-export default function AwarenessTree({ from, to, view, stage = "awareness" }: Props) {
+export default function AwarenessTree({ from, to, view, stage = "awareness", merk = null }: Props) {
   const [rows, setRows] = useState<BreakdownRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -238,17 +240,18 @@ export default function AwarenessTree({ from, to, view, stage = "awareness" }: P
     setExpandedChildren(new Set());
     setExpandedContentTypes(new Set());
     setExpandedContent(null);
-  }, [view, stage]);
+  }, [view, stage, merk]);
 
-  const tree = useMemo(
-    () =>
-      buildTree(
-        rows,
-        view === "brand" ? "brand" : "platform",
-        view === "brand" ? "platform" : "brand",
-      ),
-    [rows, view],
-  );
+  const tree = useMemo(() => {
+    const filtered = merk
+      ? rows.filter((r) => (r.merk ? r.merk.split(",").map((s) => s.trim()) : []).includes(merk))
+      : rows;
+    return buildTree(
+      filtered,
+      view === "brand" ? "brand" : "platform",
+      view === "brand" ? "platform" : "brand",
+    );
+  }, [rows, view, merk]);
 
   if (loading) {
     return (

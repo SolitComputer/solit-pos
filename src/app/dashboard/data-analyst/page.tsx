@@ -204,16 +204,66 @@ export default function DataAnalystPage() {
               </p>
             </div>
 
-            {/* Funnel Marketing (atas) */}
-            <div className="p-4 sm:p-6 flex items-center justify-center">
-              <MarketingFunnel
-                data={funnel}
-                loading={loading}
-                onStageClick={(stage) =>
-                  setActiveStage((prev) => (prev === stage ? null : stage))
-                }
-                activeStage={activeStage}
-              />
+            {/* Funnel Marketing + detail di samping (muncul saat klik stage) */}
+            <div className="p-4 sm:p-6">
+              <div className={`flex gap-6 ${activeStage ? "flex-col lg:flex-row lg:items-start" : "justify-center"}`}>
+                <div className={`flex justify-center ${activeStage ? "lg:w-[300px] shrink-0" : "w-full"}`}>
+                  <MarketingFunnel
+                    data={funnel}
+                    loading={loading}
+                    onStageClick={(stage) =>
+                      setActiveStage((prev) => (prev === stage ? null : stage))
+                    }
+                    activeStage={activeStage}
+                  />
+                </div>
+
+                {activeStage && (
+                  <div className="flex-1 min-w-0 border-t lg:border-t-0 lg:border-l border-gray-100 pt-4 lg:pt-0 lg:pl-6 animate-[fadeIn_0.35s_ease-out]">
+                    <div className="flex items-center justify-between flex-wrap gap-3 mb-3">
+                      <h3 className="text-sm font-bold text-gray-800 capitalize">Detail {activeStage} per toko/platform</h3>
+                      <div className="flex items-center gap-2">
+                        {(activeStage === "awareness" || activeStage === "interest") && (
+                          <div className="inline-flex items-center gap-1 bg-gray-100 rounded-full p-1 border border-gray-200">
+                            <button
+                              onClick={() => setTreeView("brand")}
+                              className={`inline-flex items-center gap-1.5 px-3 h-7 rounded-full text-[11px] font-semibold transition-all ${treeView === "brand"
+                                  ? "bg-gradient-to-br from-indigo-600 to-purple-600 text-white shadow-sm"
+                                  : "text-gray-500 hover:text-gray-800 hover:bg-white"
+                                }`}
+                            >
+                              <Store className="w-3 h-3" /> Toko
+                            </button>
+                            <button
+                              onClick={() => setTreeView("platform")}
+                              className={`inline-flex items-center gap-1.5 px-3 h-7 rounded-full text-[11px] font-semibold transition-all ${treeView === "platform"
+                                  ? "bg-gradient-to-br from-indigo-600 to-purple-600 text-white shadow-sm"
+                                  : "text-gray-500 hover:text-gray-800 hover:bg-white"
+                                }`}
+                            >
+                              <Globe className="w-3 h-3" /> Platform
+                            </button>
+                          </div>
+                        )}
+                        <button
+                          onClick={() => setActiveStage(null)}
+                          className="w-7 h-7 flex items-center justify-center rounded-full text-gray-400 hover:bg-gray-200 hover:text-gray-600"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="min-h-[300px] overflow-x-auto">
+                      <AwarenessTree
+                        from={customFrom}
+                        to={customTo}
+                        view={treeView}
+                        stage={activeStage}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* Funnel Merk (bawah) */}
@@ -231,52 +281,7 @@ export default function DataAnalystPage() {
               </div>
             </div>
 
-            {/* Drill per toko/platform (muncul saat klik funnel) */}
-            {activeStage && (
-              <div className="border-t border-gray-100 bg-gradient-to-br from-gray-50 via-indigo-50/30 to-violet-50/20 animate-[fadeIn_0.35s_ease-out]">
-                <div className="px-5 sm:px-6 py-3.5 flex items-center justify-between flex-wrap gap-3 border-b border-gray-100">
-                  <h3 className="text-sm font-bold text-gray-800 capitalize">Detail {activeStage} per toko/platform</h3>
-                  <div className="flex items-center gap-2">
-                    {(activeStage === "awareness" || activeStage === "interest") && (
-                      <div className="inline-flex items-center gap-1 bg-gray-100 rounded-full p-1 border border-gray-200">
-                        <button
-                          onClick={() => setTreeView("brand")}
-                          className={`inline-flex items-center gap-1.5 px-3 h-7 rounded-full text-[11px] font-semibold transition-all ${treeView === "brand"
-                              ? "bg-gradient-to-br from-indigo-600 to-purple-600 text-white shadow-sm"
-                              : "text-gray-500 hover:text-gray-800 hover:bg-white"
-                            }`}
-                        >
-                          <Store className="w-3 h-3" /> Toko
-                        </button>
-                        <button
-                          onClick={() => setTreeView("platform")}
-                          className={`inline-flex items-center gap-1.5 px-3 h-7 rounded-full text-[11px] font-semibold transition-all ${treeView === "platform"
-                              ? "bg-gradient-to-br from-indigo-600 to-purple-600 text-white shadow-sm"
-                              : "text-gray-500 hover:text-gray-800 hover:bg-white"
-                            }`}
-                        >
-                          <Globe className="w-3 h-3" /> Platform
-                        </button>
-                      </div>
-                    )}
-                    <button
-                      onClick={() => setActiveStage(null)}
-                      className="w-7 h-7 flex items-center justify-center rounded-full text-gray-400 hover:bg-gray-200 hover:text-gray-600"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-                <div className="p-4 sm:p-6 min-h-[300px]">
-                  <AwarenessTree
-                    from={customFrom}
-                    to={customTo}
-                    view={treeView}
-                    stage={activeStage}
-                  />
-                </div>
-              </div>
-            )}
+            {/* (Detail toko/platform sekarang muncul di samping funnel di atas) */}
           </div>
         )}
 
