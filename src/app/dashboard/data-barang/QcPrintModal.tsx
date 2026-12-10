@@ -325,14 +325,14 @@ function buildPrintDocument(units: QcPrintUnit[]): string {
   @page { size: A4 landscape; margin: 0; }
   * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   html, body { margin: 0; padding: 0; background:#fff; font-family: Arial, Helvetica, sans-serif; color:#000; }
-  .page { width: 297mm; height: 210mm; padding: 6mm 6mm 12mm 6mm; background:#fff; display: grid;
+  .page { width: 297mm; height: 210mm; padding: 6mm; background:#fff; display: grid;
     grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr 1fr; gap: 20mm;
     overflow: hidden; page-break-after: always; break-after: page; }
   .page:last-child { page-break-after: auto; break-after: auto; }
-  .cell { padding: 1.5mm; background:#fff; overflow: hidden; min-width: 0; min-height: 0; }
+  .cell { padding: 1mm; background:#fff; overflow: hidden; min-width: 0; min-height: 0; }
   .sheet { width:100%; height:100%; background:#fff; }
   table.qc { width:100%; height:100%; border-collapse:collapse; table-layout:fixed; background:#fff; }
-  table.qc td { border:0.3mm solid #000; padding:0.35mm 1.4mm; font-size:6.5pt; line-height:1.1; vertical-align:middle; overflow:hidden; background:#fff; }
+  table.qc td { border:0.3mm solid #000; padding:0.1mm 1.4mm; font-size:6pt; line-height:1; vertical-align:middle; overflow:hidden; background:#fff; }
   td.lbl { font-weight:800; font-size:6.3pt; letter-spacing:0.2px; background:#ededed; white-space:nowrap; }
   td.val { font-weight:600; word-break:break-word; background:#fff; }
   td.minus { color:#e00000; }
