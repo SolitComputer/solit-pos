@@ -21,6 +21,45 @@ const initials = (n: string) => n.split(" ").slice(0, 2).map(w => w[0]).join("")
 const fmtDate = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("id-ID", { weekday: "short", day: "numeric", month: "short" });
 const fmtTime = (iso: string | null) => iso ? new Date(iso).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" }) : "–";
 
+// ─── Gerbang Kalender Bulan (ala halaman Absensi) ───────────────────────────
+function RondaMonthSelector({ onSelect }: { onSelect: (year: number, month: number) => void }) {
+  const today = new Date();
+  const [year, setYear] = useState(today.getFullYear());
+  const years = Array.from({ length: 4 }, (_, i) => today.getFullYear() - 1 + i);
+  const MONTH_SHORT = ["JAN", "FEB", "MAR", "APR", "MEI", "JUN", "JUL", "AGU", "SEP", "OKT", "NOV", "DES"];
+  return (
+    <div className="max-w-2xl mx-auto px-4 py-12 animate-fadeIn">
+      <div className="text-center mb-10">
+        <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-indigo-600 to-violet-700 shadow-lg mb-4"><Moon className="w-8 h-8 text-white" /></div>
+        <h1 className="text-3xl font-bold bg-gradient-to-r from-indigo-700 to-violet-800 bg-clip-text text-transparent tracking-tight">Daftar Hadir Ronda</h1>
+        <p className="text-sm text-gray-400 mt-2">Pilih bulan untuk melihat absen ronda</p>
+      </div>
+      <div className="flex items-center justify-center gap-2.5 mb-8">
+        <button onClick={() => setYear(y => y - 1)} className="w-10 h-10 flex items-center justify-center rounded-xl bg-white border border-gray-200 text-gray-400 hover:bg-gray-50 transition-all shadow-sm active:scale-95"><ChevronLeft size={16} /></button>
+        <div className="flex gap-2 flex-wrap justify-center">{years.map(y => (
+          <button key={y} onClick={() => setYear(y)} className={`px-5 py-2.5 rounded-xl text-sm font-bold transition-all duration-200 border ${year === y ? "bg-gradient-to-r from-indigo-600 to-violet-700 text-white border-indigo-600 shadow-md scale-105" : "bg-white text-gray-500 border-gray-200 hover:bg-gray-50 hover:scale-105"}`}>{y}</button>
+        ))}</div>
+        <button onClick={() => setYear(y => y + 1)} className="w-10 h-10 flex items-center justify-center rounded-xl bg-white border border-gray-200 text-gray-400 hover:bg-gray-50 transition-all shadow-sm active:scale-95"><ChevronRight size={16} /></button>
+      </div>
+      <div className="grid grid-cols-3 sm:grid-cols-4 gap-4">
+        {MONTH_NAMES.map((_, idx) => {
+          const isCurrent = year === today.getFullYear() && idx === today.getMonth();
+          const isFuture = year > today.getFullYear() || (year === today.getFullYear() && idx > today.getMonth());
+          return (
+            <button key={idx} onClick={() => !isFuture && onSelect(year, idx)} disabled={isFuture}
+              className={`relative group flex flex-col items-center justify-center gap-2 py-7 rounded-2xl border transition-all duration-300 ${isCurrent ? "bg-gradient-to-br from-indigo-600 to-violet-700 border-indigo-600 text-white shadow-xl scale-[1.02]" : isFuture ? "bg-gray-50/80 border-gray-100 text-gray-300 cursor-not-allowed" : "bg-white border-gray-200 text-gray-700 hover:border-indigo-600 hover:bg-indigo-50/40 hover:text-indigo-700 hover:scale-105 hover:shadow-lg cursor-pointer shadow-sm"}`}>
+              {isCurrent && <span className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-emerald-400 animate-pulse" />}
+              <span className="text-4xl font-black tracking-tighter">{String(idx + 1).padStart(2, "0")}</span>
+              <span className={`text-[11px] font-semibold uppercase tracking-wide ${isCurrent ? "text-white/70" : isFuture ? "text-gray-300" : "text-gray-400 group-hover:text-indigo-700/60"}`}>{MONTH_SHORT[idx]}</span>
+              {isCurrent && <span className="text-[9px] text-emerald-300 font-bold tracking-wider uppercase mt-1">Bulan ini</span>}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export default function DaftarHadirRondaPage() {
   const now = new Date();
   const [year, setYear] = useState(now.getFullYear());
@@ -28,6 +67,7 @@ export default function DaftarHadirRondaPage() {
   const [records, setRecords] = useState<RondaRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+  const [picked, setPicked] = useState(false); // ✅ gerbang kalender: false = pilih bulan dulu
   // ✅ NEW — absen manual ronda (admin/kepala divisi)
   const [canManage, setCanManage] = useState(false);
   const [manualTarget, setManualTarget] = useState<RondaRecord | null>(null);
@@ -49,7 +89,7 @@ export default function DaftarHadirRondaPage() {
       .finally(() => setLoading(false));
   }, [year, month]);
 
-  useEffect(() => { fetchRecords(); }, [fetchRecords]);
+  useEffect(() => { if (picked) fetchRecords(); }, [picked, fetchRecords]);
 
   const submitManual = async () => {
     if (!manualTarget) return;
@@ -98,12 +138,24 @@ export default function DaftarHadirRondaPage() {
         ? { t: "Telat +½", c: "bg-amber-50 text-amber-700 border-amber-200" }
         : { t: "Tidak Absen 0", c: "bg-red-50 text-red-600 border-red-200" };
 
+  // ✅ Belum pilih bulan → tampilkan gerbang kalender dulu
+  if (!picked) {
+    return (
+      <DashboardLayout>
+        <RondaMonthSelector onSelect={(y, m) => { setYear(y); setMonth(m + 1); setPicked(true); }} />
+      </DashboardLayout>
+    );
+  }
+
   return (
     <DashboardLayout>
-    <div className="p-4 sm:p-6 max-w-4xl mx-auto space-y-5">
+    <div className="p-4 sm:p-6 max-w-5xl mx-auto space-y-5">
       {/* Header */}
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-3">
+          <button onClick={() => setPicked(false)} title="Ganti bulan" className="w-9 h-9 flex items-center justify-center rounded-xl bg-white border border-gray-200 text-gray-500 hover:bg-gray-50 shadow-sm flex-shrink-0">
+            <ChevronLeft size={18} />
+          </button>
           <div className="w-11 h-11 rounded-2xl bg-indigo-100 flex items-center justify-center">
             <Moon size={22} className="text-indigo-600" />
           </div>
@@ -146,7 +198,7 @@ export default function DaftarHadirRondaPage() {
         {search && <button onClick={() => setSearch("")} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-300 hover:text-red-500 font-black">×</button>}
       </div>
 
-      {/* List */}
+      {/* Tabel (ala halaman Absensi) */}
       {loading ? (
         <div className="py-16 text-center text-sm text-gray-400">Memuat...</div>
       ) : filtered.length === 0 ? (
@@ -157,33 +209,62 @@ export default function DaftarHadirRondaPage() {
           </p>
         </div>
       ) : (
-        <div className="space-y-2">
-          {filtered.map((r, i) => {
-            const b = badge(r);
-            return (
-              <div key={`${r.user_id}_${r.ronda_date}_${i}`} className="bg-white border border-gray-100 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 shadow-sm">
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-400 to-indigo-600 flex items-center justify-center text-white text-[10px] font-black flex-shrink-0">{initials(r.user_name)}</span>
-                  <div className="min-w-0">
-                    <p className="text-[13px] font-black text-gray-800 truncate">{r.user_name}</p>
-                    <p className="text-[10px] text-gray-400 font-semibold truncate">
-                      {fmtDate(r.ronda_date)} · jadwal {r.scheduled} · masuk {fmtTime(r.in_at)} · pulang {fmtTime(r.out_at)}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 flex-shrink-0">
-                  {/* ✅ NEW — absen manual utk yg belum absen masuk */}
-                  {canManage && !r.in_at && (
-                    <button onClick={() => { setManualTarget(r); setManualStatus("TEPAT"); setManualError(""); }}
-                      className="text-[10px] font-black px-2.5 py-1 rounded-full border border-indigo-200 text-indigo-600 bg-indigo-50 hover:bg-indigo-100 transition">
-                      Absen Manual
-                    </button>
-                  )}
-                  <span className={`text-[10px] font-black px-2.5 py-1 rounded-full border ${b.c}`}>{b.t}</span>
-                </div>
-              </div>
-            );
-          })}
+        <div className="bg-white border border-gray-100 rounded-2xl shadow-sm overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-gray-100 bg-gray-50/60">
+                  <th className="px-4 py-3 text-left text-[10px] font-black text-gray-400 uppercase tracking-widest">Karyawan</th>
+                  <th className="px-4 py-3 text-left text-[10px] font-black text-gray-400 uppercase tracking-widest whitespace-nowrap">Tanggal Ronda</th>
+                  <th className="px-4 py-3 text-center text-[10px] font-black text-gray-400 uppercase tracking-widest">Jam Masuk</th>
+                  <th className="px-4 py-3 text-center text-[10px] font-black text-gray-400 uppercase tracking-widest">Jam Pulang</th>
+                  <th className="px-4 py-3 text-center text-[10px] font-black text-gray-400 uppercase tracking-widest">Status</th>
+                  <th className="px-4 py-3 text-center text-[10px] font-black text-gray-400 uppercase tracking-widest">Aksi</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map((r, i) => {
+                  const b = badge(r);
+                  return (
+                    <tr key={`${r.user_id}_${r.ronda_date}_${i}`} className="border-b border-gray-50 last:border-0 hover:bg-gray-50/40 transition">
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-400 to-indigo-600 flex items-center justify-center text-white text-[10px] font-black flex-shrink-0">{initials(r.user_name)}</span>
+                          <div className="min-w-0">
+                            <p className="text-[13px] font-black text-gray-800 truncate">{r.user_name}</p>
+                            <p className="text-[10px] text-gray-400 font-semibold truncate uppercase tracking-wide">{r.user_role}</p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <p className="text-[12px] font-bold text-gray-700">{fmtDate(r.ronda_date)}</p>
+                        <p className="text-[10px] text-gray-400 font-semibold">jadwal {r.scheduled}</p>
+                      </td>
+                      <td className="px-4 py-3 text-center whitespace-nowrap">
+                        <span className={`text-[12px] font-bold ${r.in_at ? "text-gray-700" : "text-gray-300"}`}>{fmtTime(r.in_at)}</span>
+                      </td>
+                      <td className="px-4 py-3 text-center whitespace-nowrap">
+                        <span className={`text-[12px] font-bold ${r.out_at ? "text-gray-700" : "text-gray-300"}`}>{r.out_at ? fmtTime(r.out_at) : "Belum pulang"}</span>
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        <span className={`inline-block text-[10px] font-black px-2.5 py-1 rounded-full border ${b.c}`}>{b.t}</span>
+                      </td>
+                      <td className="px-4 py-3 text-center whitespace-nowrap">
+                        {canManage && !r.in_at ? (
+                          <button onClick={() => { setManualTarget(r); setManualStatus("TEPAT"); setManualError(""); }}
+                            className="text-[10px] font-black px-2.5 py-1 rounded-full border border-indigo-200 text-indigo-600 bg-indigo-50 hover:bg-indigo-100 transition">
+                            Absen Manual
+                          </button>
+                        ) : (
+                          <span className="text-gray-300 text-xs">–</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
