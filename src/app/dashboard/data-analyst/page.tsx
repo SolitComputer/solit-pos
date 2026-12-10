@@ -37,7 +37,6 @@ export default function DataAnalystPage() {
   });
   const [activeStage, setActiveStage] = useState<FunnelStage | null>(null);
   const [treeView, setTreeView] = useState<"brand" | "platform">("brand");
-  const [merkStage, setMerkStage] = useState<"awareness" | "interest">("awareness");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -223,31 +222,11 @@ export default function DataAnalystPage() {
                 <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
                   <div>
                     <h3 className="text-sm font-bold text-gray-800">Funnel Merk</h3>
-                    <p className="text-[11px] text-gray-400">Merk → Toko → Platform</p>
-                  </div>
-                  <div className="inline-flex items-center gap-1 bg-gray-100 rounded-full p-1 border border-gray-200">
-                    <button
-                      onClick={() => setMerkStage("awareness")}
-                      className={`px-3 h-7 rounded-full text-[11px] font-semibold transition-all ${merkStage === "awareness"
-                          ? "bg-gradient-to-br from-indigo-600 to-purple-600 text-white shadow-sm"
-                          : "text-gray-500 hover:text-gray-800 hover:bg-white"
-                        }`}
-                    >
-                      Awareness
-                    </button>
-                    <button
-                      onClick={() => setMerkStage("interest")}
-                      className={`px-3 h-7 rounded-full text-[11px] font-semibold transition-all ${merkStage === "interest"
-                          ? "bg-gradient-to-br from-pink-600 to-rose-500 text-white shadow-sm"
-                          : "text-gray-500 hover:text-gray-800 hover:bg-white"
-                        }`}
-                    >
-                      Interest
-                    </button>
+                    <p className="text-[11px] text-gray-400">Tiap merk punya funnel sendiri (Awareness → Interest → Decision → Action). Klik untuk Toko → Platform.</p>
                   </div>
                 </div>
-                <div className="max-w-xl mx-auto">
-                  <MerkTree from={customFrom} to={customTo} stage={merkStage} />
+                <div>
+                  <MerkTree from={customFrom} to={customTo} />
                 </div>
               </div>
             </div>
