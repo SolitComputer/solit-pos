@@ -1194,7 +1194,7 @@ export default function FaceVerifyPage() {
   }, [earlyCheckoutReason]);
 
   const handleBiometricAttendance = useCallback(async () => {
-    if (isRonda) { setBioError("Absen ronda hanya bisa lewat verifikasi wajah, bukan sidik jari."); return; }
+    // ✅ NEW (Absen Ronda): blokir lama dihapus — sidik jari kini boleh untuk ronda.
     if (!biometricEnrolled) {
       // ✅ FIX: dulu di sini langsung register-options → startRegistration →
       // register-verify → lanjut auth-options → startAuthentication →
@@ -1202,7 +1202,9 @@ export default function FaceVerifyPage() {
       // ceremony pertama (daftar) makan waktu agak lama, challenge buat
       // ceremony kedua (absen) keburu kedaluwarsa. Pendaftaran sukses tapi
       // absennya gagal. Sekarang daftar dipisah ke halaman sendiri.
-      window.location.href = "/biometric-enroll?from=/face-verify";
+      window.location.href = isRonda
+        ? "/biometric-enroll?from=" + encodeURIComponent("/face-verify?mode=ronda")
+        : "/biometric-enroll?from=/face-verify";
       return;
     }
     setBioBusy(true); setBioError(null);
@@ -1220,7 +1222,6 @@ export default function FaceVerifyPage() {
       }
 
       const assertion = await startAuthentication({ optionsJSON: optData2.options });
-
       const verifyRes2 = await fetch("/api/auth/webauthn/auth-verify", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -1228,17 +1229,24 @@ export default function FaceVerifyPage() {
           latitude: gpsCoords?.latitude ?? null,
           longitude: gpsCoords?.longitude ?? null,
           accuracy: gpsCoords?.accuracy ?? null,
+          mode: isRonda ? "RONDA" : undefined, // ✅ NEW — Absen Ronda via sidik jari
         }),
       });
       const verifyData2 = await verifyRes2.json();
       if (verifyData2.success) {
         setStage("success");
         setMessage(
-          verifyData2.overtimeDetected
-            ? "Absen sidik jari berhasil — lemburmu terdeteksi, isi keterangan sebentar lagi"
-            : "Absen sidik jari berhasil"
+          verifyData2.ronda
+            ? (verifyData2.direction === "RONDA_OUT"
+              ? "Absen pulang ronda berhasil. Terima kasih!"
+              : verifyData2.late
+                ? "Absen masuk ronda berhasil (telat — kredit ½ hari)"
+                : "Absen masuk ronda berhasil. Selamat ronda!")
+            : verifyData2.overtimeDetected
+              ? "Absen sidik jari berhasil — lemburmu terdeteksi, isi keterangan sebentar lagi"
+              : "Absen sidik jari berhasil"
         );
-        const target = verifyData2.overtimeDetected && verifyData2.overtime?.id
+        const target = (!verifyData2.ronda && verifyData2.overtimeDetected && verifyData2.overtime?.id)
           ? `/dashboard/attendance/overtime?fillDetail=${verifyData2.overtime.id}`
           : redirectTo;
         setTimeout(() => (window.location.href = target), 1500);

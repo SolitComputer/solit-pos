@@ -11,6 +11,7 @@ import {
 import { createClient } from "@supabase/supabase-js";
 import { resolveScheduleOverride, toAuthScheduleShape } from "@/lib/shiftSchedule";
 import { processAttendanceVerification } from "@/lib/attendanceVerification";
+import { processRondaVerification } from "@/lib/rondaVerification"; // ✅ NEW (Absen Ronda via sidik jari)
 import { verifyAuthenticationResponse, isoBase64URL, RP_ID, ORIGIN, CHALLENGE_TTL_MS } from "@/lib/webauthn";
 
 const supabaseAdmin = createClient(
@@ -81,7 +82,7 @@ export async function POST(request: Request) {
         }
 
         const body = await request.json();
-        const { credential: assertionCredential, latitude, longitude, accuracy } = body;
+        const { credential: assertionCredential, latitude, longitude, accuracy, mode } = body;
         if (!assertionCredential?.id) {
             return NextResponse.json({ success: false, message: "Data biometrik tidak valid" }, { status: 400 });
         }
@@ -148,6 +149,23 @@ export async function POST(request: Request) {
         const ua = request.headers.get("user-agent") ?? "";
         const device = parseDevice(ua);
         const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "Unknown";
+
+        // ✅ NEW (Absen Ronda): kalau mode "RONDA", setelah sidik jari LOLOS,
+        // alihkan ke proses ronda (RONDA_IN/RONDA_OUT). Cookie "sudah absen hari
+        // ini" SENGAJA tidak dipasang — ronda terpisah dari absen kerja biasa.
+        // Mirror persis cabang mode==="RONDA" di /api/auth/face-verify.
+        if (mode === "RONDA") {
+            const ronda = await processRondaVerification({
+                supabaseAdmin, userId: user.id, method: "BIOMETRIC",
+                device, ip, latitude, longitude, accuracy,
+            });
+            if (!ronda.ok) {
+                return NextResponse.json({ success: false, message: ronda.message, code: ronda.code }, { status: ronda.status });
+            }
+            return NextResponse.json({
+                success: true, message: ronda.message, direction: ronda.direction, ronda: true, late: ronda.late,
+            });
+        }
 
         const result = await processAttendanceVerification({
             supabaseAdmin,
