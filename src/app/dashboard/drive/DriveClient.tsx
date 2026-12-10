@@ -657,6 +657,8 @@ export default function DriveClient() {
                 {divView.canEdit && (
                   <>
                     <button onClick={createDivFolder} className="px-3 py-2 text-sm font-medium bg-white border border-slate-200 text-slate-700 rounded-lg hover:bg-slate-50 transition whitespace-nowrap">+ Folder</button>
+                                       {/* + Catatan & Upload hanya muncul di DALAM folder channel (biar file gak nyasar ke campaign/root) */}
+                    {(!isMarketingDiv || divBreadcrumb.length >= 2) && (<>
                     <button onClick={createDivNote} className="px-3 py-2 text-sm font-medium bg-white border border-slate-200 text-slate-700 rounded-lg hover:bg-slate-50 transition whitespace-nowrap">+ Catatan</button>
                      <div className="relative">
                       <button onClick={() => setUploadMenuOpen((v) => !v)} className="px-4 py-2 text-sm font-semibold bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition shadow-sm shadow-indigo-500/20 whitespace-nowrap">Upload</button>
@@ -675,7 +677,8 @@ export default function DriveClient() {
                           </div>
                         </>
                       )}
-                    </div>
+                                      </div>
+                    </>)}
                     <button onClick={() => setGroupsModalOpen(true)} className="px-3 py-2 text-sm font-medium bg-white border border-indigo-200 text-indigo-700 rounded-lg hover:bg-indigo-50 transition whitespace-nowrap">Posting Internal</button>
                   </>
                 )}
