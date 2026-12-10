@@ -325,7 +325,7 @@ function buildPrintDocument(units: QcPrintUnit[]): string {
   @page { size: A4 landscape; margin: 0; }
   * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   html, body { margin: 0; padding: 0; background:#fff; font-family: Arial, Helvetica, sans-serif; color:#000; }
-  .page { width: 297mm; height: 210mm; padding: 6mm background:#fff; display: grid;
+  .page { width: 297mm; height: 210mm; padding: 6mm; background:#fff; display: grid;
     grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr 1fr; gap: 20mm;
     overflow: hidden; page-break-after: always; break-after: page; }
   .page:last-child { page-break-after: auto; break-after: auto; }
