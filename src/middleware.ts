@@ -608,10 +608,13 @@ export async function middleware(request: NextRequest) {
   // ── Drive: KHUSUS karyawan (non-PKL). Dicek pakai RAW userRoles, BUKAN
   // effectiveRoles. Kalau pakai effectiveRoles, PKL_SALES yang expand ke
   // CREW_SALES bakal ikut lolos ke DRIVE_ACCESS_ROLES → bug. Jadi harus raw.
+  // Pengecualian: PKL_MARKETING boleh buka Drive (scope-nya cuma Drive Divisi
+  // Marketing, diatur lewat grant akses oleh Admin/Kepala Marketing).
   const isDrivePath =
     pathname === "/dashboard/drive" || pathname.startsWith("/dashboard/drive/") ||
     pathname === "/api/drive" || pathname.startsWith("/api/drive/");
-  if (isDrivePath && !userRoles.some((r) => !isPKLRole(r))) {
+  const pklMarketingAllowed = userRoles.includes("PKL_MARKETING");
+  if (isDrivePath && !pklMarketingAllowed && !userRoles.some((r) => !isPKLRole(r))) {
     if (!isPageRoute) {
       return NextResponse.json(
         { success: false, message: "Forbidden: Drive hanya untuk karyawan" },
