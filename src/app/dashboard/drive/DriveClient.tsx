@@ -613,7 +613,10 @@ export default function DriveClient() {
   };
 
   // ── Beranda: "Drive Kamu" (diri sendiri) vs "Drive Karyawan" + search ───────
-  const selfCard: AdminUser | null = me
+  // Drive pribadi cuma buat karyawan non-PKL. PKL_MARKETING (PKL murni) tidak
+  // punya "Drive Kamu" — dia cuma lihat Drive Divisi yang di-grant Kepala Marketing.
+  const canUsePersonalDrive = !!me && me.roles.some((r) => !isPKLRole(r));
+  const selfCard: AdminUser | null = (me && canUsePersonalDrive)
     ? (adminUsers.find((u) => u.id === me.id) ?? { id: me.id, name: me.name, role: "", max_bytes: 0, used_bytes: 0, percent: 0 })
     : null;
   const homeQuery = homeSearch.trim().toLowerCase();
@@ -872,6 +875,13 @@ export default function DriveClient() {
                       </div>
                     ))}
                   </div>
+                </div>
+                )}
+
+              {!selfCard && !isAdmin && divisions.length === 0 && (
+                <div className="rounded-2xl border border-dashed border-slate-200 bg-white/60 p-8 text-center">
+                  <p className="text-sm font-medium text-slate-500">Belum ada Drive Divisi yang bisa kamu akses.</p>
+                  <p className="text-xs text-slate-400 mt-1">Minta Kepala Marketing memberi akses lewat tombol &quot;Atur Akses&quot;.</p>
                 </div>
               )}
             </>

@@ -1246,7 +1246,10 @@ function withKendaraanGroup(groups: MenuGroup[]): MenuGroup[] {
 const DRIVE_GROUP: MenuGroup = { label: "Drive", items: [ITEM_DRIVE] };
 function withDriveGroup(groups: MenuGroup[], userRoles: string[]): MenuGroup[] {
   // PKL murni (tak punya role non-PKL) tidak dapat Drive.
-  if (!userRoles.some((r) => !isPKLRole(r))) return groups;
+  // Kecuali PKL_MARKETING: boleh lihat menu Drive (scope-nya cuma Drive
+  // Marketing, diatur lewat grant akses divisi oleh Kepala Marketing).
+  const allowPkl = userRoles.includes("PKL_MARKETING");
+  if (!allowPkl && !userRoles.some((r) => !isPKLRole(r))) return groups;
   const rest = groups.filter((g) => g.label !== "Drive");
   const utamaIdx = rest.findIndex((g) => g.label === "Utama");
   const at = utamaIdx >= 0 ? utamaIdx + 1 : 0;

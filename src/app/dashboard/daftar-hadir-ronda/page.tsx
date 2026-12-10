@@ -71,7 +71,8 @@ export default function DaftarHadirRondaPage() {
   // ✅ NEW — absen manual ronda (admin/kepala divisi)
   const [canManage, setCanManage] = useState(false);
   const [manualTarget, setManualTarget] = useState<RondaRecord | null>(null);
-  const [manualStatus, setManualStatus] = useState<"TEPAT" | "TELAT">("TEPAT");
+    const [manualStatus, setManualStatus] = useState<"TEPAT" | "TELAT">("TEPAT");
+  const [manualType, setManualType] = useState<"MASUK" | "PULANG">("MASUK"); // ✅ masuk / pulang manual
   const [manualSaving, setManualSaving] = useState(false);
   const [manualError, setManualError] = useState("");
 
@@ -98,7 +99,7 @@ export default function DaftarHadirRondaPage() {
       const r = await fetch("/api/attendance/ronda-manual", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ user_id: manualTarget.user_id, ronda_date: manualTarget.ronda_date, status: manualStatus }),
+               body: JSON.stringify({ user_id: manualTarget.user_id, ronda_date: manualTarget.ronda_date, type: manualType, status: manualStatus }),
       });
       const d = await r.json();
       if (!d.success) { setManualError(d.message || "Gagal menyimpan"); return; }
@@ -249,12 +250,22 @@ export default function DaftarHadirRondaPage() {
                       <td className="px-4 py-3 text-center">
                         <span className={`inline-block text-[10px] font-black px-2.5 py-1 rounded-full border ${b.c}`}>{b.t}</span>
                       </td>
-                      <td className="px-4 py-3 text-center whitespace-nowrap">
-                        {canManage && !r.in_at ? (
-                          <button onClick={() => { setManualTarget(r); setManualStatus("TEPAT"); setManualError(""); }}
-                            className="text-[10px] font-black px-2.5 py-1 rounded-full border border-indigo-200 text-indigo-600 bg-indigo-50 hover:bg-indigo-100 transition">
-                            Absen Manual
-                          </button>
+                                       <td className="px-4 py-3 text-center whitespace-nowrap">
+                        {canManage && (!r.in_at || !r.out_at) ? (
+                          <div className="flex items-center justify-center gap-1.5">
+                            {!r.in_at && (
+                              <button onClick={() => { setManualTarget(r); setManualType("MASUK"); setManualStatus("TEPAT"); setManualError(""); }}
+                                className="text-[10px] font-black px-2.5 py-1 rounded-full border border-emerald-200 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 transition">
+                                + Masuk
+                              </button>
+                            )}
+                            {r.in_at && !r.out_at && (
+                              <button onClick={() => { setManualTarget(r); setManualType("PULANG"); setManualError(""); }}
+                                className="text-[10px] font-black px-2.5 py-1 rounded-full border border-indigo-200 text-indigo-600 bg-indigo-50 hover:bg-indigo-100 transition">
+                                + Pulang
+                              </button>
+                            )}
+                          </div>
                         ) : (
                           <span className="text-gray-300 text-xs">–</span>
                         )}
@@ -273,33 +284,37 @@ export default function DaftarHadirRondaPage() {
         <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm" onClick={() => !manualSaving && setManualTarget(null)}>
           <div className="w-full max-w-sm bg-white rounded-3xl shadow-2xl overflow-hidden" onClick={e => e.stopPropagation()}>
             <div className="bg-gradient-to-r from-indigo-600 to-blue-700 px-5 py-4">
-              <p className="text-white font-black text-base">Absen Ronda Manual</p>
+                        <p className="text-white font-black text-base">{manualType === "MASUK" ? "Absen Masuk Ronda" : "Absen Pulang Ronda"} Manual</p>
               <p className="text-white/70 text-[11px] font-semibold">{manualTarget.user_name} · {fmtDate(manualTarget.ronda_date)}</p>
             </div>
-            <div className="p-5 space-y-4">
+                       <div className="p-5 space-y-4">
               <p className="text-xs text-gray-500 font-semibold">
-                Tandai ronda ini sebagai hadir. Dipakai kalau karyawan nggak bisa absen sendiri (HP error, wajah gagal, dll).
+                {manualType === "MASUK"
+                  ? "Tandai absen MASUK ronda. Dipakai kalau karyawan nggak bisa absen masuk sendiri (HP error, wajah gagal, dll)."
+                  : "Tandai absen PULANG ronda. Dipakai kalau karyawan udah masuk tapi lupa/nggak bisa absen pulang. Skor diambil dari jam masuk, jadi tepat/telat nggak perlu dipilih di sini."}
               </p>
-              <div>
-                <p className="text-[10px] font-black text-gray-500 uppercase tracking-wide mb-1.5">Status kehadiran</p>
-                <div className="grid grid-cols-2 gap-2">
-                  <button type="button" onClick={() => setManualStatus("TEPAT")}
-                    className={`py-2.5 rounded-xl text-xs font-black border transition ${manualStatus === "TEPAT" ? "bg-emerald-600 text-white border-emerald-600 shadow" : "bg-white text-gray-500 border-gray-200 hover:bg-gray-50"}`}>
-                    Tepat (+1 hari)
-                  </button>
-                  <button type="button" onClick={() => setManualStatus("TELAT")}
-                    className={`py-2.5 rounded-xl text-xs font-black border transition ${manualStatus === "TELAT" ? "bg-amber-500 text-white border-amber-500 shadow" : "bg-white text-gray-500 border-gray-200 hover:bg-gray-50"}`}>
-                    Telat (+½ hari)
-                  </button>
+              {manualType === "MASUK" && (
+                <div>
+                  <p className="text-[10px] font-black text-gray-500 uppercase tracking-wide mb-1.5">Status kehadiran</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button type="button" onClick={() => setManualStatus("TEPAT")}
+                      className={`py-2.5 rounded-xl text-xs font-black border transition ${manualStatus === "TEPAT" ? "bg-emerald-600 text-white border-emerald-600 shadow" : "bg-white text-gray-500 border-gray-200 hover:bg-gray-50"}`}>
+                      Tepat (+1 hari)
+                    </button>
+                    <button type="button" onClick={() => setManualStatus("TELAT")}
+                      className={`py-2.5 rounded-xl text-xs font-black border transition ${manualStatus === "TELAT" ? "bg-amber-500 text-white border-amber-500 shadow" : "bg-white text-gray-500 border-gray-200 hover:bg-gray-50"}`}>
+                      Telat (+½ hari)
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
               {manualError && <div className="bg-red-50 border border-red-200 text-red-600 text-xs px-3 py-2 rounded-xl">{manualError}</div>}
               <div className="flex gap-2 pt-1">
                 <button onClick={() => setManualTarget(null)} disabled={manualSaving}
                   className="flex-1 h-10 bg-gray-100 text-gray-600 rounded-xl text-sm font-bold hover:bg-gray-200 transition disabled:opacity-50">Batal</button>
                 <button onClick={submitManual} disabled={manualSaving}
                   className="flex-1 h-10 bg-gradient-to-r from-indigo-600 to-indigo-700 text-white rounded-xl text-sm font-black hover:shadow-lg transition disabled:opacity-50 flex items-center justify-center gap-2">
-                  {manualSaving ? <><span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />Menyimpan...</> : "Simpan Absen"}
+                                   {manualSaving ? <><span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />Menyimpan...</> : (manualType === "MASUK" ? "Simpan Masuk" : "Simpan Pulang")}
                 </button>
               </div>
             </div>

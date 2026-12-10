@@ -1025,8 +1025,11 @@ export const ROUTE_PERMISSIONS: Record<string, UserRole[]> = {
 
   // ── Drive (karyawan non-PKL). Admin-scope (set kuota / lihat semua drive) &
   // tolak PKL via raw-roles di-enforce DI DALAM handler + middleware. ──
-  "/dashboard/drive": [...DRIVE_ACCESS_ROLES],
-  "/api/drive": [...DRIVE_ACCESS_ROLES],
+  // Pengecualian: PKL_MARKETING boleh BUKA halaman Drive, tapi scope-nya cuma
+  // Drive Divisi yang di-grant Kepala Marketing. Drive pribadi/karyawan tetap
+  // ditolak karena disembunyikan di UI + handler personal pakai canUseDrive.
+  "/dashboard/drive": [...DRIVE_ACCESS_ROLES, "PKL_MARKETING"],
+  "/api/drive": [...DRIVE_ACCESS_ROLES, "PKL_MARKETING"],
 };
 
 export const PERMISSIONS = {

@@ -23,13 +23,14 @@ export async function POST(request: Request) {
     if (!user) return NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 });
 
     // hanya admin + kepala divisi
-    if (!RONDA_SCHEDULE_MANAGE_ROLES.includes(user.role as any)) {
+      if (!RONDA_SCHEDULE_MANAGE_ROLES.includes(user.role as any)) {
       return NextResponse.json({ success: false, message: "Akses ditolak" }, { status: 403 });
     }
 
-    const body = await request.json();
+       const body = await request.json();
     const userId: string = body.user_id;
     const rondaDate: string = body.ronda_date;
+    const type: "MASUK" | "PULANG" = body.type === "PULANG" ? "PULANG" : "MASUK"; // ✅ absen masuk / pulang terpisah
     const status: "TEPAT" | "TELAT" = body.status === "TELAT" ? "TELAT" : "TEPAT";
 
     if (!userId || !rondaDate || !DATE_RE.test(rondaDate)) {
@@ -60,36 +61,52 @@ export async function POST(request: Request) {
     const winStartISO = new Date(win.openMs).toISOString();
     const winEndISO = new Date(win.endMs).toISOString();
 
-    // cegah dobel: kalau sudah ada RONDA_IN di window ini
-    const { data: existingIn } = await supabase.from("face_verifications")
-      .select("id").eq("user_id", userId).eq("status", "SUCCESS").eq("direction", "RONDA_IN")
-      .gte("created_at", winStartISO).lte("created_at", winEndISO)
-      .limit(1).maybeSingle();
-    if (existingIn) {
-      return NextResponse.json({ success: false, message: "Karyawan ini sudah absen masuk ronda (tidak bisa dobel)" }, { status: 409 });
-    }
+    // cek absen yg sudah ada di window ini (masuk & pulang)
+    const [{ data: existingIn }, { data: existingOut }] = await Promise.all([
+      supabase.from("face_verifications").select("id")
+        .eq("user_id", userId).eq("status", "SUCCESS").eq("direction", "RONDA_IN")
+        .gte("created_at", winStartISO).lte("created_at", winEndISO).limit(1).maybeSingle(),
+      supabase.from("face_verifications").select("id")
+        .eq("user_id", userId).eq("status", "SUCCESS").eq("direction", "RONDA_OUT")
+        .gte("created_at", winStartISO).lte("created_at", winEndISO).limit(1).maybeSingle(),
+    ]);
 
-    // waktu masuk: TEPAT = pas batas tepat, TELAT = 1 menit setelahnya (keduanya di dalam window)
-    const inMs = status === "TELAT" ? win.startMs + 60_000 : win.startMs;
-    const late = status === "TELAT";
+    let row: Record<string, any>;
+    let okMsg: string;
 
-    const rows = [
-      {
-        user_id: userId, status: "SUCCESS", direction: "RONDA_IN",
-        method: "MANUAL_ADMIN", device: "MANUAL_ADMIN", ip_address: "0.0.0.0", branch: "UTAMA",
-        created_at: new Date(inMs).toISOString(), late_weight: late ? 0.5 : 1,
-      },
-      {
+    if (type === "PULANG") {
+      // absen PULANG manual — wajib sudah ada MASUK, belum ada PULANG
+      if (!existingIn) {
+        return NextResponse.json({ success: false, message: "Belum ada absen masuk — absenkan masuk dulu baru pulang." }, { status: 400 });
+      }
+      if (existingOut) {
+        return NextResponse.json({ success: false, message: "Karyawan ini sudah absen pulang ronda (tidak bisa dobel)" }, { status: 409 });
+      }
+      row = {
         user_id: userId, status: "SUCCESS", direction: "RONDA_OUT",
         method: "MANUAL_ADMIN", device: "MANUAL_ADMIN", ip_address: "0.0.0.0", branch: "UTAMA",
         created_at: new Date(win.endMs).toISOString(), late_weight: null,
-      },
-    ];
+      };
+      okMsg = "Absen pulang ronda manual tersimpan";
+    } else {
+      // absen MASUK manual — belum boleh ada MASUK
+      if (existingIn) {
+        return NextResponse.json({ success: false, message: "Karyawan ini sudah absen masuk ronda (tidak bisa dobel)" }, { status: 409 });
+      }
+      const late = status === "TELAT";
+      const inMs = late ? win.startMs + 60_000 : win.startMs; // TELAT = 1 menit setelah batas tepat
+      row = {
+        user_id: userId, status: "SUCCESS", direction: "RONDA_IN",
+        method: "MANUAL_ADMIN", device: "MANUAL_ADMIN", ip_address: "0.0.0.0", branch: "UTAMA",
+        created_at: new Date(inMs).toISOString(), late_weight: late ? 0.5 : 1,
+      };
+      okMsg = `Absen masuk ronda manual tersimpan (${late ? "telat +½" : "tepat +1"})`;
+    }
 
-    const { error } = await supabase.from("face_verifications").insert(rows);
+    const { error } = await supabase.from("face_verifications").insert(row);
     if (error) return NextResponse.json({ success: false, message: error.message }, { status: 500 });
 
-    return NextResponse.json({ success: true, message: `Absen ronda manual tersimpan (${late ? "telat +½" : "tepat +1"})` });
+    return NextResponse.json({ success: true, message: okMsg });
   } catch (err: any) {
     return NextResponse.json({ success: false, message: err?.message ?? "Server error" }, { status: 500 });
   }
