@@ -1620,7 +1620,35 @@ const SidebarContent = React.memo(function SidebarContent({
     const el = navRef.current;
     if (!el) return;
     const saved = sessionStorage.getItem(scrollKey);
-    if (saved) requestAnimationFrame(() => { el.scrollTop = parseInt(saved, 10); });
+    if (!saved) return;
+    const target = parseInt(saved, 10);
+    if (Number.isNaN(target)) return;
+
+    // ⚠️ FIX scroll "geser ke atas" saat pindah halaman:
+    // Satu requestAnimationFrame kebaca TERLALU CEPAT — saat itu grup collapsible
+    // masih transisi (grid-rows 300ms) + auto-open grup aktif, jadi tinggi konten
+    // belum final → scrollTop ke-clamp ke max yang masih kecil → sidebar loncat ke
+    // atas. Solusi: pin scrollTop tiap frame (~400ms) sampai tinggi settle, tapi
+    // berhenti kalau user scroll manual biar nggak "ngelawan" gerakan user.
+    const deadline = performance.now() + 400;
+    let raf = 0;
+    let aborted = false;
+    const abort = () => { aborted = true; };
+    el.addEventListener("wheel", abort, { passive: true, once: true });
+    el.addEventListener("touchmove", abort, { passive: true, once: true });
+
+    const pin = () => {
+      if (aborted) return;
+      el.scrollTop = target;
+      if (performance.now() < deadline) raf = requestAnimationFrame(pin);
+    };
+    raf = requestAnimationFrame(pin);
+
+    return () => {
+      cancelAnimationFrame(raf);
+      el.removeEventListener("wheel", abort);
+      el.removeEventListener("touchmove", abort);
+    };
   }, [loading, scrollKey]);
 
   const handleNavScroll = useCallback(() => {

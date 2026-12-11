@@ -47,7 +47,7 @@ export async function GET(request: Request) {
 
     let fvQ = supabase
       .from("face_verifications")
-      .select("id, user_id, direction, created_at, users!inner (id, name, role)")
+      .select("id, user_id, direction, created_at, method, users!inner (id, name, role)")
       .in("direction", ["RONDA_IN", "RONDA_OUT"]).eq("status", "SUCCESS")
       .filter("users.deleted_at", "is", null)
       .gte("created_at", winStart).lte("created_at", winEnd)
@@ -61,9 +61,14 @@ export async function GET(request: Request) {
     // kumpulkan SEMUA event RONDA_IN / RONDA_OUT per user (dicocokkan via window).
     const inEventsByUser: Record<string, string[]> = {};
     const outEventsByUser: Record<string, string[]> = {};
+    // lookup metode absen per event: user_id → direction → ms → method (buat kolom Metode)
+    const methodByEvent: Record<string, Record<string, Record<number, string | null>>> = {};
     for (const r of (fvs ?? []) as any[]) {
       if (r.direction === "RONDA_IN") (inEventsByUser[r.user_id] ??= []).push(r.created_at);
       else (outEventsByUser[r.user_id] ??= []).push(r.created_at);
+      const byDir = (methodByEvent[r.user_id] ??= {});
+      const byMs = (byDir[r.direction] ??= {});
+      byMs[Date.parse(r.created_at)] = r.method ?? null;
     }
 
     const schedByUser: Record<string, RondaScheduleRow[]> = {};
@@ -93,6 +98,9 @@ export async function GET(request: Request) {
           scheduled_end: d.scheduledEnd,  // ✅ jam selesai
           in_at: d.checkedInAt,
           out_at: d.checkedOutAt,         // ✅ dari window-matching
+          // ✅ metode absen ASLI dari DB (null = belum ada data → tampil "–")
+          method_in: d.checkedInAt ? (methodByEvent[uid]?.["RONDA_IN"]?.[Date.parse(d.checkedInAt)] ?? null) : null,
+          method_out: d.checkedOutAt ? (methodByEvent[uid]?.["RONDA_OUT"]?.[Date.parse(d.checkedOutAt)] ?? null) : null,
           late: d.late,
           credit: d.credit,
         });

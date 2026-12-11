@@ -3281,3 +3281,16 @@ html.dark .hover\:bg-slate-100\/70:hover { background-color: #202d42 !important;
 html.dark .\[\&_tbody_tr\:nth-child\(even\)\]\:bg-slate-50\/40 tbody tr:nth-child(even) {
   background-color: rgba(255,255,255,0.03) !important;
 }
+/* ============================================================
+   Halaman Lencana (LeaderboardCharts) — tint terang yang lolos
+   di dark: band podium, header tabel, stat chip, baris juara.
+   Aman kalau ada yang dobel (nilai sama, aturan terakhir menang).
+   ============================================================ */
+html.dark .bg-gray-50\/40              { background-color: rgba(255,255,255,0.02) !important; } /* band podium + wadah kartu mobile */
+html.dark .bg-gray-50\/80              { background-color: #131d2e !important; }                /* header tabel + stat chip */
+html.dark .hover\:bg-gray-50\/70:hover { background-color: #202d42 !important; }                /* hover baris tabel */
+
+/* Baris juara — highlight tetap ada, tapi versi gelap */
+html.dark .bg-amber-50                 { background-color: rgba(251,191,36,0.10) !important; }  /* rank 1 (emas) */
+html.dark .bg-orange-50\/60            { background-color: rgba(249,115,22,0.09) !important; }  /* rank 3 (bronze) */
+html.dark .bg-gray-50 { background-color: rgba(255,255,255,0.04) !important; }

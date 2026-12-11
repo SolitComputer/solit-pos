@@ -12,6 +12,8 @@ type RondaRecord = {
   scheduled: string;        // "20:00"
   in_at: string | null;
   out_at: string | null;
+  method_in: string | null;   // ✅ FACE / BIOMETRIC / MANUAL_ADMIN (asli dari DB)
+  method_out: string | null;
   late: boolean;
   credit: 0 | 0.5 | 1;
 };
@@ -20,7 +22,17 @@ const MONTH_NAMES = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Ju
 const initials = (n: string) => n.split(" ").slice(0, 2).map(w => w[0]).join("").toUpperCase();
 const fmtDate = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("id-ID", { weekday: "short", day: "numeric", month: "short" });
 const fmtTime = (iso: string | null) => iso ? new Date(iso).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" }) : "–";
-
+// ✅ metode absen ASLI — JANGAN ngarang: null = "–"
+const methodLabel = (m: string | null): string => m === "FACE" ? "Wajah" : m === "BIOMETRIC" ? "Sidik Jari" : m === "MANUAL_ADMIN" ? "Manual" : "–";
+const methodStyle = (m: string | null): string =>
+  m === "FACE" ? "bg-blue-50 text-blue-600 border-blue-200"
+  : m === "BIOMETRIC" ? "bg-purple-50 text-purple-600 border-purple-200"
+  : m === "MANUAL_ADMIN" ? "bg-gray-100 text-gray-500 border-gray-200" : "";
+// Tab filter hari ronda (getDay: 0=Min … 6=Sab); -1 = Semua
+const DAY_TABS: { v: number; label: string }[] = [
+  { v: -1, label: "Semua" }, { v: 1, label: "Sen" }, { v: 2, label: "Sel" }, { v: 3, label: "Rab" },
+  { v: 4, label: "Kam" }, { v: 5, label: "Jum" }, { v: 6, label: "Sab" }, { v: 0, label: "Min" },
+];
 // ─── Gerbang Kalender Bulan (ala halaman Absensi) ───────────────────────────
 function RondaMonthSelector({ onSelect }: { onSelect: (year: number, month: number) => void }) {
   const today = new Date();
@@ -68,6 +80,7 @@ export default function DaftarHadirRondaPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [picked, setPicked] = useState(false); // ✅ gerbang kalender: false = pilih bulan dulu
+  const [dayFilter, setDayFilter] = useState<number>(new Date().getDay()); // ✅ filter hari ronda (default: hari ini)
   // ✅ NEW — absen manual ronda (admin/kepala divisi)
   const [canManage, setCanManage] = useState(false);
   const [manualTarget, setManualTarget] = useState<RondaRecord | null>(null);
@@ -120,9 +133,11 @@ export default function DaftarHadirRondaPage() {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const list = q ? records.filter(r => r.user_name.toLowerCase().includes(q)) : records;
+    let list = records;
+    if (dayFilter !== -1) list = list.filter(r => new Date(`${r.ronda_date}T12:00:00`).getDay() === dayFilter);
+    if (q) list = list.filter(r => r.user_name.toLowerCase().includes(q));
     return [...list].sort((a, b) => b.ronda_date.localeCompare(a.ronda_date) || a.user_name.localeCompare(b.user_name));
-  }, [records, search]);
+  }, [records, search, dayFilter]);
 
   const stats = useMemo(() => ({
     scheduled: records.length,
@@ -199,6 +214,16 @@ export default function DaftarHadirRondaPage() {
         {search && <button onClick={() => setSearch("")} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-300 hover:text-red-500 font-black">×</button>}
       </div>
 
+      {/* Tab filter hari ronda */}
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 -mx-1 px-1">
+        {DAY_TABS.map(d => (
+          <button key={d.v} onClick={() => setDayFilter(d.v)}
+            className={`flex-shrink-0 px-3.5 py-2 rounded-xl text-xs font-black border transition ${dayFilter === d.v ? "bg-indigo-600 text-white border-indigo-600 shadow" : "bg-white text-gray-500 border-gray-200 hover:bg-gray-50"}`}>
+            {d.label}
+          </button>
+        ))}
+      </div>
+
       {/* Tabel (ala halaman Absensi) */}
       {loading ? (
         <div className="py-16 text-center text-sm text-gray-400">Memuat...</div>
@@ -206,7 +231,11 @@ export default function DaftarHadirRondaPage() {
         <div className="py-16 text-center bg-gray-50 rounded-2xl border border-gray-100">
           <Moon size={26} className="opacity-30 mx-auto" />
           <p className="text-sm text-gray-400 font-semibold mt-2">
-            {search ? `Tidak ada ronda untuk "${search}"` : "Belum ada jadwal ronda bulan ini"}
+            {search
+              ? `Tidak ada ronda untuk "${search}"`
+              : dayFilter !== -1
+                ? `Tidak ada jadwal ronda hari ${DAY_TABS.find(d => d.v === dayFilter)?.label} bulan ini`
+                : "Belum ada jadwal ronda bulan ini"}
           </p>
         </div>
       ) : (
@@ -218,7 +247,9 @@ export default function DaftarHadirRondaPage() {
                   <th className="px-4 py-3 text-left text-[10px] font-black text-gray-400 uppercase tracking-widest">Karyawan</th>
                   <th className="px-4 py-3 text-left text-[10px] font-black text-gray-400 uppercase tracking-widest whitespace-nowrap">Tanggal Ronda</th>
                   <th className="px-4 py-3 text-center text-[10px] font-black text-gray-400 uppercase tracking-widest">Jam Masuk</th>
+                  <th className="px-4 py-3 text-center text-[10px] font-black text-gray-400 uppercase tracking-widest whitespace-nowrap">Metode Masuk</th>
                   <th className="px-4 py-3 text-center text-[10px] font-black text-gray-400 uppercase tracking-widest">Jam Pulang</th>
+                  <th className="px-4 py-3 text-center text-[10px] font-black text-gray-400 uppercase tracking-widest whitespace-nowrap">Metode Pulang</th>
                   <th className="px-4 py-3 text-center text-[10px] font-black text-gray-400 uppercase tracking-widest">Status</th>
                   <th className="px-4 py-3 text-center text-[10px] font-black text-gray-400 uppercase tracking-widest">Aksi</th>
                 </tr>
@@ -244,8 +275,18 @@ export default function DaftarHadirRondaPage() {
                       <td className="px-4 py-3 text-center whitespace-nowrap">
                         <span className={`text-[12px] font-bold ${r.in_at ? "text-gray-700" : "text-gray-300"}`}>{fmtTime(r.in_at)}</span>
                       </td>
+                      <td className="px-4 py-3 text-center">
+                        {r.method_in ? (
+                          <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full border ${methodStyle(r.method_in)}`}>{methodLabel(r.method_in)}</span>
+                        ) : <span className="text-gray-300 text-xs">–</span>}
+                      </td>
                       <td className="px-4 py-3 text-center whitespace-nowrap">
                         <span className={`text-[12px] font-bold ${r.out_at ? "text-gray-700" : "text-gray-300"}`}>{r.out_at ? fmtTime(r.out_at) : "Belum pulang"}</span>
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        {r.method_out ? (
+                          <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full border ${methodStyle(r.method_out)}`}>{methodLabel(r.method_out)}</span>
+                        ) : <span className="text-gray-300 text-xs">–</span>}
                       </td>
                       <td className="px-4 py-3 text-center">
                         <span className={`inline-block text-[10px] font-black px-2.5 py-1 rounded-full border ${b.c}`}>{b.t}</span>

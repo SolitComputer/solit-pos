@@ -59,7 +59,7 @@ export function RondaScheduleTab({
     const [search, setSearch] = useState("");
     const [selectedUsers, setSelectedUsers] = useState<string[]>([]);
     const [selectedDates, setSelectedDates] = useState<string[]>([]);
-    const [openTime, setOpenTime] = useState("23:30");   // ✅ jam absen dibuka
+    const [openTime, setOpenTime] = useState("23:00");   // ✅ jam absen dibuka
     const [startTime, setStartTime] = useState("00:00"); // batas tepat waktu (lewat ini telat)
     const [endTime, setEndTime] = useState("06:00");     // jam selesai ronda (window ditutup)
     const [notes, setNotes] = useState("");

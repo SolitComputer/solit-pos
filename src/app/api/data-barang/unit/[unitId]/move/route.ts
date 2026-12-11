@@ -157,8 +157,43 @@ async function postHandler(req: NextRequest, props: Props, user: AuthUser) {
     }
 
     // ─── Pindahkan unit ───────────────────────────────────────────────────
+    // Payload dasar: ubah FK folder.
+    const movePayload: Record<string, any> = { [fkCol]: target_folder_id };
+
+    // ⬇️ FIX SN LEPAS — snapshot identitas folder ke UNIT saat unit DILEPAS.
+    // Di model folder-first, identitas (merk/cpu/ram/storage/kategori/nama)
+    // nyimpen di PARENT folder; kolom identitas di baris unit kosong. Begitu
+    // unit dilepas (laptop_id/accessory_id = NULL), tampilan SN Lepas baca dari
+    // UNIT (normalizeSnLepas) → semua kosong + "Tanpa Kategori".
+    // Solusi: copy identitas folder ke unit DULU sebelum FK di-null-kan.
+    // Pakai `unit.X ?? folder.X` → cuma isi field yang MASIH kosong di unit,
+    // jadi unit yang sudah punya identitas sendiri (flow SN-first) tidak ditimpa.
+    if (target_folder_id === null && currentFolderId) {
+      const { data: srcFolder } = await supabaseAdmin
+        .from(folderTable).select("*").eq("id", currentFolderId).maybeSingle();
+      if (srcFolder) {
+        if (isLaptop) {
+          movePayload.name = unit.name ?? srcFolder.laptop_name ?? null;
+          movePayload.category = unit.category ?? srcFolder.category ?? null;
+          movePayload.brand = unit.brand ?? srcFolder.brand ?? null;
+          movePayload.cpu = unit.cpu ?? srcFolder.cpu ?? null;
+          movePayload.ram = unit.ram ?? srcFolder.ram ?? null;
+          movePayload.storage = unit.storage ?? srcFolder.storage ?? null;
+          movePayload.gpu = unit.gpu ?? srcFolder.gpu ?? null;
+          movePayload.display = unit.display ?? srcFolder.display ?? null;
+          movePayload.grade = unit.grade ?? srcFolder.grade ?? null;
+        } else {
+          movePayload.name = unit.name ?? srcFolder.name ?? null;
+          movePayload.category = unit.category ?? srcFolder.category ?? null;
+          movePayload.brand = unit.brand ?? srcFolder.brand ?? null;
+          movePayload.spec = unit.spec ?? srcFolder.spec ?? null;
+          movePayload.grade = unit.grade ?? srcFolder.grade ?? null;
+        }
+      }
+    }
+
     const { error: moveErr } = await supabaseAdmin.from(unitTable)
-      .update({ [fkCol]: target_folder_id }).eq("id", unitId);
+      .update(movePayload).eq("id", unitId);
     if (moveErr) return NextResponse.json({ success: false, message: moveErr.message }, { status: 400 });
 
     // ─── Folder asal: cek sisa unit, kalau habis → RESET identitas (Edge 1 B)
