@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Moon, ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { Moon, ChevronLeft, ChevronRight, ChevronDown, Search } from "lucide-react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 
 type RondaRecord = {
@@ -81,6 +81,7 @@ export default function DaftarHadirRondaPage() {
   const [search, setSearch] = useState("");
   const [picked, setPicked] = useState(false); // ✅ gerbang kalender: false = pilih bulan dulu
   const [dayFilter, setDayFilter] = useState<number>(new Date().getDay()); // ✅ filter hari ronda (default: hari ini)
+  const [expandedDates, setExpandedDates] = useState<Set<string>>(new Set()); // ✅ dropdown per tanggal
   // ✅ NEW — absen manual ronda (admin/kepala divisi)
   const [canManage, setCanManage] = useState(false);
   const [manualTarget, setManualTarget] = useState<RondaRecord | null>(null);
@@ -136,8 +137,15 @@ export default function DaftarHadirRondaPage() {
     let list = records;
     if (dayFilter !== -1) list = list.filter(r => new Date(`${r.ronda_date}T12:00:00`).getDay() === dayFilter);
     if (q) list = list.filter(r => r.user_name.toLowerCase().includes(q));
-    return [...list].sort((a, b) => b.ronda_date.localeCompare(a.ronda_date) || a.user_name.localeCompare(b.user_name));
+      return [...list].sort((a, b) => b.ronda_date.localeCompare(a.ronda_date) || a.user_name.localeCompare(b.user_name));
   }, [records, search, dayFilter]);
+
+  // ✅ group per tanggal: 1 kartu = 1 tanggal (dropdown)
+  const grouped = useMemo(() => {
+    const groups: Record<string, RondaRecord[]> = {};
+    for (const r of filtered) (groups[r.ronda_date] ??= []).push(r);
+    return Object.entries(groups);
+  }, [filtered]);
 
   const stats = useMemo(() => ({
     scheduled: records.length,
@@ -238,85 +246,79 @@ export default function DaftarHadirRondaPage() {
                 : "Belum ada jadwal ronda bulan ini"}
           </p>
         </div>
-      ) : (
-        <div className="bg-white border border-gray-100 rounded-2xl shadow-sm overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-gray-100 bg-gray-50/60">
-                  <th className="px-4 py-3 text-left text-[10px] font-black text-gray-400 uppercase tracking-widest">Karyawan</th>
-                  <th className="px-4 py-3 text-left text-[10px] font-black text-gray-400 uppercase tracking-widest whitespace-nowrap">Tanggal Ronda</th>
-                  <th className="px-4 py-3 text-center text-[10px] font-black text-gray-400 uppercase tracking-widest">Jam Masuk</th>
-                  <th className="px-4 py-3 text-center text-[10px] font-black text-gray-400 uppercase tracking-widest whitespace-nowrap">Metode Masuk</th>
-                  <th className="px-4 py-3 text-center text-[10px] font-black text-gray-400 uppercase tracking-widest">Jam Pulang</th>
-                  <th className="px-4 py-3 text-center text-[10px] font-black text-gray-400 uppercase tracking-widest whitespace-nowrap">Metode Pulang</th>
-                  <th className="px-4 py-3 text-center text-[10px] font-black text-gray-400 uppercase tracking-widest">Status</th>
-                  <th className="px-4 py-3 text-center text-[10px] font-black text-gray-400 uppercase tracking-widest">Aksi</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((r, i) => {
-                  const b = badge(r);
-                  return (
-                    <tr key={`${r.user_id}_${r.ronda_date}_${i}`} className="border-b border-gray-50 last:border-0 hover:bg-gray-50/40 transition">
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-400 to-indigo-600 flex items-center justify-center text-white text-[10px] font-black flex-shrink-0">{initials(r.user_name)}</span>
-                          <div className="min-w-0">
-                            <p className="text-[13px] font-black text-gray-800 truncate">{r.user_name}</p>
-                            <p className="text-[10px] text-gray-400 font-semibold truncate uppercase tracking-wide">{r.user_role}</p>
+         ) : (
+        <div className="space-y-2">
+          {grouped.map(([dk, items]) => {
+            const open = expandedDates.has(dk);
+            return (
+              <div key={dk} className="bg-white border border-gray-100 rounded-2xl shadow-sm overflow-hidden">
+                <button type="button"
+                  onClick={() => setExpandedDates(p => { const n = new Set(p); n.has(dk) ? n.delete(dk) : n.add(dk); return n; })}
+                  className="w-full flex items-center justify-between gap-2 px-4 py-3 hover:bg-gray-50/60 transition">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-indigo-100 text-indigo-600 flex-shrink-0"><Moon size={16} /></span>
+                    <div className="min-w-0 text-left">
+                      <p className="text-[12px] font-black text-gray-800">{fmtDate(dk)}</p>
+                      <p className="text-[10px] text-gray-400 font-semibold truncate">jadwal {items[0].scheduled}</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 flex-shrink-0">
+                    <span className="text-[9px] font-black bg-indigo-50 text-indigo-700 border border-indigo-200 px-2 py-0.5 rounded-lg whitespace-nowrap">{items.length} orang</span>
+                    <ChevronDown size={16} className={`text-gray-400 transition-transform ${open ? "rotate-180" : ""}`} />
+                  </div>
+                </button>
+                {open && (
+                  <div className="px-3 pb-3 pt-2 space-y-2 border-t border-gray-50">
+                    {items.map((r, i) => {
+                      const b = badge(r);
+                      return (
+                        <div key={`${r.user_id}_${r.ronda_date}_${i}`} className="bg-gray-50 rounded-xl px-3 py-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-400 to-indigo-600 flex items-center justify-center text-white text-[9px] font-black flex-shrink-0">{initials(r.user_name)}</span>
+                              <div className="min-w-0">
+                                <p className="text-[12px] font-black text-gray-800 truncate">{r.user_name}</p>
+                                <p className="text-[9px] text-gray-400 font-semibold truncate uppercase tracking-wide">{r.user_role}</p>
+                              </div>
+                            </div>
+                            <span className={`text-[10px] font-black px-2.5 py-1 rounded-full border flex-shrink-0 ${b.c}`}>{b.t}</span>
                           </div>
+                          <div className="flex items-center gap-x-4 gap-y-1 mt-2 flex-wrap text-[10px] pl-10">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-gray-400 font-bold uppercase tracking-wide">Masuk</span>
+                              <span className={`font-bold ${r.in_at ? "text-gray-700" : "text-gray-300"}`}>{fmtTime(r.in_at)}</span>
+                              {r.method_in && <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full border ${methodStyle(r.method_in)}`}>{methodLabel(r.method_in)}</span>}
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-gray-400 font-bold uppercase tracking-wide">Pulang</span>
+                              <span className={`font-bold ${r.out_at ? "text-gray-700" : "text-gray-300"}`}>{r.out_at ? fmtTime(r.out_at) : "Belum pulang"}</span>
+                              {r.method_out && <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full border ${methodStyle(r.method_out)}`}>{methodLabel(r.method_out)}</span>}
+                            </div>
+                          </div>
+                          {canManage && (!r.in_at || !r.out_at) && (
+                            <div className="flex items-center gap-1.5 mt-2 pl-10">
+                              {!r.in_at && (
+                                <button onClick={() => { setManualTarget(r); setManualType("MASUK"); setManualStatus("TEPAT"); setManualError(""); }}
+                                  className="text-[10px] font-black px-2.5 py-1 rounded-full border border-emerald-200 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 transition">
+                                  + Masuk
+                                </button>
+                              )}
+                              {r.in_at && !r.out_at && (
+                                <button onClick={() => { setManualTarget(r); setManualType("PULANG"); setManualError(""); }}
+                                  className="text-[10px] font-black px-2.5 py-1 rounded-full border border-indigo-200 text-indigo-600 bg-indigo-50 hover:bg-indigo-100 transition">
+                                  + Pulang
+                                </button>
+                              )}
+                            </div>
+                          )}
                         </div>
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        <p className="text-[12px] font-bold text-gray-700">{fmtDate(r.ronda_date)}</p>
-                        <p className="text-[10px] text-gray-400 font-semibold">jadwal {r.scheduled}</p>
-                      </td>
-                      <td className="px-4 py-3 text-center whitespace-nowrap">
-                        <span className={`text-[12px] font-bold ${r.in_at ? "text-gray-700" : "text-gray-300"}`}>{fmtTime(r.in_at)}</span>
-                      </td>
-                      <td className="px-4 py-3 text-center">
-                        {r.method_in ? (
-                          <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full border ${methodStyle(r.method_in)}`}>{methodLabel(r.method_in)}</span>
-                        ) : <span className="text-gray-300 text-xs">–</span>}
-                      </td>
-                      <td className="px-4 py-3 text-center whitespace-nowrap">
-                        <span className={`text-[12px] font-bold ${r.out_at ? "text-gray-700" : "text-gray-300"}`}>{r.out_at ? fmtTime(r.out_at) : "Belum pulang"}</span>
-                      </td>
-                      <td className="px-4 py-3 text-center">
-                        {r.method_out ? (
-                          <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full border ${methodStyle(r.method_out)}`}>{methodLabel(r.method_out)}</span>
-                        ) : <span className="text-gray-300 text-xs">–</span>}
-                      </td>
-                      <td className="px-4 py-3 text-center">
-                        <span className={`inline-block text-[10px] font-black px-2.5 py-1 rounded-full border ${b.c}`}>{b.t}</span>
-                      </td>
-                                       <td className="px-4 py-3 text-center whitespace-nowrap">
-                        {canManage && (!r.in_at || !r.out_at) ? (
-                          <div className="flex items-center justify-center gap-1.5">
-                            {!r.in_at && (
-                              <button onClick={() => { setManualTarget(r); setManualType("MASUK"); setManualStatus("TEPAT"); setManualError(""); }}
-                                className="text-[10px] font-black px-2.5 py-1 rounded-full border border-emerald-200 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 transition">
-                                + Masuk
-                              </button>
-                            )}
-                            {r.in_at && !r.out_at && (
-                              <button onClick={() => { setManualTarget(r); setManualType("PULANG"); setManualError(""); }}
-                                className="text-[10px] font-black px-2.5 py-1 rounded-full border border-indigo-200 text-indigo-600 bg-indigo-50 hover:bg-indigo-100 transition">
-                                + Pulang
-                              </button>
-                            )}
-                          </div>
-                        ) : (
-                          <span className="text-gray-300 text-xs">–</span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
 
