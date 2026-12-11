@@ -11,6 +11,7 @@ export const DRIVE_DIVISION_CHANNELS = [
   "E-Commerce",
   "Story Instagram",
   "Mentahan Bahan Posting",
+  "Story WhatsApp",
   "Bahan Story Toko",
 ] as const;
 
