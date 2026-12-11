@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Clock, Moon, Search } from "lucide-react";
+import { AlertTriangle, ChevronDown, Clock, Moon, Search } from "lucide-react";
 import type { RondaScheduleRow } from "@/lib/rondaSchedule";
 
 type UserInfo = { id: string; name: string; role: string };
@@ -64,6 +64,7 @@ export function RondaScheduleTab({
     const [endTime, setEndTime] = useState("06:00");     // jam selesai ronda (window ditutup)
     const [notes, setNotes] = useState("");
     const [scheduleSearch, setScheduleSearch] = useState("");
+    const [expandedDates, setExpandedDates] = useState<Set<string>>(new Set()); // ✅ dropdown per tanggal
 
     const filteredUsers = useMemo(
         () => (search ? users.filter(u => u.name.toLowerCase().includes(search.toLowerCase())) : users),
@@ -105,7 +106,7 @@ export function RondaScheduleTab({
         });
     }, [schedules, scheduleSearch, userById]);
 
-    // ✅ group per tanggal: 1 kartu = 1 tanggal, isinya daftar karyawan
+    // ✅ group per tanggal: 1 header = 1 tanggal (dropdown), isinya daftar karyawan
     const groupedSchedules = useMemo(() => {
         const groups: Record<string, RondaScheduleRow[]> = {};
         for (const s of filteredSchedules) (groups[s.ronda_date] ??= []).push(s);
@@ -360,7 +361,7 @@ export function RondaScheduleTab({
                 </div>
             )}
 
-            {/* Jadwal ronda aktif */}
+            {/* Jadwal ronda aktif — 1 tanggal = 1 dropdown */}
             <section>
                 <p className="text-[11px] font-black text-gray-500 uppercase tracking-wide mb-3">
                     Jadwal Ronda Bulan Ini
@@ -391,44 +392,52 @@ export function RondaScheduleTab({
                         <Search size={22} className="opacity-30 mx-auto" />
                         <p className="text-[11px] text-gray-400 font-semibold mt-2">Tidak ada jadwal cocok untuk "{scheduleSearch}"</p>
                     </div>
-                 ) : (
+                ) : (
                     <div className="space-y-2">
                         {groupedSchedules.map(([dk, items]) => {
                             const first = items[0];
+                            const open = expandedDates.has(dk);
                             return (
-                                <div key={dk} className="bg-white border border-gray-100 rounded-2xl px-4 py-3 shadow-sm">
-                                    {/* header: 1 tanggal + window */}
-                                    <div className="flex items-center justify-between gap-2 mb-2.5 flex-wrap">
+                                <div key={dk} className="bg-white border border-gray-100 rounded-2xl shadow-sm overflow-hidden">
+                                    {/* header tanggal — pencet buat buka/tutup dropdown */}
+                                    <button type="button"
+                                        onClick={() => setExpandedDates(p => { const n = new Set(p); n.has(dk) ? n.delete(dk) : n.add(dk); return n; })}
+                                        className="w-full flex items-center justify-between gap-2 px-4 py-3 hover:bg-gray-50/60 transition">
                                         <div className="flex items-center gap-2 min-w-0">
                                             <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-indigo-100 text-indigo-600 flex-shrink-0"><Moon size={16} /></span>
-                                            <div className="min-w-0">
+                                            <div className="min-w-0 text-left">
                                                 <p className="text-[12px] font-black text-gray-800">{fmtDateLong(dk)}</p>
                                                 <p className="text-[10px] text-indigo-600 font-bold truncate">{rondaWindowLabel(first)} · tepat {pad2(first.scheduled_start_hour)}:{pad2(first.scheduled_start_minute)}</p>
                                             </div>
                                         </div>
-                                        <span className="text-[9px] font-black bg-indigo-50 text-indigo-700 border border-indigo-200 px-2 py-0.5 rounded-lg flex-shrink-0 whitespace-nowrap">{items.length} orang</span>
-                                    </div>
-                                    {/* daftar karyawan di tanggal ini */}
-                                    <div className="space-y-1.5">
-                                        {items.map(s => {
-                                            const name = (s as any).users?.name ?? userById[s.user_id]?.name ?? "—";
-                                            return (
-                                                <div key={s.id} className="flex items-center justify-between gap-2 bg-gray-50 rounded-xl px-2.5 py-1.5">
-                                                    <div className="flex items-center gap-2 min-w-0">
-                                                        <span className="w-7 h-7 rounded-lg bg-gradient-to-br from-indigo-400 to-indigo-600 flex items-center justify-center text-white text-[9px] font-black flex-shrink-0">{initials(name)}</span>
-                                                        <div className="min-w-0">
-                                                            <p className="text-[11px] font-black text-gray-700 truncate">{name}</p>
-                                                            {s.notes && <p className="text-[9px] text-indigo-400 font-semibold truncate">{s.notes}</p>}
+                                        <div className="flex items-center gap-2 flex-shrink-0">
+                                            <span className="text-[9px] font-black bg-indigo-50 text-indigo-700 border border-indigo-200 px-2 py-0.5 rounded-lg whitespace-nowrap">{items.length} orang</span>
+                                            <ChevronDown size={16} className={`text-gray-400 transition-transform ${open ? "rotate-180" : ""}`} />
+                                        </div>
+                                    </button>
+                                    {/* isi dropdown — daftar karyawan di tanggal ini */}
+                                    {open && (
+                                        <div className="px-4 pb-3 pt-2 space-y-1.5 border-t border-gray-50">
+                                            {items.map(s => {
+                                                const name = (s as any).users?.name ?? userById[s.user_id]?.name ?? "—";
+                                                return (
+                                                    <div key={s.id} className="flex items-center justify-between gap-2 bg-gray-50 rounded-xl px-2.5 py-1.5">
+                                                        <div className="flex items-center gap-2 min-w-0">
+                                                            <span className="w-7 h-7 rounded-lg bg-gradient-to-br from-indigo-400 to-indigo-600 flex items-center justify-center text-white text-[9px] font-black flex-shrink-0">{initials(name)}</span>
+                                                            <div className="min-w-0">
+                                                                <p className="text-[11px] font-black text-gray-700 truncate">{name}</p>
+                                                                {s.notes && <p className="text-[9px] text-indigo-400 font-semibold truncate">{s.notes}</p>}
+                                                            </div>
                                                         </div>
+                                                        <button onClick={() => remove(s.id)} disabled={deleting === s.id}
+                                                            className="w-7 h-7 flex items-center justify-center rounded-lg text-red-400 hover:bg-red-100 hover:text-red-600 transition font-black flex-shrink-0" title="Hapus jadwal">
+                                                            {deleting === s.id ? <span className="w-3.5 h-3.5 border-2 border-red-300 border-t-red-500 rounded-full animate-spin block" /> : "×"}
+                                                        </button>
                                                     </div>
-                                                    <button onClick={() => remove(s.id)} disabled={deleting === s.id}
-                                                        className="w-7 h-7 flex items-center justify-center rounded-lg text-red-400 hover:bg-red-100 hover:text-red-600 transition font-black flex-shrink-0" title="Hapus jadwal">
-                                                        {deleting === s.id ? <span className="w-3.5 h-3.5 border-2 border-red-300 border-t-red-500 rounded-full animate-spin block" /> : "×"}
-                                                    </button>
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
                                 </div>
                             );
                         })}
