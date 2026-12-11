@@ -1470,7 +1470,9 @@ function PostingInternalUnified({ folders, groups, canEdit, onToggle }: {
   // Channel yang masuk Posting Internal: Story WhatsApp + Mentahan Bahan Posting
   const isInternalChannel = (name: string) => {
     const n = (name ?? "").trim().toLowerCase();
-    return n.includes("whatsapp") || n.includes("mentahan");
+    // "whatsapp" sengaja DIPERTAHANKAN supaya folder campaign LAMA (yang channel-nya
+    // terlanjur bernama "Story WhatsApp" di DB) tetap kebaca di Posting Internal.
+    return n.includes("whatsapp") || n.includes("mentahan") || n.includes("story toko");
   };
   for (const f of folders) {
     const chs = (f as DriveFolder & { channels?: ChannelState[] | null }).channels;
