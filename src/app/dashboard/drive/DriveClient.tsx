@@ -1467,12 +1467,12 @@ function PostingInternalUnified({ folders, groups, canEdit, onToggle }: {
 
   // Kumpulin semua channel folder yang SELESAI (ACC) dari semua campaign → label "channel - campaign"
   const targets: { channelId: string; label: string; posted: string[] }[] = [];
-  // Channel yang masuk Posting Internal: Story WhatsApp + Mentahan Bahan Posting
+  // Channel yang masuk Posting Internal: Story WhatsApp + Mentahan Bahan Posting + E-Commerce
   const isInternalChannel = (name: string) => {
     const n = (name ?? "").trim().toLowerCase();
     // "whatsapp" sengaja DIPERTAHANKAN supaya folder campaign LAMA (yang channel-nya
     // terlanjur bernama "Story WhatsApp" di DB) tetap kebaca di Posting Internal.
-    return n.includes("whatsapp") || n.includes("mentahan") || n.includes("story toko");
+    return n.includes("whatsapp") || n.includes("mentahan") || n.includes("story toko") || n.includes("commerce");
   };
   for (const f of folders) {
     const chs = (f as DriveFolder & { channels?: ChannelState[] | null }).channels;
