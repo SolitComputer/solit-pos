@@ -603,7 +603,6 @@ function PostingSection({
     report.brands?.length ? report.brands : [report.brand]
   ).filter(Boolean) as CCBrand[];
   const [postBrand, setPostBrand] = useState<CCBrand>(reportBrands[0] ?? report.brand);
-
   const [platform, setPlatform] = useState<string>("Instagram");
   const [url, setUrl] = useState("");
   const [adding, setAdding] = useState(false);
@@ -650,7 +649,6 @@ function PostingSection({
 
       setUrl("");
       await reloadPostings();
-
       //  error sync TIDAK lagi disembunyikan
       if (json.message && !json.synced) {
         alert(`Metrik tidak bisa ditarik otomatis:\n\n${json.message}\n\nSilakan isi View/Like/Komen manual.`);
@@ -780,6 +778,7 @@ function PostingSection({
               {adding ? "Menarik…" : "+ Tambah"}
             </button>
           </div>
+
           <p className="text-[11px] text-gray-400">
             YouTube · Instagram · TikTok → metrik ditarik <b>otomatis</b> dari link. Platform lain diisi manual.
           </p>
@@ -796,7 +795,7 @@ function PostingSection({
           const busy = syncingId === p.id;
           const rowDisabled = finished || locked;
           const bMeta = (p.brand && BRAND_META[p.brand as CCBrand]) || null; // badge toko posting
-
+          const rowIsFacebook = p.platform.toLowerCase().includes("facebook"); // toggle Ads khusus FB
           return (
             <div key={p.id} className="space-y-2 rounded-2xl bg-white p-3 ring-1 ring-gray-100">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -816,6 +815,31 @@ function PostingSection({
                   </span>
                 </span>
                 <div className="flex items-center gap-1.5">
+                  {/* ── Toggle Ads/Organik: khusus Facebook, di samping icon hapus ── */}
+                  {rowIsFacebook && (
+                    <div className="flex items-center gap-0.5 rounded-lg bg-gray-100 p-0.5">
+                      <button
+                        type="button"
+                        disabled={rowDisabled}
+                        onClick={() => updatePosting(p, { is_ads: false })}
+                        className={`rounded-md px-2 py-0.5 text-[10px] font-bold transition disabled:opacity-50 ${
+                          !p.is_ads ? "bg-white text-gray-800 shadow-sm" : "text-gray-400 hover:text-gray-600"
+                        }`}
+                      >
+                        Organik
+                      </button>
+                      <button
+                        type="button"
+                        disabled={rowDisabled}
+                        onClick={() => updatePosting(p, { is_ads: true })}
+                        className={`rounded-md px-2 py-0.5 text-[10px] font-bold transition disabled:opacity-50 ${
+                          p.is_ads ? "bg-blue-600 text-white shadow-sm" : "text-gray-400 hover:text-gray-600"
+                        }`}
+                      >
+                        Ads
+                      </button>
+                    </div>
+                  )}
                   {!rowDisabled && auto && p.post_url && (
                     <button
                       onClick={() => syncOne(p.id)}

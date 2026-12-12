@@ -6,8 +6,9 @@
 
   export const dynamic = "force-dynamic";
 
-  const FIELDS = ["platform", "post_url", "posted_at", "views", "likes", "comments", "reposts", "shares", "saves", "auto_sync"] as const;
+  const FIELDS = ["platform", "post_url", "posted_at", "views", "likes", "comments", "reposts", "shares", "saves", "auto_sync", "is_ads"] as const;
   const METRIC_FIELDS = new Set(["views", "likes", "comments", "reposts", "shares", "saves"]);
+  const BOOLEAN_FIELDS = new Set(["is_ads"]);
 
   export async function PATCH(
     req: NextRequest,
@@ -32,6 +33,8 @@
             const num = Number(v);
             patch[k] = Number.isFinite(num) ? num : null;
           }
+        } else if (BOOLEAN_FIELDS.has(k)) {
+          patch[k] = body[k] === true; // ⬅️ is_ads: boolean strict, cegah null di kolom NOT NULL
         } else {
           patch[k] = body[k] === "" ? null : body[k];
         }

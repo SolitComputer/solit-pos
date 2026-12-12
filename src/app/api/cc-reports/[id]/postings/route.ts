@@ -78,6 +78,7 @@ export async function POST(
       report_id: id,
       brand: postingBrand,
       platform,
+      is_ads: body?.is_ads === true, // ⬅️ true hanya kalau klien kirim true (Facebook Ads)
       post_url: postUrl,
       posted_at: body?.posted_at || null,
       external_id: out?.externalId ?? parsed?.externalId ?? null,

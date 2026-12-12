@@ -69,6 +69,7 @@ export interface CCPosting {
   report_id: string;
   brand: string | null; // toko tujuan posting ini (multi-toko). null = ikut brand utama report
   platform: string;
+  is_ads?: boolean;          // ⬅️ penanda posting Facebook = Ads/Organik
   post_url: string | null;
   posted_at: string | null;
   // null = belum diisi (beda dari 0). view → Awareness; sisanya → Interest.
@@ -447,6 +448,7 @@ export interface CCSyncIssue {
   report_id: string;
   title: string;
   platform: string;
+  is_ads?: boolean;        // ⬅️ true = posting Facebook ini Ads/berbayar
   post_url: string | null;
   sync_status: SyncStatus;
   sync_error: string | null;
