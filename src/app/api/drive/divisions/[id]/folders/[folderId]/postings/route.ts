@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { withAuth, AuthUser } from "@/lib/auth";
 import { supabaseAdmin } from "@/services/supabaseAdmin";
 import { getRoles, resolveDivisionAccess, getFolderChain } from "@/lib/driveServer";
+import { publishCampaignToCatalog, unpublishCampaignFromCatalog } from "@/lib/catalogSync";
 
 export const dynamic = "force-dynamic";
 
@@ -137,6 +138,17 @@ async function postHandler(req: NextRequest, ctx: any, user: AuthUser) {
     } catch (awErr) {
       console.error("Sync awareness dari drive posting gagal:", awErr);
       // posting tetap sukses walau sync awareness gagal
+    }
+
+    // ── Sinkron ke Katalog solit03 (tujuan "Web" di Posting Sosmed) ──
+    try {
+      if (kind === "sosmed" && group === "web" && chain[0]?.id) {
+        if (sent) await publishCampaignToCatalog(String(chain[0].id));
+        else await unpublishCampaignFromCatalog(String(chain[0].id));
+      }
+    } catch (katErr) {
+      console.error("Sync katalog dari drive posting gagal:", katErr);
+      // posting tetap sukses walau sync katalog gagal
     }
 
     return NextResponse.json({ success: true });
