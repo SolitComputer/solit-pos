@@ -141,12 +141,11 @@ async function postHandler(req: NextRequest, ctx: any, user: AuthUser) {
     }
 
     // ── Sinkron ke Katalog solit03 (tujuan "Web" di Posting Sosmed) ──
-    // ── Sinkron ke Katalog solit03 (tujuan "Web" di Posting Sosmed) ──
     // Folder campaign = root (parent_id null). chain[0] bisa folder anak
     // (misal "Mentahan Bahan Posting"), jadi cari root-nya dulu biar
     // linked_laptop_id & catalog_categories kebaca.
     const campaignRoot =
-      chain.find((f) => f.parent_id == null) ?? chain[chain.length - 1];
+      chain.find((f: any) => f.parent_id == null) ?? chain[chain.length - 1];
     console.log("[katalog] cek trigger:", { kind, group, sent, campaignId: campaignRoot?.id });
     try {
       if (kind === "sosmed" && group === "web" && campaignRoot?.id) {
