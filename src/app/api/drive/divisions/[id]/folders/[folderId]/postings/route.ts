@@ -141,16 +141,20 @@ async function postHandler(req: NextRequest, ctx: any, user: AuthUser) {
     }
 
     // ── Sinkron ke Katalog solit03 (tujuan "Web" di Posting Sosmed) ──
-    console.log("[katalog] cek trigger:", { kind, group, sent, campaignId: chain[0]?.id });
+    // ── Sinkron ke Katalog solit03 (tujuan "Web" di Posting Sosmed) ──
+    // Folder campaign = root (parent_id null). chain[0] bisa folder anak
+    // (misal "Mentahan Bahan Posting"), jadi cari root-nya dulu biar
+    // linked_laptop_id & catalog_categories kebaca.
+    const campaignRoot =
+      chain.find((f) => f.parent_id == null) ?? chain[chain.length - 1];
+    console.log("[katalog] cek trigger:", { kind, group, sent, campaignId: campaignRoot?.id });
     try {
-      if (kind === "sosmed" && group === "web" && chain[0]?.id) {
-        console.log("[katalog] >>> jalankan", sent ? "PUBLISH" : "UNPUBLISH", chain[0].id);
-        if (sent) await publishCampaignToCatalog(String(chain[0].id));
-        else await unpublishCampaignFromCatalog(String(chain[0].id));
+      if (kind === "sosmed" && group === "web" && campaignRoot?.id) {
+        console.log("[katalog] >>> jalankan", sent ? "PUBLISH" : "UNPUBLISH", campaignRoot.id);
+        if (sent) await publishCampaignToCatalog(String(campaignRoot.id));
+        else await unpublishCampaignFromCatalog(String(campaignRoot.id));
       }
-    } catch (katErr) {
-      console.error("[katalog] Sync katalog GAGAL:", katErr);
-    }
+    } catch (katErr) { console.error("[katalog] Sync katalog GAGAL:", katErr); }
 
     return NextResponse.json({ success: true });
   } catch (e: any) {
