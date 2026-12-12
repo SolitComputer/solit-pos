@@ -69,7 +69,22 @@ async function postHandler(req: NextRequest, ctx: any, user: AuthUser) {
     // X & Web di Sosmed belum punya akun di Awareness → di-skip.
     try {
       const isAwarenessKind = kind === "fb" || kind === "ecom" || kind === "sosmed";
-      const usesAccount = isAwarenessKind && !["x", "web"].includes(group);
+      // Akun Awareness: FB/Ecom/Threads pakai id akun langsung (= group).
+      // "web" → cari akun di platform "web" (mis. solit03). "x" → tidak dicatat.
+      let awAccountId: string | null = null;
+      if (group === "web") {
+        const { data: accs } = await supabaseAdmin
+          .from("marketing_platform_accounts")
+          .select("id, platform:brand_platform_id ( name )")
+          .is("deleted_at", null);
+        const webAcc = (accs ?? []).find(
+          (a: any) => String(a.platform?.name ?? "").toLowerCase() === "web"
+        );
+        awAccountId = webAcc?.id ?? null;
+      } else if (group !== "x") {
+        awAccountId = group;
+      }
+      const usesAccount = isAwarenessKind && !!awAccountId;
 
       if (usesAccount && sent) {
         // cek biar nggak dobel (biarkan jangkauan yang mungkin sudah diisi)
@@ -79,7 +94,7 @@ async function postHandler(req: NextRequest, ctx: any, user: AuthUser) {
           .eq("source", "drive")
           .eq("src_folder_id", folderId)
           .eq("src_kind", kind)
-          .eq("account_id", group)
+          .eq("account_id", awAccountId)
           .is("deleted_at", null)
           .limit(1);
 
@@ -115,7 +130,7 @@ async function postHandler(req: NextRequest, ctx: any, user: AuthUser) {
           }
 
           await supabaseAdmin.from("marketing_awareness_reports").insert({
-            account_id: group,
+            account_id: awAccountId,
             jangkauan: 0,
             foto_bukti_url: null,
             tanggal: awTanggal,
@@ -133,7 +148,7 @@ async function postHandler(req: NextRequest, ctx: any, user: AuthUser) {
           .eq("source", "drive")
           .eq("src_folder_id", folderId)
           .eq("src_kind", kind)
-          .eq("account_id", group);
+          .eq("account_id", awAccountId);
       }
     } catch (awErr) {
       console.error("Sync awareness dari drive posting gagal:", awErr);
