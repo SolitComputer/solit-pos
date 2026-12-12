@@ -141,14 +141,15 @@ async function postHandler(req: NextRequest, ctx: any, user: AuthUser) {
     }
 
     // ── Sinkron ke Katalog solit03 (tujuan "Web" di Posting Sosmed) ──
+    console.log("[katalog] cek trigger:", { kind, group, sent, campaignId: chain[0]?.id });
     try {
       if (kind === "sosmed" && group === "web" && chain[0]?.id) {
+        console.log("[katalog] >>> jalankan", sent ? "PUBLISH" : "UNPUBLISH", chain[0].id);
         if (sent) await publishCampaignToCatalog(String(chain[0].id));
         else await unpublishCampaignFromCatalog(String(chain[0].id));
       }
     } catch (katErr) {
-      console.error("Sync katalog dari drive posting gagal:", katErr);
-      // posting tetap sukses walau sync katalog gagal
+      console.error("[katalog] Sync katalog GAGAL:", katErr);
     }
 
     return NextResponse.json({ success: true });

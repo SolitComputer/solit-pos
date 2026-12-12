@@ -69,12 +69,13 @@ export async function publishCampaignToCatalog(campaignId: string): Promise<void
   const { data: camp } = await supabaseAdmin
     .from("drive_folders").select("id, name, linked_laptop_id, catalog_categories")
     .eq("id", campaignId).maybeSingle();
-  if (!camp?.linked_laptop_id) return; // nggak ada barang ter-link → skip
+  console.log("[katalog] publish start:", { campaignId, linked: camp?.linked_laptop_id, cats: camp?.catalog_categories });
+  if (!camp?.linked_laptop_id) { console.log("[katalog] SKIP: folder belum di-link ke barang"); return; }
 
   const { data: lap } = await supabaseAdmin
     .from("laptops").select("id, laptop_name, brand, cpu, ram, storage, gpu, display, grade")
     .eq("id", camp.linked_laptop_id).maybeSingle();
-  if (!lap) return;
+  if (!lap) { console.log("[katalog] SKIP: model nggak ketemu di tabel laptops", camp.linked_laptop_id); return; }
 
   const { data: units } = await supabaseAdmin
     .from("laptop_units").select("official_price")
@@ -109,6 +110,7 @@ export async function publishCampaignToCatalog(campaignId: string): Promise<void
   }, { onConflict: "pos_ref" }).select("id").single();
   if (upErr) throw new Error("upsert product: " + upErr.message);
   const productId = prod.id as number;
+  console.log("[katalog] ✅ produk ke-upsert:", { productId, name, price, stock, foto: photoUrls.length, catIds });
 
   // specs (replace)
   await supabaseKatalog.from("product_specs").delete().eq("product_id", productId);

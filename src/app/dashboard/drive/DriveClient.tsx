@@ -72,6 +72,7 @@ export default function DriveClient() {
   const [threadsAccounts, setThreadsAccounts] = useState<{ id: string; name: string; brand: string | null }[]>([]);
   const [columnInfo, setColumnInfo] = useState<Record<string, { note: string | null; youtube_url: string | null }>>({});
   const [linkModal, setLinkModal] = useState<{ folderId: string; name: string; current: { id: string; label: string } | null } | null>(null);
+  const [catModal, setCatModal] = useState<{ folderId: string; name: string } | null>(null);
 
   const [prompt, setPrompt] = useState<{ title: string; label: string; value: string; onSubmit: (v: string) => void } | null>(null);
   const [pinModal, setPinModal] = useState<{ folderId: string; mode: "set" | "verify"; name: string } | null>(null);
@@ -776,6 +777,7 @@ export default function DriveClient() {
                     onDeleteFile={(f) => deleteDivFile(f.id, f.name, f.kind === "note")}
                     onRenameFolder={(f) => renameDivFolder(f.id, f.name)}
                     onDeleteFolder={(f) => deleteDivFolder(f.id, f.name)}
+                    onEditCategories={(f) => setCatModal({ folderId: f.id, name: f.name })}
                     onLinkFolder={(f) => setLinkModal({ folderId: f.id, name: f.name, current: f.linked_laptop_id ? { id: f.linked_laptop_id, label: f.linked_laptop_label ?? "Barang" } : null })}
                     onOpenLaptop={(f) => openLaptopOfFolder(f)}
                     onDownloadPhotos={downloadDivPhotos}
@@ -1065,6 +1067,7 @@ export default function DriveClient() {
         {folderCreateOpen && divView && <DivFolderCreateModal divisionId={divView.id} onClose={() => setFolderCreateOpen(false)} onSubmit={submitDivRootFolder} />}
         {groupsModalOpen && divView && <PostingGroupsModal divisionId={divView.id} groups={postingGroups} canManage={divView.canManage} onClose={() => setGroupsModalOpen(false)} onChanged={reloadDiv} />}
         {linkModal && divView && <LaptopLinkModal divisionId={divView.id} folderName={linkModal.name} current={linkModal.current} onClose={() => setLinkModal(null)} onSave={(v) => saveFolderLink(linkModal.folderId, v)} />}
+        {catModal && divView && <CatalogCategoryModal divisionId={divView.id} folderId={catModal.folderId} folderName={catModal.name} onClose={() => setCatModal(null)} onSaved={reloadDiv} />}
       </div>
     </DashboardLayout>
   );
@@ -1710,7 +1713,7 @@ function ColInfo({ onClick }: { onClick: () => void }) {
   );
 }
 
-function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fbAccounts, ecomAccounts, threadsAccounts, showPosting, onOpenFolder, onOpenFile, onInfo, onColumnInfo, onToggleChecklist, onTogglePosting, onAcc, onDeleteFile, onRenameFolder, onDeleteFolder, onLinkFolder, onOpenLaptop, onDownloadPhotos }: {
+function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fbAccounts, ecomAccounts, threadsAccounts, showPosting, onOpenFolder, onOpenFile, onInfo, onColumnInfo, onToggleChecklist, onTogglePosting, onAcc, onDeleteFile, onRenameFolder, onDeleteFolder, onLinkFolder, onOpenLaptop, onDownloadPhotos, onEditCategories }: {
   folders: DriveFolder[];
   files: DriveFile[];
   loading: boolean;
@@ -1734,6 +1737,7 @@ function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fb
   onLinkFolder: (f: DriveFolder) => void;
   onOpenLaptop: (f: DriveFolder) => void;
   onDownloadPhotos: (files: DriveFile[]) => void;
+  onEditCategories: (f: DriveFolder) => void;
 }) {
   const [openRowMenu, setOpenRowMenu] = useState<string | null>(null);
   const [selectedPhotos, setSelectedPhotos] = useState<Record<string, boolean>>({});
@@ -1880,6 +1884,7 @@ function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fb
                         onToggle={(next) => setOpenRowMenu(next ? f.id : null)}
                         items={[
                           ...(isCampaign && canEdit ? [{ label: f.linked_laptop_id ? "Ubah Barang Terhubung" : "Hubungkan ke Barang", onClick: () => onLinkFolder(f) }] : []),
+                          ...(isCampaign && canEdit ? [{ label: "Kategori Katalog", onClick: () => onEditCategories(f) }] : []),
                           ...(canEdit ? [
                             { label: "Ganti nama", onClick: () => onRenameFolder(f) },
                             { label: "Hapus", danger: true, onClick: () => onDeleteFolder(f) },
@@ -2670,6 +2675,69 @@ function DivFolderCreateModal({ divisionId, onClose, onSubmit }: {
         <div className="flex gap-2">
           <button type="button" onClick={onClose} className="flex-1 py-2.5 border border-slate-200 text-slate-700 font-medium rounded-lg hover:bg-slate-50 text-sm">Batal</button>
           <button type="button" onClick={submit} disabled={busy} className="flex-1 py-2.5 bg-indigo-600 text-white font-semibold rounded-lg hover:bg-indigo-700 text-sm disabled:opacity-50">{busy ? "…" : "Buat Folder"}</button>
+        </div>
+      </div>
+    </ModalShell>
+  );
+}
+
+// ── Modal edit Kategori Katalog untuk folder laptop yang sudah ada ─────────────
+function CatalogCategoryModal({ divisionId, folderId, folderName, onClose, onSaved }: {
+  divisionId: string; folderId: string; folderName: string;
+  onClose: () => void; onSaved: () => void;
+}) {
+  const [cats, setCats] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const r = await fetch(`/api/drive/divisions/${divisionId}/folders/${folderId}/categories`, { cache: "no-store" });
+        const j = await r.json();
+        if (j.success) setCats(Array.isArray(j.categories) ? j.categories : []);
+      } catch { /* abaikan */ } finally { setLoading(false); }
+    })();
+  }, [divisionId, folderId]);
+
+  const toggleCat = (slug: string) =>
+    setCats((prev) => prev.includes(slug) ? prev.filter((s) => s !== slug) : [...prev, slug]);
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      const r = await fetch(`/api/drive/divisions/${divisionId}/folders/${folderId}/categories`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ categories: cats }),
+      });
+      const j = await r.json();
+      if (j.success) { toast.success("Kategori katalog disimpan"); onSaved(); onClose(); }
+      else toast.error(j.message ?? "Gagal");
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <ModalShell title={`Kategori Katalog — ${folderName}`} onClose={onClose}>
+      <div className="space-y-4">
+        <p className="text-[11px] text-slate-400">Produk ini muncul di kategori terpilih pas dipublish ke solit03.com. Boleh lebih dari 1.</p>
+        {loading ? (
+          <p className="text-sm text-slate-400 text-center py-4">Memuat…</p>
+        ) : (
+          <div className="flex flex-wrap gap-1.5">
+            {CATALOG_CATEGORIES.map((c) => {
+              const on = cats.includes(c.slug);
+              return (
+                <button type="button" key={c.slug} onClick={() => toggleCat(c.slug)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${on ? "bg-indigo-600 text-white border-indigo-600" : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"}`}>
+                  {c.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        <div className="flex gap-2">
+          <button type="button" onClick={onClose} className="flex-1 py-2.5 border border-slate-200 text-slate-700 font-medium rounded-lg hover:bg-slate-50 text-sm">Batal</button>
+          <button type="button" onClick={save} disabled={busy || loading} className="flex-1 py-2.5 bg-indigo-600 text-white font-semibold rounded-lg hover:bg-indigo-700 text-sm disabled:opacity-50">{busy ? "…" : "Simpan"}</button>
         </div>
       </div>
     </ModalShell>
