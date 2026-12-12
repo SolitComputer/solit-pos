@@ -762,7 +762,7 @@ export default function DriveClient() {
                     canEdit={divView.canEdit}
                     canManage={divView.canManage}
                     divisionId={divView.id}
-                    onReload={reloadDiv}
+                    webAccount={awAccounts.find((a) => (a.platform ?? "").toLowerCase() === "web") ?? null}
                     groups={postingGroups}
                     fbAccounts={fbAccounts}
                     ecomAccounts={ecomAccounts}
@@ -1241,7 +1241,7 @@ function RowMenu({ items, open, onToggle }: {
   );
 }
 
-function PostingPopout({ channels, items, kind, label, allowAll, canEdit, onToggle, title }: {
+function PostingPopout({ channels, items, kind, label, allowAll, canEdit, onToggle, title, divisionId, campaignFolderId }: {
   channels: ChannelState[];
   items: PostItem[];
   kind: string;
@@ -1250,29 +1250,62 @@ function PostingPopout({ channels, items, kind, label, allowAll, canEdit, onTogg
   canEdit: boolean;
   onToggle: (folderId: string, itemId: string, sent: boolean, kind: string) => void;
   title: string;
+  divisionId?: string;
+  campaignFolderId?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [target, setTarget] = useState<string | null>(null);
   const [sel, setSel] = useState<Record<string, boolean>>({});
-  const ready = channels.filter((c) => c.state === "selesai" && c.id);
+  const [webCats, setWebCats] = useState<string[]>([]);
+  const [webCatsLoading, setWebCatsLoading] = useState(false);
+
+  const isWeb = target === "web";
+
+  // Load kategori katalog (dari campaign root) saat Web dipilih
+  useEffect(() => {
+    if (!isWeb || !divisionId || !campaignFolderId) return;
+    setWebCatsLoading(true);
+    (async () => {
+      try {
+        const r = await fetch(`/api/drive/divisions/${divisionId}/folders/${campaignFolderId}/categories`, { cache: "no-store" });
+        const j = await r.json();
+        if (j.success) setWebCats(Array.isArray(j.categories) ? j.categories : []);
+      } catch { /* abaikan */ } finally { setWebCatsLoading(false); }
+    })();
+  }, [isWeb, divisionId, campaignFolderId]);
+
+  const readyAll = channels.filter((c) => c.state === "selesai" && c.id);
   const postingsOf = (c: ChannelState) => (((c.postings as any)?.[kind]) ?? []) as string[];
-  // Hitung PER-AKUN (tujuan), bukan per-folder-channel:
-  // total       = jumlah akun/tujuan (FB = semua akun FB, Ecom = semua toko, Sosmed = semua akun sosmed)
-  // postedCount = akun yang sudah diposting ke minimal 1 folder (ACC)
+  // Hitung PER-AKUN (tujuan), bukan per-folder-channel.
   const total = items.length;
   const postedItemIds = new Set<string>();
   for (const c of channels) for (const id of postingsOf(c)) postedItemIds.add(id);
   const postedCount = items.filter((it) => postedItemIds.has(it.id)).length;
 
-  if (ready.length === 0) {
+  // Web: folder HANYA Mentahan Bahan Posting. Target lain: semua channel ACC.
+  const ready = isWeb ? readyAll.filter((c) => (c.name ?? "").toLowerCase().includes("mentahan")) : readyAll;
+  const toggleCat = (slug: string) =>
+    setWebCats((prev) => prev.includes(slug) ? prev.filter((s) => s !== slug) : [...prev, slug]);
+
+  if (readyAll.length === 0) {
     return <span className="text-[11px] text-slate-300" title="Belum ada channel yang selesai di-ACC">—</span>;
   }
 
   const isAll = target === "__all__";
-  const targets = isAll ? items.map((i) => i.id) : (target ? [target] : []);
+  // Web dikecualikan dari "Semua" (butuh folder + kategori khusus).
+  const targets = isAll ? items.filter((i) => i.id !== "web").map((i) => i.id) : (target ? [target] : []);
   const isSent = (c: ChannelState) => targets.length > 0 && targets.every((id) => postingsOf(c).includes(id));
   const pilihan = ready.filter((c) => sel[c.id!] && !isSent(c)).length;
-  const kirim = () => {
+  const kirim = async () => {
+    // Web: simpan kategori ke campaign root dulu (dibaca pas publish ke solit03)
+    if (isWeb && divisionId && campaignFolderId) {
+      try {
+        await fetch(`/api/drive/divisions/${divisionId}/folders/${campaignFolderId}/categories`, {
+          method: "PATCH", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ categories: webCats }),
+        });
+      } catch { /* abaikan — posting tetap jalan */ }
+    }
     for (const c of ready) {
       if (!sel[c.id!]) continue;
       for (const id of targets) if (!postingsOf(c).includes(id)) onToggle(c.id!, id, true, kind);
@@ -1340,6 +1373,8 @@ function PostingPopout({ channels, items, kind, label, allowAll, canEdit, onTogg
                 <p className="text-[11px] font-bold uppercase tracking-wide text-slate-400 mb-2">2 · Pilih folder (ACC)</p>
                 {!target ? (
                   <p className="px-1 py-2 text-xs text-slate-400">Pilih tujuan dulu di kiri.</p>
+                ) : ready.length === 0 ? (
+                  <p className="px-1 py-2 text-xs text-slate-400">{isWeb ? "Channel Mentahan Bahan Posting belum di-ACC." : "Belum ada folder ACC."}</p>
                 ) : (
                   <div className="space-y-0.5">
                     {ready.map((c) => {
@@ -1365,13 +1400,33 @@ function PostingPopout({ channels, items, kind, label, allowAll, canEdit, onTogg
                   </div>
                 )}
               </div>
-              {/* 3 · Cara kirim */}
+              {/* 3 · Kategori (web) + Cara kirim */}
               <div className="p-3 sm:p-4">
-                <p className="text-[11px] font-bold uppercase tracking-wide text-slate-400 mb-2">3 · Cara kirim</p>
+                <p className="text-[11px] font-bold uppercase tracking-wide text-slate-400 mb-2">{isWeb ? "3 · Kategori & kirim" : "3 · Cara kirim"}</p>
                 {!target ? (
                   <p className="px-1 py-2 text-xs text-slate-400">—</p>
                 ) : canEdit ? (
                   <div className="space-y-2">
+                    {isWeb && (
+                      <div className="pb-2 mb-1 border-b border-slate-100">
+                        <p className="text-[10px] font-semibold text-slate-500 mb-1.5">Kategori Katalog solit03</p>
+                        {webCatsLoading ? (
+                          <p className="text-[11px] text-slate-400">Memuat…</p>
+                        ) : (
+                          <div className="flex flex-wrap gap-1">
+                            {CATALOG_CATEGORIES.map((c) => {
+                              const on = webCats.includes(c.slug);
+                              return (
+                                <button type="button" key={c.slug} onClick={() => toggleCat(c.slug)}
+                                  className={`px-2 py-1 rounded-md text-[11px] font-semibold border transition ${on ? "bg-indigo-600 text-white border-indigo-600" : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"}`}>
+                                  {c.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
                     <button type="button" onClick={kirim} disabled={pilihan === 0}
                       className="w-full py-2 text-xs font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-40">
                       Manual{pilihan > 0 ? ` (${pilihan})` : ""}
@@ -1712,7 +1767,7 @@ function ColInfo({ onClick }: { onClick: () => void }) {
   );
 }
 
-function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fbAccounts, ecomAccounts, threadsAccounts, showPosting, divisionId, onReload, onOpenFolder, onOpenFile, onInfo, onColumnInfo, onToggleChecklist, onTogglePosting, onAcc, onDeleteFile, onRenameFolder, onDeleteFolder, onLinkFolder, onOpenLaptop, onDownloadPhotos }: {
+function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fbAccounts, ecomAccounts, threadsAccounts, showPosting, divisionId, webAccount, onOpenFolder, onOpenFile, onInfo, onColumnInfo, onToggleChecklist, onTogglePosting, onAcc, onDeleteFile, onRenameFolder, onDeleteFolder, onLinkFolder, onOpenLaptop, onDownloadPhotos }: {
   folders: DriveFolder[];
   files: DriveFile[];
   loading: boolean;
@@ -1724,7 +1779,7 @@ function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fb
   threadsAccounts: { id: string; name: string; brand: string | null }[];
   showPosting: boolean;
   divisionId: string;
-  onReload: () => void;
+  webAccount: DriveAwarenessAccount | null;
   onOpenFolder: (f: DriveFolder) => void;
   onOpenFile: (f: DriveFile) => void;
   onInfo: (f: DriveFolder) => void;
@@ -1809,6 +1864,7 @@ function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fb
               const sosmedItems: PostItem[] = [
                 ...threadsAccounts.map((a) => ({ id: a.id, name: a.name })),
                 { id: "x", name: "X" },
+                { id: "web", name: webAccount ? `web - ${webAccount.name}` : "Web" },
               ];
               return (
                 <tr key={`f-${f.id}`} className="even:bg-slate-50/50 hover:bg-slate-50/60 transition-colors align-middle">
@@ -1866,10 +1922,7 @@ function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fb
                     </td>
                     <td className="px-4 py-3">
                       {isCampaign ? (
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <PostingPopout channels={chs} items={sosmedItems} kind="sosmed" label="Posting" allowAll canEdit={canEdit} onToggle={onTogglePosting} title={`Posting Sosmed — ${f.name}`} />
-                          <WebPublishPopout divisionId={divisionId} campaignFolderId={f.id} campaignName={f.name} mentahanChannel={chs.find((c) => (c.name ?? "").toLowerCase().includes("mentahan")) ?? null} canEdit={canEdit} onDone={onReload} />
-                        </div>
+                        <PostingPopout channels={chs} items={sosmedItems} kind="sosmed" label="Posting" allowAll canEdit={canEdit} onToggle={onTogglePosting} title={`Posting Sosmed — ${f.name}`} divisionId={divisionId} campaignFolderId={f.id} />
                       ) : (<span className="text-[11px] text-slate-300">—</span>)}
                     </td>
                   </>)}
@@ -2664,132 +2717,7 @@ function DivFolderCreateModal({ divisionId, onClose, onSubmit }: {
   );
 }
 
-// ── Modal edit Kategori Katalog untuk folder laptop yang sudah ada ─────────────
-// ── Popout Publish Web → solit03.com (pilih kategori → auto ke Mentahan Bahan Posting) ──
-function WebPublishPopout({ divisionId, campaignFolderId, campaignName, mentahanChannel, canEdit, onDone }: {
-  divisionId: string;
-  campaignFolderId: string;
-  campaignName: string;
-  mentahanChannel: ChannelState | null;
-  canEdit: boolean;
-  onDone: () => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [cats, setCats] = useState<string[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [busy, setBusy] = useState(false);
 
-  const ready = mentahanChannel?.state === "selesai" && !!mentahanChannel?.id;
-  const posted = (((mentahanChannel?.postings as any)?.sosmed ?? []) as string[]).includes("web");
-
-  useEffect(() => {
-    if (!open) return;
-    setLoading(true);
-    (async () => {
-      try {
-        const r = await fetch(`/api/drive/divisions/${divisionId}/folders/${campaignFolderId}/categories`, { cache: "no-store" });
-        const j = await r.json();
-        if (j.success) setCats(Array.isArray(j.categories) ? j.categories : []);
-      } catch { /* abaikan */ } finally { setLoading(false); }
-    })();
-  }, [open, divisionId, campaignFolderId]);
-
-  const toggleCat = (slug: string) =>
-    setCats((prev) => prev.includes(slug) ? prev.filter((s) => s !== slug) : [...prev, slug]);
-  const close = () => setOpen(false);
-
-  const postWeb = async (sent: boolean) => {
-    if (!mentahanChannel?.id) return;
-    setBusy(true);
-    try {
-      if (sent) {
-        // 1. simpan kategori ke folder campaign (root) dulu — dipakai pas publish
-        await fetch(`/api/drive/divisions/${divisionId}/folders/${campaignFolderId}/categories`, {
-          method: "PATCH", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ categories: cats }),
-        });
-      }
-      // 2. posting "web" ke channel Mentahan Bahan Posting → trigger publish + Awareness
-      const r = await fetch(`/api/drive/divisions/${divisionId}/folders/${mentahanChannel.id}/postings`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ group: "web", sent, kind: "sosmed" }),
-      });
-      const j = await r.json();
-      if (j.success) { toast.success(sent ? "Dipublish ke solit03.com" : "Dihapus dari solit03.com"); onDone(); close(); }
-      else toast.error(j.message ?? "Gagal");
-    } finally { setBusy(false); }
-  };
-
-  return (
-    <>
-      <button type="button" onClick={() => setOpen(true)}
-        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium cursor-pointer select-none whitespace-nowrap ${posted ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100" : "border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100"}`}>
-        Web{posted ? " ✓" : ""}
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9l6 6 6-6" /></svg>
-      </button>
-      {open && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={close}>
-          <div className="bg-white w-full sm:max-w-md sm:rounded-2xl rounded-t-2xl shadow-2xl overflow-hidden" onClick={(e) => e.stopPropagation()}>
-            <div className="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between">
-              <h3 className="text-base sm:text-lg font-bold text-slate-900">Publish Web — {campaignName}</h3>
-              <button onClick={close} className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg" aria-label="Tutup">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
-              </button>
-            </div>
-            <div className="p-4 sm:p-5 space-y-4">
-              {!mentahanChannel?.id ? (
-                <p className="text-sm text-slate-400 text-center py-4">Channel &quot;Mentahan Bahan Posting&quot; belum ada di campaign ini.</p>
-              ) : !ready ? (
-                <p className="text-sm text-amber-600 text-center py-4">Channel <b>Mentahan Bahan Posting</b> harus di-ACC (Selesai dicek) dulu sebelum publish ke web.</p>
-              ) : (
-                <>
-                  <div>
-                    <p className="text-[11px] font-bold uppercase tracking-wide text-slate-400 mb-2">Kategori Katalog solit03</p>
-                    {loading ? (
-                      <p className="text-sm text-slate-400 py-2">Memuat…</p>
-                    ) : (
-                      <div className="flex flex-wrap gap-1.5">
-                        {CATALOG_CATEGORIES.map((c) => {
-                          const on = cats.includes(c.slug);
-                          return (
-                            <button type="button" key={c.slug} disabled={!canEdit || posted} onClick={() => toggleCat(c.slug)}
-                              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition disabled:opacity-50 ${on ? "bg-indigo-600 text-white border-indigo-600" : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"}`}>
-                              {c.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                    <p className="text-[11px] text-slate-400 mt-1.5">Produk muncul di kategori terpilih. Foto &amp; spek diambil dari Mentahan Bahan Posting + Data Barang.</p>
-                  </div>
-                  {posted ? (
-                    <div className="space-y-2">
-                      <p className="text-xs text-emerald-600 font-medium">✓ Sudah dipublish ke solit03.com.</p>
-                      {canEdit && (
-                        <button type="button" onClick={() => postWeb(false)} disabled={busy}
-                          className="w-full py-2 text-xs font-semibold rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 disabled:opacity-40">
-                          {busy ? "…" : "Batalkan publish (hapus dari web)"}
-                        </button>
-                      )}
-                      <p className="text-[10px] text-slate-400 text-center">Mau ganti kategori? Batalkan dulu, lalu publish ulang.</p>
-                    </div>
-                  ) : canEdit ? (
-                    <button type="button" onClick={() => postWeb(true)} disabled={busy}
-                      className="w-full py-2.5 text-sm font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-40">
-                      {busy ? "…" : "Publish ke solit03.com"}
-                    </button>
-                  ) : (
-                    <p className="text-xs text-slate-400 text-center">Tidak punya akses edit.</p>
-                  )}
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-    </>
-  );
-}
 
 // ── Modal hubungkan / ubah barang pada folder yang sudah ada ───────────────────
 function LaptopLinkModal({ divisionId, folderName, current, onClose, onSave }: {
