@@ -1,5 +1,5 @@
 import { supabaseAdmin } from "@/services/supabaseAdmin";
-import { supabaseKatalog } from "@/services/supabaseKatalog";
+import { getKatalogClient } from "@/services/supabaseKatalog";
 import { DRIVE_BUCKET } from "@/lib/drive";
 
 const KATALOG_BUCKET = "products";
@@ -13,6 +13,7 @@ function slugify(s: string): string {
 async function ensureBrand(brandName: string | null): Promise<number | null> {
   const nm = (brandName ?? "").trim();
   if (!nm) return null;
+  const supabaseKatalog = getKatalogClient();
   const slug = slugify(nm);
   const { data: found } = await supabaseKatalog.from("brands").select("id").eq("slug", slug).maybeSingle();
   if (found?.id) return found.id as number;
@@ -23,12 +24,14 @@ async function ensureBrand(brandName: string | null): Promise<number | null> {
 // slug kategori → id[]
 async function resolveCategoryIds(slugs: string[]): Promise<number[]> {
   if (!slugs.length) return [];
+  const supabaseKatalog = getKatalogClient();
   const { data } = await supabaseKatalog.from("categories").select("id, slug").in("slug", slugs);
   return (data ?? []).map((c: any) => c.id as number);
 }
 
 // ambil foto dari channel "Mentahan Bahan Posting" → upload ke bucket katalog → public URL[]
 async function uploadCampaignPhotos(campaignId: string, laptopId: string): Promise<string[]> {
+  const supabaseKatalog = getKatalogClient();
   const { data: channels } = await supabaseAdmin
     .from("drive_folders").select("id, name").eq("parent_id", campaignId).is("deleted_at", null);
   const mentahan = (channels ?? []).find((c: any) => String(c.name ?? "").toLowerCase().includes("mentahan"));
@@ -62,6 +65,7 @@ async function uploadCampaignPhotos(campaignId: string, laptopId: string): Promi
 
 // PUBLISH: campaign folder (chain[0]) → produk di solit03
 export async function publishCampaignToCatalog(campaignId: string): Promise<void> {
+  const supabaseKatalog = getKatalogClient();
   const { data: camp } = await supabaseAdmin
     .from("drive_folders").select("id, name, linked_laptop_id, catalog_categories")
     .eq("id", campaignId).maybeSingle();
@@ -133,6 +137,7 @@ export async function publishCampaignToCatalog(campaignId: string): Promise<void
 
 // UNPUBLISH: hapus produk by pos_ref (model id)
 export async function unpublishCampaignFromCatalog(campaignId: string): Promise<void> {
+  const supabaseKatalog = getKatalogClient();
   const { data: camp } = await supabaseAdmin
     .from("drive_folders").select("linked_laptop_id").eq("id", campaignId).maybeSingle();
   const posRef = camp?.linked_laptop_id ? String(camp.linked_laptop_id) : null;
