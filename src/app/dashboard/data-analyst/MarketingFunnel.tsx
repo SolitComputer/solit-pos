@@ -16,6 +16,17 @@ interface Props {
   activeStage?: FunnelStage | null;
 }
 
+const STAGES: FunnelStage[] = ["awareness", "interest", "decision", "action"];
+
+// ── Geometri funnel ───────────────────────────────────────────────────────────
+// Tinggi tiap band PROPORSIONAL ke nilainya, alas TUMPUL, sudut MEMBULAT.
+const VB_W = 800, VB_H = 540;
+const F_TOP = 20, F_BOT = 20, F_GAP = 6;
+const F_TOPW = 720, F_BOTW = 150;
+const F_MINFRAC = 0.15;
+const F_CORNER = 16;
+const ROOT_GAP = 18; // jarak garis "akar" dari tepi band
+
 function roundedPolygonPath(pts: [number, number][], r: number): string {
   const n = pts.length;
   let d = "";
@@ -38,12 +49,35 @@ function roundedPolygonPath(pts: [number, number][], r: number): string {
   return d + "Z";
 }
 
-const BANDS: { pts: [number, number][]; stage: FunnelStage; textY: number }[] = [
-  { pts: [[40, 40], [760, 40], [678, 147], [122, 147]], stage: "awareness", textY: 88 },
-  { pts: [[125, 151], [675, 151], [593, 258], [207, 258]], stage: "interest", textY: 199 },
-  { pts: [[210, 262], [590, 262], [508, 369], [292, 369]], stage: "decision", textY: 310 },
-  { pts: [[295, 373], [505, 373], [400, 505]], stage: "action", textY: 428 },
-];
+function buildFunnel(values: Record<FunnelStage, number>) {
+  const cx = VB_W / 2;
+  const vals = STAGES.map((s) => Math.max(0, Number(values[s]) || 0));
+  const sumV = vals.reduce((a, b) => a + b, 0);
+  const rest = 1 - F_MINFRAC * STAGES.length;
+  const raw = vals.map((v) => F_MINFRAC + rest * (sumV > 0 ? v / sumV : 0));
+  const sumRaw = raw.reduce((a, b) => a + b, 0) || 1;
+  const fracs = raw.map((f) => f / sumRaw);
+  const totalH = VB_H - F_TOP - F_BOT - F_GAP * (STAGES.length - 1);
+  const widthAt = (y: number) =>
+    F_TOPW + (F_BOTW - F_TOPW) * ((y - F_TOP) / (VB_H - F_TOP - F_BOT));
+
+  let y = F_TOP;
+  return STAGES.map((stage, i) => {
+    const h = fracs[i] * totalH;
+    const yTop = y, yBot = y + h;
+    const wTop = widthAt(yTop), wBot = widthAt(yBot);
+    const pts: [number, number][] = [
+      [cx - wTop / 2, yTop],
+      [cx + wTop / 2, yTop],
+      [cx + wBot / 2, yBot],
+      [cx - wBot / 2, yBot],
+    ];
+    y = yBot + F_GAP;
+    const textY = yTop + h / 2;
+    const edgeX = cx - widthAt(textY) / 2; // tepi kiri band di tengah band
+    return { stage, path: roundedPolygonPath(pts, F_CORNER), textY, edgeX, value: vals[i] };
+  });
+}
 
 const INSTANCE = `mf-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -62,11 +96,12 @@ function pct(part: number, whole: number): string {
 export default function MarketingFunnel({ data, loading, onStageClick, activeStage }: Props) {
   const conv = pct(data.action, data.awareness);
   const isOpen = !!activeStage;
+  const bands = buildFunnel(data);
 
   return (
     <div className="flex flex-col items-center gap-3 w-full">
       <svg
-        viewBox="0 0 800 540"
+        viewBox={`0 0 ${VB_W} ${VB_H}`}
         className={`w-full h-auto transition-all duration-500 ${isOpen ? "max-w-[280px]" : "max-w-md"} ${loading ? "opacity-50" : ""}`}
         role="img"
         aria-label="Marketing funnel visualization"
@@ -83,11 +118,11 @@ export default function MarketingFunnel({ data, loading, onStageClick, activeSta
           </filter>
         </defs>
 
-        {BANDS.map((band) => {
+        {/* ── Band funnel ── */}
+        {bands.map((band) => {
           const meta = STAGE_META[band.stage];
           const value = data[band.stage];
           const clickable = !!onStageClick;
-          const path = roundedPolygonPath(band.pts, 10);
           const isActive = activeStage === band.stage;
           const dim = isOpen && !isActive;
 
@@ -99,26 +134,45 @@ export default function MarketingFunnel({ data, loading, onStageClick, activeSta
               className={clickable ? "group" : ""}
             >
               <path
-                d={path}
+                d={band.path}
                 fill={`url(#${INSTANCE}-${band.stage})`}
                 filter={`url(#${INSTANCE}-shadow)`}
                 className={`transition-all duration-300 ${dim ? "opacity-40" : ""} ${clickable ? "group-hover:brightness-110" : ""}`}
               />
               {isActive && (
-                <path d={path} fill="transparent" stroke="white" strokeWidth="3" strokeDasharray="7 4" className="opacity-80" />
+                <path d={band.path} fill="transparent" stroke="white" strokeWidth="3" strokeDasharray="7 4" className="opacity-80" />
               )}
 
-              <text x="400" y={band.textY - 8} textAnchor="middle" fill="white" fontSize="13" fontWeight="700" letterSpacing="1.5" className={dim ? "opacity-60" : ""} style={{ pointerEvents: "none" }}>
+              <text x={VB_W / 2} y={band.textY - 6} textAnchor="middle" fill="white" fontSize="13" fontWeight="700" letterSpacing="1.5" className={dim ? "opacity-60" : ""} style={{ pointerEvents: "none" }}>
                 {meta.label.toUpperCase()}
               </text>
-              <text x="400" y={band.textY + 20} textAnchor="middle" fill="white" fontSize="26" fontWeight="800" className={dim ? "opacity-60" : ""} style={{ pointerEvents: "none" }}>
+              <text x={VB_W / 2} y={band.textY + 20} textAnchor="middle" fill="white" fontSize="26" fontWeight="800" className={dim ? "opacity-60" : ""} style={{ pointerEvents: "none" }}>
                 {Number(value).toLocaleString("id-ID")}
               </text>
-              {clickable && !isOpen && (
-                <text x="400" y={band.textY + 42} textAnchor="middle" fill="white" fontSize="10" fontWeight="500" className="opacity-0 group-hover:opacity-70 transition-opacity duration-300" style={{ pointerEvents: "none" }}>
-                  Klik untuk lihat detail {"▸"}
-                </text>
-              )}
+            </g>
+          );
+        })}
+
+        {/* ── "Akar": konversi antar tahap, di kiri funnel ── */}
+        {!isOpen && bands.slice(0, -1).map((b, i) => {
+          const next = bands[i + 1];
+          const vCur = b.value;
+          if (vCur <= 0) return null;
+          const convStep = (next.value / vCur) * 100;
+          const xBr = Math.max(44, Math.min(b.edgeX, next.edgeX) - ROOT_GAP);
+          const midY = (b.textY + next.textY) / 2;
+          return (
+            <g key={`root-${b.stage}`} style={{ pointerEvents: "none" }}>
+              <path
+                d={`M${b.edgeX - 2},${b.textY} H${xBr} V${next.textY} H${next.edgeX - 2}`}
+                fill="none"
+                className="stroke-slate-400 dark:stroke-slate-500"
+                strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"
+              />
+              <text x={xBr - 6} y={midY} textAnchor="end" dominantBaseline="middle"
+                className="fill-slate-600 dark:fill-slate-300" fontSize="15" fontWeight="700">
+                {convStep.toFixed(1)}%
+              </text>
             </g>
           );
         })}
