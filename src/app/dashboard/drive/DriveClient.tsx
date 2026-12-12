@@ -236,11 +236,11 @@ export default function DriveClient() {
     });
   };
 
-  const submitDivRootFolder = async (name: string, laptop: { id: string; label: string } | null) => {
+  const submitDivRootFolder = async (name: string, laptop: { id: string; label: string } | null, categories: string[] = []) => {
     if (!divView) return;
     const r = await fetch(`/api/drive/divisions/${divView.id}/folders`, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, parentId: null, linkedLaptopId: laptop?.id ?? null, linkedLaptopLabel: laptop?.label ?? null, workDate: divDate }),
+      body: JSON.stringify({ name, parentId: null, linkedLaptopId: laptop?.id ?? null, linkedLaptopLabel: laptop?.label ?? null, workDate: divDate, categories }),
     });
     const j = await r.json();
     if (j.success) { toast.success("Folder dibuat (+ folder channel)"); reloadDiv(); }
@@ -2612,18 +2612,31 @@ function LaptopPickerField({ divisionId, selected, onChange }: {
   );
 }
 
-// ── Modal bikin folder root Marketing (nama + link barang opsional) ────────────
+// Kategori Katalog solit03 (slug HARUS sama persis dgn tabel categories di DB katalog)
+const CATALOG_CATEGORIES: { slug: string; label: string }[] = [
+  { slug: "design", label: "Design" },
+  { slug: "gaming", label: "Gaming" },
+  { slug: "Kantor", label: "Kantor" },
+  { slug: "kuliah", label: "Kuliah" },
+  { slug: "pelajar", label: "Pelajar" },
+  { slug: "premium", label: "Premium" },
+];
+
+// ── Modal bikin folder root Marketing (nama + link barang + kategori katalog) ──
 function DivFolderCreateModal({ divisionId, onClose, onSubmit }: {
   divisionId: string; onClose: () => void;
-  onSubmit: (name: string, laptop: { id: string; label: string } | null) => Promise<void>;
+  onSubmit: (name: string, laptop: { id: string; label: string } | null, categories: string[]) => Promise<void>;
 }) {
   const [name, setName] = useState("");
   const [laptop, setLaptop] = useState<{ id: string; label: string } | null>(null);
+  const [cats, setCats] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const toggleCat = (slug: string) =>
+    setCats((prev) => prev.includes(slug) ? prev.filter((s) => s !== slug) : [...prev, slug]);
   const submit = async () => {
     if (!name.trim()) { toast.error("Nama folder wajib diisi"); return; }
     setBusy(true);
-    try { await onSubmit(name.trim(), laptop); onClose(); } catch { } finally { setBusy(false); }
+    try { await onSubmit(name.trim(), laptop, cats); onClose(); } catch { } finally { setBusy(false); }
   };
   return (
     <ModalShell title="Folder Baru" onClose={onClose}>
@@ -2638,6 +2651,21 @@ function DivFolderCreateModal({ divisionId, onClose, onSubmit }: {
           <label className="text-xs font-semibold text-slate-700 uppercase tracking-wider">Hubungkan ke Barang Siap Jual <span className="text-slate-400 normal-case font-normal">(opsional)</span></label>
           <div className="mt-1.5"><LaptopPickerField divisionId={divisionId} selected={laptop} onChange={setLaptop} /></div>
           <p className="text-[11px] text-slate-400 mt-1">Cuma model yang masih ada unit <b>Siap Jual</b> yang muncul.</p>
+        </div>
+        <div>
+          <label className="text-xs font-semibold text-slate-700 uppercase tracking-wider">Kategori Katalog solit03 <span className="text-slate-400 normal-case font-normal">(boleh lebih dari 1, opsional)</span></label>
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {CATALOG_CATEGORIES.map((c) => {
+              const on = cats.includes(c.slug);
+              return (
+                <button type="button" key={c.slug} onClick={() => toggleCat(c.slug)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${on ? "bg-indigo-600 text-white border-indigo-600" : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"}`}>
+                  {c.label}
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-[11px] text-slate-400 mt-1">Nentuin produk ini muncul di kategori mana pas dipublish ke solit03.com.</p>
         </div>
         <div className="flex gap-2">
           <button type="button" onClick={onClose} className="flex-1 py-2.5 border border-slate-200 text-slate-700 font-medium rounded-lg hover:bg-slate-50 text-sm">Batal</button>
