@@ -61,9 +61,9 @@ export const ROLE_DEFAULT_REDIRECT: Record<UserRole, string> = {
   PENGANTARAN: "/dashboard/preparation/pengantaran",
   PKL_CUSTOMER_SERVICE: "/dashboard/service/antrian",
   PKL_PENGELOLA_BARANG: "/dashboard/data-barang",
-  MARKETING: "/dashboard/data-barang",
+  MARKETING: "/dashboard/marketing",
   KEBERSIHAN: "/dashboard",
-  KEPALA_MARKETING: "/dashboard",
+  KEPALA_MARKETING: "/dashboard/marketing",
   SOTECH: "/dashboard",
   PENYEDIA_BARANG: "/dashboard/preparation/antrian",
   KEPALA_PENYEDIA_BARANG: "/dashboard/preparation/antrian",
@@ -72,7 +72,7 @@ export const ROLE_DEFAULT_REDIRECT: Record<UserRole, string> = {
   ONPOINT: "/dashboard",
   KEPALA_SOTECH: "/dashboard",
   PKL: "/dashboard/laptops/ready",
-  PKL_MARKETING: "/dashboard/laptops/ready",
+  PKL_MARKETING: "/dashboard/marketing",
   PKL_SALES: "/dashboard/laptops/ready",
   PKL_PENYEDIA_BARANG: "/dashboard/laptops/ready",
   PKL_SOTECH: "/dashboard/laptops/ready",
@@ -171,6 +171,14 @@ export const SELLER_FOLLOWUP_MANAGE_ROLES: UserRole[] = [...FULL_ACCESS];
 
 /** Hapus permanen data follow-up — HANYA Admin & Kepala Marketing (lebih ketat dari MANAGE) */
 export const SELLER_FOLLOWUP_DELETE_ROLES: UserRole[] = ["ADMIN", "KEPALA_MARKETING"];
+
+// ─── Marketing Navbar ─────────────────────────────────────────────────────────
+// Role yang pakai navbar persisten (bukan sidebar) di semua halaman dashboard.
+export const MARKETING_NAVBAR_ROLES: UserRole[] = [
+  "MARKETING",
+  "KEPALA_MARKETING",
+  "PKL_MARKETING",
+];
 
 // ─── Mitra & Reseller ────────────────────────────────────────────────────────
 /** Boleh membuka halaman Mitra & Reseller */
