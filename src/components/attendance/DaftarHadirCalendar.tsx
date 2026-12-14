@@ -346,22 +346,17 @@ export default function DaftarHadirCalendar() {
     return c;
   }, [calYear, calMonth]);
 
-  // ── Roster tanggal terpilih (pakai shift efektif) ─────────────────────────
-  const detailRows = useMemo<DetailRow[]>(() => {
-    if (!selectedDate) return [];
-    const dk = selectedDate;
+   // ── Roster 1 tanggal (role filter saja, tanpa search/sort) — dipakai detail & export ──
+  const rosterRowsFor = useCallback((dk: string): DetailRow[] => {
     const recByUser: Record<string, any> = {};
     (byDate[dk] || []).forEach((a) => { recByUser[a.user_id] = a; });
-    const q = search.trim().toLowerCase();
-
-    const rows: DetailRow[] = allUsers
+    return allUsers
       .filter((u) => {
         if (u.created_at) {
           const createdWIB = new Date(new Date(u.created_at).getTime() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
           if (createdWIB > dk) return false;
         }
         if (filterType !== "ALL" && roleTypeOf(u.role) !== filterType) return false;
-        if (q && !(u.name.toLowerCase().includes(q) || humanizeRoleKey(u.role).toLowerCase().includes(q))) return false;
         return true;
       })
       .map((u): DetailRow => {
@@ -381,10 +376,18 @@ export default function DaftarHadirCalendar() {
         const jam = off ? "-" : `${fmtHM(eff.lateH, eff.lateM)}–${fmtHM(eff.checkoutH, eff.checkoutM)}`;
         return { user_id: u.id, name: u.name, role: u.role, group, status, jam };
       });
+  }, [byDate, allUsers, isDayOffForUser, filterType, effectiveShiftFor]);
 
+  // ── Roster tanggal terpilih (+ search & sort untuk tampilan detail) ────────
+  const detailRows = useMemo<DetailRow[]>(() => {
+    if (!selectedDate) return [];
+    const q = search.trim().toLowerCase();
+    const rows = rosterRowsFor(selectedDate).filter((r) =>
+      !q || r.name.toLowerCase().includes(q) || humanizeRoleKey(r.role).toLowerCase().includes(q)
+    );
     rows.sort((a, b) => sortDir === "asc" ? a.name.localeCompare(b.name, "id") : b.name.localeCompare(a.name, "id"));
     return rows;
-  }, [selectedDate, byDate, allUsers, isDayOffForUser, filterType, search, sortDir, effectiveShiftFor]);
+  }, [selectedDate, rosterRowsFor, search, sortDir]);
 
   const groups = useMemo(() => ({
     PAGI: detailRows.filter((r) => r.group === "PAGI"),
@@ -392,51 +395,73 @@ export default function DaftarHadirCalendar() {
     LIBUR: detailRows.filter((r) => r.group === "LIBUR"),
   }), [detailRows]);
 
-  // ── Export Excel ──────────────────────────────────────────────────────────
+  // ── Export Excel: 1 file = 1 BULAN, 1 sheet = 1 TANGGAL ────────────────────
   const handleExport = useCallback(async () => {
-    if (!selectedDate || detailRows.length === 0) return;
     setExporting(true);
     try {
       const ExcelJS = (await import("exceljs")).default;
       const wb = new ExcelJS.Workbook();
-      const ws = wb.addWorksheet("Daftar Hadir");
-      const dateLabel = new Date(selectedDate + "T12:00:00+07:00").toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
-
-      ws.mergeCells("A1:F1");
-      ws.getCell("A1").value = `DAFTAR HADIR — ${dateLabel}`;
-      ws.getCell("A1").font = { bold: true, size: 14 };
-      ws.getCell("A1").alignment = { horizontal: "center" };
-
-      const headerRow = ws.getRow(3);
-      headerRow.values = ["No", "Nama", "Divisi / Role", "Kolom", "Jam Shift", "Status"];
-      headerRow.eachCell((cell) => {
-        cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1A1A2E" } };
-        cell.font = { bold: true, color: { argb: "FFFFFFFF" } };
-        cell.alignment = { horizontal: "center" };
-      });
-
       const colLabel: Record<DetailGroup, string> = { PAGI: "Shift Pagi", SORE: "Shift Sore", LIBUR: "Libur" };
-      let rowIdx = 4, no = 1;
-      (["PAGI", "SORE", "LIBUR"] as const).forEach((g) => {
-        groups[g].forEach((e) => {
-          ws.getRow(rowIdx).values = [no, e.name, humanizeRoleKey(e.role), colLabel[g], e.jam, statusMeta(e.status).label];
-          rowIdx++; no++;
-        });
-      });
+      const groupOrder: DetailGroup[] = ["PAGI", "SORE", "LIBUR"];
+      const dim = new Date(calYear, calMonth + 1, 0).getDate(); // jumlah hari di bulan ini
+      let sheetCount = 0;
 
-      ws.getColumn(1).width = 6;
-      ws.getColumn(2).width = 28;
-      ws.getColumn(3).width = 22;
-      ws.getColumn(4).width = 14;
-      ws.getColumn(5).width = 16;
-      ws.getColumn(6).width = 14;
+      for (let day = 1; day <= dim; day++) {
+        const dk = `${calYear}-${pad2(calMonth + 1)}-${pad2(day)}`;
+
+        const rows = rosterRowsFor(dk).sort((a, b) => a.name.localeCompare(b.name, "id"));
+        const dow = new Date(dk + "T12:00:00").getDay();
+        const ws = wb.addWorksheet(`${pad2(day)} ${DAY_NAMES[dow]}`); // nama sheet: "14 Min"
+        sheetCount++;
+
+        const dateLabel = new Date(dk + "T12:00:00+07:00").toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+        ws.mergeCells("A1:F1");
+        ws.getCell("A1").value = `DAFTAR HADIR — ${dateLabel}`;
+        ws.getCell("A1").font = { bold: true, size: 13 };
+        ws.getCell("A1").alignment = { horizontal: "center" };
+
+        const hadir = rows.filter((r) => r.status === "HADIR").length;
+        const tidak = rows.filter((r) => r.status === "TIDAK_HADIR").length;
+        ws.mergeCells("A2:F2");
+        ws.getCell("A2").value = `Total ${rows.length} • Hadir ${hadir} • Tidak hadir ${tidak}`;
+        ws.getCell("A2").font = { size: 10, color: { argb: "FF666666" } };
+        ws.getCell("A2").alignment = { horizontal: "center" };
+
+        const headerRow = ws.getRow(4);
+        headerRow.values = ["No", "Nama", "Divisi / Role", "Kolom", "Jam Shift", "Status"];
+        headerRow.eachCell((cell) => {
+          cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1A1A2E" } };
+          cell.font = { bold: true, color: { argb: "FFFFFFFF" } };
+          cell.alignment = { horizontal: "center" };
+        });
+
+        let rowIdx = 5, no = 1;
+        groupOrder.forEach((g) => {
+          rows.filter((r) => r.group === g).forEach((e) => {
+            ws.getRow(rowIdx).values = [no, e.name, humanizeRoleKey(e.role), colLabel[g], e.jam, statusMeta(e.status).label];
+            rowIdx++; no++;
+          });
+        });
+
+        ws.getColumn(1).width = 6;
+        ws.getColumn(2).width = 28;
+        ws.getColumn(3).width = 22;
+        ws.getColumn(4).width = 14;
+        ws.getColumn(5).width = 16;
+        ws.getColumn(6).width = 14;
+      }
+
+      if (sheetCount === 0) {
+        alert("Belum ada tanggal yang bisa diexport di bulan ini.");
+        return; // finally tetap jalan → setExporting(false)
+      }
 
       const buf = await wb.xlsx.writeBuffer();
       const blob = new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `Daftar_Hadir_${selectedDate}.xlsx`;
+      a.download = `Daftar_Hadir_${calYear}-${pad2(calMonth + 1)}.xlsx`; // mis. Daftar_Hadir_2026-12.xlsx
       a.click();
       URL.revokeObjectURL(url);
     } catch (e) {
@@ -445,7 +470,7 @@ export default function DaftarHadirCalendar() {
     } finally {
       setExporting(false);
     }
-  }, [selectedDate, detailRows, groups]);
+  }, [calYear, calMonth, rosterRowsFor]);
 
   // ── Navigasi bulan ────────────────────────────────────────────────────────
   const changeMonth = (delta: number) => {
@@ -501,6 +526,11 @@ export default function DaftarHadirCalendar() {
                 );
               })}
             </div>
+            <button onClick={handleExport} disabled={exporting || loading}
+              className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-lg hover:bg-emerald-100 transition-all disabled:opacity-50"
+              title={`Export semua tanggal ${MONTH_NAMES[calMonth]} ${calYear} (1 sheet / tanggal)`}>
+              <FileSpreadsheet className="w-3.5 h-3.5" /> {exporting ? "Menyiapkan..." : "Export Excel"}
+            </button>
           </div>
         </div>
 
@@ -560,10 +590,6 @@ export default function DaftarHadirCalendar() {
               {new Date(selectedDate + "T12:00:00+07:00").toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
             </p>
             <div className="flex items-center gap-2 flex-shrink-0">
-              <button onClick={handleExport} disabled={exporting || detailRows.length === 0}
-                className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-lg hover:bg-emerald-100 transition-all disabled:opacity-50">
-                <FileSpreadsheet className="w-3.5 h-3.5" /> {exporting ? "Menyiapkan..." : "Export Excel"}
-              </button>
               <button onClick={() => setSelectedDate(null)} className="flex items-center gap-1.5 text-[11px] font-bold text-gray-500 hover:text-gray-700 border border-gray-200 px-3 py-1.5 rounded-lg hover:bg-gray-50 transition-all">
                 <X className="w-3.5 h-3.5" /> Tutup
               </button>
