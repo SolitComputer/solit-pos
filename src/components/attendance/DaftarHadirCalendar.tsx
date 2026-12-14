@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { humanizeRoleKey } from "@/lib/permissions";
 import {
-  Sun, Moon, Umbrella, Users, Briefcase, GraduationCap,
+  Sun, Moon, Umbrella, Users, Briefcase, GraduationCap, Clock, FileSpreadsheet,
   Search, X, ArrowUpDown, ChevronLeft, ChevronRight, RefreshCw,
 } from "lucide-react";
 
@@ -12,6 +12,12 @@ const MONTH_NAMES = ["Januari","Februari","Maret","April","Mei","Juni","Juli","A
 const DAY_NAMES = ["Min","Sen","Sel","Rab","Kam","Jum","Sab"];
 const CHECKOUT_REQUIRED_FROM = "2026-08-13";
 const SHIFT_LATE: Record<"PAGI" | "SORE", number> = { PAGI: 8 * 60, SORE: 16 * 60 };
+
+// Default jam shift (disamakan dgn lib/shiftSchedule.ts)
+const SHIFT_DEFAULTS: Record<"PAGI" | "SORE", { late_hour: number; late_minute: number; checkout_hour: number; checkout_minute: number }> = {
+  PAGI: { late_hour: 8, late_minute: 0, checkout_hour: 17, checkout_minute: 0 },
+  SORE: { late_hour: 16, late_minute: 0, checkout_hour: 21, checkout_minute: 0 },
+};
 
 function pad2(n: number): string { return String(n).padStart(2, "0"); }
 function initials(name: string): string {
@@ -39,6 +45,34 @@ function getDisplayStatus(a: any): "PRESENT" | "LATE" | "SKIP" {
   const shift = (a.shift_snapshot ?? a.user_shift ?? "PAGI") as "PAGI" | "SORE";
   return isLate(a.check_in_time || a.created_at, shift) ? "LATE" : "PRESENT";
 }
+function fmtHM(h: number | null | undefined, m: number | null | undefined): string {
+  if (h == null) return "--:--";
+  return `${pad2(h)}:${pad2(m ?? 0)}`;
+}
+
+// ── Resolver Jadwal Tanggal (disamakan dgn pickSchedule di lib/shiftSchedule.ts) ──
+function dowOf(dateStr: string): number {
+  return new Date(`${dateStr}T12:00:00`).getDay();
+}
+function spanDays(r: any): number {
+  const a = new Date(`${r.start_date}T12:00:00`).getTime();
+  const b = new Date(`${r.end_date}T12:00:00`).getTime();
+  return Math.round((b - a) / 86_400_000);
+}
+function pickSchedule(rows: any[], dateStr: string): any | null {
+  const dow = dowOf(dateStr);
+  const matches = rows.filter((r) =>
+    r.start_date <= dateStr && dateStr <= r.end_date &&
+    (!r.days_of_week || r.days_of_week.length === 0 || r.days_of_week.includes(dow))
+  );
+  if (matches.length === 0) return null;
+  matches.sort((a, b) => {
+    const sa = spanDays(a), sb = spanDays(b);
+    if (sa !== sb) return sa - sb;             // rentang paling sempit menang
+    return new Date(b.created_at).getTime() - new Date(a.created_at).getTime(); // seri → terbaru
+  });
+  return matches[0];
+}
 
 type RoleType = "KARYAWAN" | "PKL";
 function roleTypeOf(role: string | null | undefined): RoleType {
@@ -55,11 +89,17 @@ function normalizeShift(shift: string | null | undefined): ShiftKey {
   return "LAINNYA";
 }
 
+type ShiftCfg = {
+  open_hour: number; open_minute: number;
+  late_hour: number; late_minute: number;
+  close_hour: number; close_minute: number;
+  checkout_hour: number; checkout_minute: number;
+};
 type DetailStatus = "HADIR" | "TIDAK_HADIR" | "IZIN" | "SAKIT" | "CUTI" | "LIBUR";
 type DetailGroup = "PAGI" | "SORE" | "LIBUR";
 type DetailRow = {
   user_id: string; name: string; role: string;
-  group: DetailGroup; status: DetailStatus;
+  group: DetailGroup; status: DetailStatus; jam: string;
 };
 function statusMeta(s: DetailStatus): { label: string; badge: string } {
   switch (s) {
@@ -78,6 +118,7 @@ export default function DaftarHadirCalendar() {
   const [calMonth, setCalMonth] = useState(() => Number(todayKey.slice(5, 7)) - 1);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
 
   const [attendances, setAttendances] = useState<any[]>([]);
@@ -88,6 +129,9 @@ export default function DaftarHadirCalendar() {
   const [dateOffs, setDateOffs] = useState<any[]>([]);
   const [dateWorks, setDateWorks] = useState<any[]>([]);
   const [monthlyOffs, setMonthlyOffs] = useState<any[]>([]);
+  const [shiftCfgByUser, setShiftCfgByUser] = useState<Record<string, ShiftCfg>>({});
+  const [shiftSchedules, setShiftSchedules] = useState<any[]>([]); // Jadwal Tanggal
+  const [weeklySchedules, setWeeklySchedules] = useState<any[]>([]); // Jadwal Mingguan
 
   const [filterType, setFilterType] = useState<"ALL" | RoleType>("ALL");
   const [search, setSearch] = useState("");
@@ -96,7 +140,7 @@ export default function DaftarHadirCalendar() {
   const load = useCallback(async (silent = false) => {
     if (silent) setRefreshing(true); else setLoading(true);
     try {
-      const [attR, manR, usrR, doR, dofR, dwR, moR] = await Promise.all([
+      const [attR, manR, usrR, doR, dofR, dwR, moR, cfgR, schedR, weekR] = await Promise.all([
         fetch("/api/attendance", { cache: "no-store" }),
         fetch(`/api/attendance/manual?year=${calYear}&month=${calMonth + 1}`, { cache: "no-store" }),
         fetch("/api/attendance/users", { cache: "no-store" }),
@@ -104,6 +148,9 @@ export default function DaftarHadirCalendar() {
         fetch("/api/attendance/date-off", { cache: "no-store" }),
         fetch("/api/attendance/date-work", { cache: "no-store" }),
         fetch(`/api/attendance/monthly-off?year=${calYear}&month=${calMonth + 1}`, { cache: "no-store" }),
+        fetch("/api/attendance/shift-config", { cache: "no-store" }),
+        fetch(`/api/attendance/shift-schedule?year=${calYear}&month=${calMonth + 1}`, { cache: "no-store" }),
+        fetch("/api/attendance/weekly-schedule", { cache: "no-store" }),
       ]);
 
       const attJson = await attR.json();
@@ -124,6 +171,24 @@ export default function DaftarHadirCalendar() {
       const dofJson = await dofR.json(); if (dofJson.success) setDateOffs(dofJson.data || []);
       const dwJson = await dwR.json(); if (dwJson.success) setDateWorks(dwJson.data || []);
       const moJson = await moR.json(); if (moJson.success) setMonthlyOffs(moJson.data || []);
+      const schedJson = await schedR.json(); if (schedJson.success) setShiftSchedules(schedJson.data || []);
+      const weekJson = await weekR.json(); if (weekJson.success) setWeeklySchedules(weekJson.data || []);
+
+      const cfgJson = await cfgR.json();
+      if (cfgJson.success) {
+        const arr: any[] = Array.isArray(cfgJson.data) ? cfgJson.data : cfgJson.data ? [cfgJson.data] : [];
+        const map: Record<string, ShiftCfg> = {};
+        arr.forEach((c) => {
+          if (!c?.user_id) return;
+          map[c.user_id] = {
+            open_hour: Number(c.open_hour), open_minute: Number(c.open_minute),
+            late_hour: Number(c.late_hour), late_minute: Number(c.late_minute),
+            close_hour: Number(c.close_hour), close_minute: Number(c.close_minute),
+            checkout_hour: Number(c.checkout_hour), checkout_minute: Number(c.checkout_minute),
+          };
+        });
+        setShiftCfgByUser(map);
+      }
     } catch (e) {
       console.error("[DaftarHadirCalendar] load error:", e);
     } finally {
@@ -169,7 +234,57 @@ export default function DaftarHadirCalendar() {
     return (dayOffByName[name]?.has(dow) ?? false) || (dateOffByName[name]?.has(dk) ?? false);
   }, [monthlyOffByName, dateWorkByName, dayOffByName, dateOffByName]);
 
-  // ✅ Jadwal per tanggal: Pagi / Sore / Libur (angka di kalender)
+  // ── Index jadwal per user ─────────────────────────────────────────────────
+  const schedulesByUser = useMemo(() => {
+    const m: Record<string, any[]> = {};
+    shiftSchedules.forEach((s) => { (m[s.user_id] ??= []).push(s); });
+    return m;
+  }, [shiftSchedules]);
+  const weeklyByUser = useMemo(() => {
+    const m: Record<string, Record<number, any>> = {};
+    weeklySchedules.forEach((w) => { (m[w.user_id] ??= {})[w.day_of_week] = w; });
+    return m;
+  }, [weeklySchedules]);
+
+  // ✅ Shift EFEKTIF per (user, tanggal): Jadwal Tanggal > Mingguan > Config > Default
+  const effectiveShiftFor = useCallback((userId: string, dk: string, baseShift: "PAGI" | "SORE") => {
+    // Layer 1 — Jadwal Tanggal
+    const sched = pickSchedule(schedulesByUser[userId] ?? [], dk);
+    if (sched) {
+      const shift = (sched.shift === "SORE" ? "SORE" : "PAGI") as "PAGI" | "SORE";
+      const base = SHIFT_DEFAULTS[shift];
+      const hasCustom = sched.open_hour != null && sched.late_hour != null && sched.close_hour != null;
+      return {
+        shift,
+        lateH: hasCustom ? sched.late_hour : base.late_hour,
+        lateM: hasCustom ? (sched.late_minute ?? 0) : base.late_minute,
+        checkoutH: sched.checkout_hour != null ? sched.checkout_hour : base.checkout_hour,
+        checkoutM: sched.checkout_hour != null ? (sched.checkout_minute ?? 0) : base.checkout_minute,
+      };
+    }
+    // Layer 2 — Jadwal Mingguan
+    const weekly = weeklyByUser[userId]?.[dowOf(dk)];
+    if (weekly) {
+      const shift = (weekly.shift === "SORE" ? "SORE" : "PAGI") as "PAGI" | "SORE";
+      return {
+        shift,
+        lateH: weekly.late_hour, lateM: weekly.late_minute ?? 0,
+        checkoutH: weekly.checkout_hour, checkoutM: weekly.checkout_minute ?? 0,
+      };
+    }
+    // Layer 3 — ShiftConfig (shift ikut base/users.shift)
+    const cfg = shiftCfgByUser[userId];
+    if (cfg) {
+      return { shift: baseShift, lateH: cfg.late_hour, lateM: cfg.late_minute, checkoutH: cfg.checkout_hour, checkoutM: cfg.checkout_minute };
+    }
+    // Layer 4 — Default
+    const base = SHIFT_DEFAULTS[baseShift];
+    return { shift: baseShift, lateH: base.late_hour, lateM: base.late_minute, checkoutH: base.checkout_hour, checkoutM: base.checkout_minute };
+  }, [schedulesByUser, weeklyByUser, shiftCfgByUser]);
+
+  const baseShiftOf = (u: any): "PAGI" | "SORE" => (normalizeShift(u.shift) === "SORE" ? "SORE" : "PAGI");
+
+  // ── Angka kalender: Pagi / Sore / Libur (pakai shift efektif) ─────────────
   const rosterForDate = useCallback((dk: string) => {
     const r = { PAGI: 0, SORE: 0, LIBUR: 0 };
     allUsers.forEach((u) => {
@@ -179,12 +294,13 @@ export default function DaftarHadirCalendar() {
       }
       if (filterType !== "ALL" && roleTypeOf(u.role) !== filterType) return;
       if (isDayOffForUser(u.name, dk)) { r.LIBUR += 1; return; }
-      if (normalizeShift(u.shift) === "SORE") r.SORE += 1; else r.PAGI += 1;
+      const eff = effectiveShiftFor(u.id, dk, baseShiftOf(u));
+      if (eff.shift === "SORE") r.SORE += 1; else r.PAGI += 1;
     });
     return r;
-  }, [allUsers, filterType, isDayOffForUser]);
+  }, [allUsers, filterType, isDayOffForUser, effectiveShiftFor]);
 
-  // ── Merge auto + manual, group per tanggal ────────────────────────────────
+  // ── Merge auto + manual ───────────────────────────────────────────────────
   const mergedAttendances = useMemo(() => {
     const todayWIB = getWIBToday();
     const manualKeys = new Set(manualRecords.map((mr) => `${mr.user_id}_${mr.attendance_date}`));
@@ -230,7 +346,7 @@ export default function DaftarHadirCalendar() {
     return c;
   }, [calYear, calMonth]);
 
-  // ── Roster tanggal terpilih (hadir + tidak hadir + libur), ber-group ──────
+  // ── Roster tanggal terpilih (pakai shift efektif) ─────────────────────────
   const detailRows = useMemo<DetailRow[]>(() => {
     if (!selectedDate) return [];
     const dk = selectedDate;
@@ -259,20 +375,77 @@ export default function DaftarHadirCalendar() {
           else if (rec.status === "ABSENT") recStatus = "TIDAK_HADIR";
           else recStatus = "HADIR";
         }
-        const group: DetailGroup = off ? "LIBUR" : normalizeShift(u.shift) === "SORE" ? "SORE" : "PAGI";
+        const eff = effectiveShiftFor(u.id, dk, baseShiftOf(u));
+        const group: DetailGroup = off ? "LIBUR" : eff.shift;
         const status: DetailStatus = off ? (recStatus === "HADIR" ? "HADIR" : "LIBUR") : (recStatus ?? "TIDAK_HADIR");
-        return { user_id: u.id, name: u.name, role: u.role, group, status };
+        const jam = off ? "-" : `${fmtHM(eff.lateH, eff.lateM)}–${fmtHM(eff.checkoutH, eff.checkoutM)}`;
+        return { user_id: u.id, name: u.name, role: u.role, group, status, jam };
       });
 
     rows.sort((a, b) => sortDir === "asc" ? a.name.localeCompare(b.name, "id") : b.name.localeCompare(a.name, "id"));
     return rows;
-  }, [selectedDate, byDate, allUsers, isDayOffForUser, filterType, search, sortDir]);
+  }, [selectedDate, byDate, allUsers, isDayOffForUser, filterType, search, sortDir, effectiveShiftFor]);
 
   const groups = useMemo(() => ({
     PAGI: detailRows.filter((r) => r.group === "PAGI"),
     SORE: detailRows.filter((r) => r.group === "SORE"),
     LIBUR: detailRows.filter((r) => r.group === "LIBUR"),
   }), [detailRows]);
+
+  // ── Export Excel ──────────────────────────────────────────────────────────
+  const handleExport = useCallback(async () => {
+    if (!selectedDate || detailRows.length === 0) return;
+    setExporting(true);
+    try {
+      const ExcelJS = (await import("exceljs")).default;
+      const wb = new ExcelJS.Workbook();
+      const ws = wb.addWorksheet("Daftar Hadir");
+      const dateLabel = new Date(selectedDate + "T12:00:00+07:00").toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+
+      ws.mergeCells("A1:F1");
+      ws.getCell("A1").value = `DAFTAR HADIR — ${dateLabel}`;
+      ws.getCell("A1").font = { bold: true, size: 14 };
+      ws.getCell("A1").alignment = { horizontal: "center" };
+
+      const headerRow = ws.getRow(3);
+      headerRow.values = ["No", "Nama", "Divisi / Role", "Kolom", "Jam Shift", "Status"];
+      headerRow.eachCell((cell) => {
+        cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1A1A2E" } };
+        cell.font = { bold: true, color: { argb: "FFFFFFFF" } };
+        cell.alignment = { horizontal: "center" };
+      });
+
+      const colLabel: Record<DetailGroup, string> = { PAGI: "Shift Pagi", SORE: "Shift Sore", LIBUR: "Libur" };
+      let rowIdx = 4, no = 1;
+      (["PAGI", "SORE", "LIBUR"] as const).forEach((g) => {
+        groups[g].forEach((e) => {
+          ws.getRow(rowIdx).values = [no, e.name, humanizeRoleKey(e.role), colLabel[g], e.jam, statusMeta(e.status).label];
+          rowIdx++; no++;
+        });
+      });
+
+      ws.getColumn(1).width = 6;
+      ws.getColumn(2).width = 28;
+      ws.getColumn(3).width = 22;
+      ws.getColumn(4).width = 14;
+      ws.getColumn(5).width = 16;
+      ws.getColumn(6).width = 14;
+
+      const buf = await wb.xlsx.writeBuffer();
+      const blob = new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `Daftar_Hadir_${selectedDate}.xlsx`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      console.error("[DaftarHadirCalendar] export error:", e);
+      alert("Gagal export Excel. Pastikan paket 'exceljs' sudah terinstall.");
+    } finally {
+      setExporting(false);
+    }
+  }, [selectedDate, detailRows, groups]);
 
   // ── Navigasi bulan ────────────────────────────────────────────────────────
   const changeMonth = (delta: number) => {
@@ -386,9 +559,15 @@ export default function DaftarHadirCalendar() {
             <p className="text-base sm:text-lg font-bold text-gray-800">
               {new Date(selectedDate + "T12:00:00+07:00").toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
             </p>
-            <button onClick={() => setSelectedDate(null)} className="flex items-center gap-1.5 text-[11px] font-bold text-gray-500 hover:text-gray-700 border border-gray-200 px-3 py-1.5 rounded-lg hover:bg-gray-50 transition-all">
-              <X className="w-3.5 h-3.5" /> Tutup
-            </button>
+            <div className="flex items-center gap-2 flex-shrink-0">
+              <button onClick={handleExport} disabled={exporting || detailRows.length === 0}
+                className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-lg hover:bg-emerald-100 transition-all disabled:opacity-50">
+                <FileSpreadsheet className="w-3.5 h-3.5" /> {exporting ? "Menyiapkan..." : "Export Excel"}
+              </button>
+              <button onClick={() => setSelectedDate(null)} className="flex items-center gap-1.5 text-[11px] font-bold text-gray-500 hover:text-gray-700 border border-gray-200 px-3 py-1.5 rounded-lg hover:bg-gray-50 transition-all">
+                <X className="w-3.5 h-3.5" /> Tutup
+              </button>
+            </div>
           </div>
 
           {/* Search + sort nama */}
@@ -409,14 +588,20 @@ export default function DaftarHadirCalendar() {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-start">
             {SECTIONS.map((sec) => {
               const rows = groups[sec.key];
+              const hadirCount = rows.filter((r) => r.status === "HADIR").length;
+              const tidakHadirCount = rows.filter((r) => r.status === "TIDAK_HADIR").length;
               return (
                 <div key={sec.key} className={`relative bg-gradient-to-br ${sec.gradient} rounded-2xl border border-gray-100 shadow-sm overflow-hidden`}>
                   <div className={`h-1 w-full ${sec.barColor}`} />
                   <div className="flex items-center gap-3 px-5 py-4 border-b border-gray-100/70">
                     <div className={`w-10 h-10 rounded-xl ${sec.iconBg} flex items-center justify-center shadow-sm flex-shrink-0`}>{sec.icon}</div>
-                    <div>
+                    <div className="min-w-0">
                       <p className="text-sm font-bold text-gray-800">{sec.label}</p>
-                      <p className="text-[10px] text-gray-400">{rows.length} orang</p>
+                      <div className="flex items-center gap-1 flex-wrap mt-1">
+                        <span className="text-[9px] font-bold text-gray-500 bg-white/70 border border-gray-200 px-1.5 py-0.5 rounded">{rows.length} orang</span>
+                        <span className="text-[9px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">{hadirCount} hadir</span>
+                        <span className="text-[9px] font-bold text-red-600 bg-red-50 border border-red-200 px-1.5 py-0.5 rounded">{tidakHadirCount} tidak hadir</span>
+                      </div>
                     </div>
                   </div>
                   <div className="p-3 space-y-2 min-h-[140px] max-h-[460px] overflow-y-auto">
@@ -436,7 +621,14 @@ export default function DaftarHadirCalendar() {
                               <p className="text-xs font-bold text-gray-800 leading-snug break-words">{e.name}</p>
                               <p className="text-[10px] text-gray-400 leading-snug">{humanizeRoleKey(e.role)}</p>
                             </div>
-                            <span className={`inline-flex items-center flex-shrink-0 text-[10px] font-bold px-2 py-1 rounded-lg border ${st.badge}`}>{st.label}</span>
+                            <div className="flex flex-col items-end gap-1 flex-shrink-0">
+                              <span className={`inline-flex items-center text-[10px] font-bold px-2 py-1 rounded-lg border ${st.badge}`}>{st.label}</span>
+                              {sec.key !== "LIBUR" && (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-mono text-gray-500" title="Jam shift efektif (ikut Jadwal Tanggal/Mingguan)">
+                                  <Clock className="w-2.5 h-2.5 text-gray-400" />{e.jam}
+                                </span>
+                              )}
+                            </div>
                           </div>
                         );
                       })
