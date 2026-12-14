@@ -5,7 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import { useAuthUser } from "@/hooks/useAuthUser";
 import type { DriveDivision } from "@/lib/drive";
-import { Camera, Palette, CheckCircle2, Clock, CircleDashed, ChevronRight } from "lucide-react";
+import { Camera, Palette, CheckCircle2, Clock, CircleDashed, ChevronRight, ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 
 const CHANNEL_DISPLAY: Record<string, { label: string; team: "Foto" | "Poster" }> = {
@@ -123,9 +123,18 @@ export default function FotoProdukDetailPage() {
       <div className="px-4 sm:px-8 lg:px-10 py-4 sm:py-6 space-y-5">
         {/* ── HEADER ── */}
         <div>
-          <h1 className="text-lg sm:text-xl font-extrabold text-fg tracking-tight">
-            {campaignName || "Produk"}
-          </h1>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => router.back()}
+              aria-label="Kembali"
+              className="inline-flex items-center justify-center w-8 h-8 rounded-lg text-fg-muted hover:bg-primary/10 hover:text-primary transition-colors"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <h1 className="text-lg sm:text-xl font-extrabold text-fg tracking-tight">
+              {campaignName || "Produk"}
+            </h1>
+          </div>
           <p className="text-xs text-fg-muted mt-1">
             Detail tugas per channel — foto &amp; poster.
           </p>
