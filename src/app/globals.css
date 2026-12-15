@@ -3280,3 +3280,4 @@ html.dark .hover\:bg-slate-100\/70:hover { background-color: #202d42 !important;
 html.dark .\[\&_tbody_tr\:nth-child\(even\)\]\:bg-slate-50\/40 tbody tr:nth-child(even) {
   background-color: rgba(255,255,255,0.03) !important;
 }
+html.dark .via-red-50\/60 { --tw-gradient-via: #2d0e17 var(--tw-gradient-via-position) !important; --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-via), var(--tw-gradient-to) !important; }

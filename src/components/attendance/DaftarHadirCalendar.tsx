@@ -112,7 +112,21 @@ function statusMeta(s: DetailStatus): { label: string; badge: string } {
   }
 }
 
+function useIsDark() {
+  const [isDark, setIsDark] = useState(false);
+  useEffect(() => {
+    const el = document.documentElement;
+    const update = () => setIsDark(el.classList.contains("dark"));
+    update();
+    const obs = new MutationObserver(update);
+    obs.observe(el, { attributes: true, attributeFilter: ["class"] });
+    return () => obs.disconnect();
+  }, []);
+  return isDark;
+}
+
 export default function DaftarHadirCalendar() {
+  const isDark = useIsDark();
   const todayKey = getWIBToday();
   const [calYear, setCalYear] = useState(() => Number(todayKey.slice(0, 4)));
   const [calMonth, setCalMonth] = useState(() => Number(todayKey.slice(5, 7)) - 1);
@@ -617,7 +631,7 @@ export default function DaftarHadirCalendar() {
               const hadirCount = rows.filter((r) => r.status === "HADIR").length;
               const tidakHadirCount = rows.filter((r) => r.status === "TIDAK_HADIR").length;
               return (
-                <div key={sec.key} className={`relative bg-gradient-to-br ${sec.gradient} rounded-2xl border border-gray-100 shadow-sm overflow-hidden`}>
+                <div key={sec.key} className={`relative rounded-2xl border border-gray-100 shadow-sm overflow-hidden ${isDark ? "bg-[#141d30]" : `bg-gradient-to-br ${sec.gradient}`}`}>
                   <div className={`h-1 w-full ${sec.barColor}`} />
                   <div className="flex items-center gap-3 px-5 py-4 border-b border-gray-100/70">
                     <div className={`w-10 h-10 rounded-xl ${sec.iconBg} flex items-center justify-center shadow-sm flex-shrink-0`}>{sec.icon}</div>
