@@ -7,7 +7,7 @@ import { useAuthUser } from "@/hooks/useAuthUser";
 import type { DriveDivision } from "@/lib/drive";
 import { createClient } from "@supabase/supabase-js";
 import {
-  Upload, Download, CheckCircle2, Clock, ImageIcon, FileIcon, X,
+  Upload, Download, CheckCircle2, Clock, ImageIcon, FileIcon, X, Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -204,6 +204,25 @@ export default function ChannelFilesPage() {
     }
   };
 
+  const deleteFile = async (file: FileItem) => {
+    if (!divisionId) return;
+    if (!window.confirm(`Yakin hapus file "${file.name}"? Tindakan ini tidak bisa dibatalkan.`)) return;
+    try {
+      const r = await fetch(`/api/drive/divisions/${divisionId}/files/${file.id}`, {
+        method: "DELETE",
+      });
+      const j = await r.json();
+      if (j.success) {
+        toast.success("File dihapus");
+        loadFiles();
+      } else {
+        toast.error(j.message ?? "Gagal menghapus");
+      }
+    } catch {
+      toast.error("Gagal menghapus file");
+    }
+  };
+
   const toggleSelectAll = () => {
     const allSelected = selectedCount === photoFiles.length && photoFiles.length > 0;
     const next: Record<string, boolean> = {};
@@ -279,7 +298,7 @@ export default function ChannelFilesPage() {
                 )}
                 <th className="text-left px-4 py-3 text-xs font-bold text-fg-muted uppercase tracking-wider w-32">Tanggal</th>
                 <th className="text-left px-4 py-3 text-xs font-bold text-fg-muted uppercase tracking-wider">Nama</th>
-                <th className="text-center px-4 py-3 text-xs font-bold text-fg-muted uppercase tracking-wider w-36">ACC</th>
+                <th className="text-center px-4 py-3 text-xs font-bold text-fg-muted uppercase tracking-wider w-36">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
@@ -344,33 +363,15 @@ export default function ChannelFilesPage() {
                         </div>
                       </td>
                       <td className="px-4 py-3 text-center">
-                        {isKepalaOrAdmin ? (
+                        {canEdit ? (
                           <button
-                            onClick={() => toggleApproval(f)}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
-                              isApproved
-                                ? "text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20"
-                                : "text-fg-muted bg-surface-2 hover:bg-primary/10 hover:text-primary"
-                            }`}
+                            onClick={() => deleteFile(f)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-red-600 dark:text-red-400 bg-red-500/10 hover:bg-red-500/20 transition-colors"
                           >
-                            {isApproved ? (
-                              <>
-                                <CheckCircle2 className="w-3 h-3" /> ACC
-                              </>
-                            ) : (
-                              <>
-                                <Clock className="w-3 h-3" /> Pending
-                              </>
-                            )}
+                            <Trash2 className="w-3 h-3" /> Hapus
                           </button>
-                        ) : isApproved ? (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-lg">
-                            <CheckCircle2 className="w-3 h-3" /> ACC
-                          </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-fg-muted bg-surface-2 px-2.5 py-1 rounded-lg">
-                            <Clock className="w-3 h-3" /> Pending
-                          </span>
+                          <span className="text-[11px] text-fg-subtle">—</span>
                         )}
                       </td>
                     </tr>

@@ -23,6 +23,7 @@ export default function MarketingNavbar({ userRoles }: { userRoles: string[] }) 
   const pathname = usePathname();
   const { user } = useAuthUser();
   const isHome = pathname === "/dashboard" || pathname === "/dashboard/marketing";
+  const isFotoProdukDetail = /^\/dashboard\/foto-produk\/[^/]+$/.test(pathname);
 
   const displayName = user?.name?.split(" ")[0] || "";
   const roleLabel = userRoles
@@ -35,7 +36,7 @@ export default function MarketingNavbar({ userRoles }: { userRoles: string[] }) 
     <div className="sticky top-0 z-30 h-14 bg-surface/80 backdrop-blur-lg border-b border-line flex items-center justify-between px-4 sm:px-8 lg:px-10 shrink-0">
       <div className="flex items-center gap-3">
         <MarketingStartMenu userRoles={userRoles} />
-        {!isHome && <BackButton />}
+        {!isHome && !isFotoProdukDetail && <BackButton />}
       </div>
 
       {/* Profile button */}
