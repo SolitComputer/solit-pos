@@ -124,7 +124,7 @@ export async function GET(request: Request) {
       const { data: myFv } = await supabase.from("face_verifications")
         .select("direction, created_at").eq("user_id", user.id).eq("status", "SUCCESS")
         .in("direction", ["RONDA_IN", "RONDA_OUT"])
-        .gte("created_at", new Date(w.openMs).toISOString()).lte("created_at", new Date(w.endMs).toISOString());
+        .gte("created_at", new Date(w.openMs).toISOString()).lte("created_at", new Date(w.outEndMs).toISOString());
       const myIn = (myFv ?? []).find((r: any) => r.direction === "RONDA_IN") ?? null;
       const myOut = (myFv ?? []).find((r: any) => r.direction === "RONDA_OUT") ?? null;
       today = {

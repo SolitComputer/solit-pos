@@ -21,6 +21,7 @@ type RondaRecord = {
 const MONTH_NAMES = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
 const initials = (n: string) => n.split(" ").slice(0, 2).map(w => w[0]).join("").toUpperCase();
 const fmtDate = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("id-ID", { weekday: "short", day: "numeric", month: "short" });
+const fmtDateLong = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long" });
 const fmtTime = (iso: string | null) => iso ? new Date(iso).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" }) : "–";
 // ✅ metode absen ASLI — JANGAN ngarang: null = "–"
 const methodLabel = (m: string | null): string => m === "FACE" ? "Wajah" : m === "BIOMETRIC" ? "Sidik Jari" : m === "MANUAL_ADMIN" ? "Manual" : "–";
@@ -85,7 +86,7 @@ export default function DaftarHadirRondaPage() {
   // ✅ NEW — absen manual ronda (admin/kepala divisi)
   const [canManage, setCanManage] = useState(false);
   const [manualTarget, setManualTarget] = useState<RondaRecord | null>(null);
-    const [manualStatus, setManualStatus] = useState<"TEPAT" | "TELAT">("TEPAT");
+  const [manualStatus, setManualStatus] = useState<"TEPAT" | "TELAT">("TEPAT");
   const [manualType, setManualType] = useState<"MASUK" | "PULANG">("MASUK"); // ✅ masuk / pulang manual
   const [manualSaving, setManualSaving] = useState(false);
   const [manualError, setManualError] = useState("");
@@ -113,7 +114,7 @@ export default function DaftarHadirRondaPage() {
       const r = await fetch("/api/attendance/ronda-manual", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-               body: JSON.stringify({ user_id: manualTarget.user_id, ronda_date: manualTarget.ronda_date, type: manualType, status: manualStatus }),
+        body: JSON.stringify({ user_id: manualTarget.user_id, ronda_date: manualTarget.ronda_date, type: manualType, status: manualStatus }),
       });
       const d = await r.json();
       if (!d.success) { setManualError(d.message || "Gagal menyimpan"); return; }
@@ -137,7 +138,7 @@ export default function DaftarHadirRondaPage() {
     let list = records;
     if (dayFilter !== -1) list = list.filter(r => new Date(`${r.ronda_date}T12:00:00`).getDay() === dayFilter);
     if (q) list = list.filter(r => r.user_name.toLowerCase().includes(q));
-      return [...list].sort((a, b) => b.ronda_date.localeCompare(a.ronda_date) || a.user_name.localeCompare(b.user_name));
+    return [...list].sort((a, b) => b.ronda_date.localeCompare(a.ronda_date) || a.user_name.localeCompare(b.user_name));
   }, [records, search, dayFilter]);
 
   // ✅ group per tanggal: 1 kartu = 1 tanggal (dropdown)
@@ -145,7 +146,7 @@ export default function DaftarHadirRondaPage() {
     const groups: Record<string, RondaRecord[]> = {};
     for (const r of filtered) (groups[r.ronda_date] ??= []).push(r);
     return Object.entries(groups);
-  }, [filtered]);
+  }, [filtered]); 
 
   const stats = useMemo(() => ({
     scheduled: records.length,
@@ -173,7 +174,7 @@ export default function DaftarHadirRondaPage() {
 
   return (
     <DashboardLayout>
-    <div className="p-4 sm:p-6 max-w-5xl mx-auto space-y-5">
+    <div className="p-4 sm:p-6 max-w-4xl mx-auto space-y-5">
       {/* Header */}
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-3">
@@ -232,7 +233,7 @@ export default function DaftarHadirRondaPage() {
         ))}
       </div>
 
-      {/* Tabel (ala halaman Absensi) */}
+      {/* List per tanggal — dropdown (gaya kartu, sama kaya Jadwal Ronda) */}
       {loading ? (
         <div className="py-16 text-center text-sm text-gray-400">Memuat...</div>
       ) : filtered.length === 0 ? (
@@ -246,19 +247,20 @@ export default function DaftarHadirRondaPage() {
                 : "Belum ada jadwal ronda bulan ini"}
           </p>
         </div>
-         ) : (
+      ) : (
         <div className="space-y-2">
           {grouped.map(([dk, items]) => {
             const open = expandedDates.has(dk);
             return (
               <div key={dk} className="bg-white border border-gray-100 rounded-2xl shadow-sm overflow-hidden">
+                {/* header tanggal — pencet buat buka/tutup dropdown */}
                 <button type="button"
                   onClick={() => setExpandedDates(p => { const n = new Set(p); n.has(dk) ? n.delete(dk) : n.add(dk); return n; })}
                   className="w-full flex items-center justify-between gap-2 px-4 py-3 hover:bg-gray-50/60 transition">
                   <div className="flex items-center gap-2 min-w-0">
                     <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-indigo-100 text-indigo-600 flex-shrink-0"><Moon size={16} /></span>
                     <div className="min-w-0 text-left">
-                      <p className="text-[12px] font-black text-gray-800">{fmtDate(dk)}</p>
+                      <p className="text-[12px] font-black text-gray-800">{fmtDateLong(dk)}</p>
                       <p className="text-[10px] text-gray-400 font-semibold truncate">jadwal {items[0].scheduled}</p>
                     </div>
                   </div>
@@ -267,12 +269,14 @@ export default function DaftarHadirRondaPage() {
                     <ChevronDown size={16} className={`text-gray-400 transition-transform ${open ? "rotate-180" : ""}`} />
                   </div>
                 </button>
+                {/* isi dropdown — daftar karyawan di tanggal ini */}
                 {open && (
                   <div className="px-3 pb-3 pt-2 space-y-2 border-t border-gray-50">
                     {items.map((r, i) => {
                       const b = badge(r);
                       return (
                         <div key={`${r.user_id}_${r.ronda_date}_${i}`} className="bg-gray-50 rounded-xl px-3 py-2.5">
+                          {/* baris 1: nama + status */}
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-2 min-w-0">
                               <span className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-400 to-indigo-600 flex items-center justify-center text-white text-[9px] font-black flex-shrink-0">{initials(r.user_name)}</span>
@@ -283,6 +287,7 @@ export default function DaftarHadirRondaPage() {
                             </div>
                             <span className={`text-[10px] font-black px-2.5 py-1 rounded-full border flex-shrink-0 ${b.c}`}>{b.t}</span>
                           </div>
+                          {/* baris 2: jam masuk/pulang + metode (asli, "–" kalau kosong) */}
                           <div className="flex items-center gap-x-4 gap-y-1 mt-2 flex-wrap text-[10px] pl-10">
                             <div className="flex items-center gap-1.5">
                               <span className="text-gray-400 font-bold uppercase tracking-wide">Masuk</span>
@@ -295,6 +300,7 @@ export default function DaftarHadirRondaPage() {
                               {r.method_out && <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full border ${methodStyle(r.method_out)}`}>{methodLabel(r.method_out)}</span>}
                             </div>
                           </div>
+                          {/* baris 3: aksi absen manual (admin) */}
                           {canManage && (!r.in_at || !r.out_at) && (
                             <div className="flex items-center gap-1.5 mt-2 pl-10">
                               {!r.in_at && (
@@ -327,10 +333,10 @@ export default function DaftarHadirRondaPage() {
         <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm" onClick={() => !manualSaving && setManualTarget(null)}>
           <div className="w-full max-w-sm bg-white rounded-3xl shadow-2xl overflow-hidden" onClick={e => e.stopPropagation()}>
             <div className="bg-gradient-to-r from-indigo-600 to-blue-700 px-5 py-4">
-                        <p className="text-white font-black text-base">{manualType === "MASUK" ? "Absen Masuk Ronda" : "Absen Pulang Ronda"} Manual</p>
+              <p className="text-white font-black text-base">{manualType === "MASUK" ? "Absen Masuk Ronda" : "Absen Pulang Ronda"} Manual</p>
               <p className="text-white/70 text-[11px] font-semibold">{manualTarget.user_name} · {fmtDate(manualTarget.ronda_date)}</p>
             </div>
-                       <div className="p-5 space-y-4">
+            <div className="p-5 space-y-4">
               <p className="text-xs text-gray-500 font-semibold">
                 {manualType === "MASUK"
                   ? "Tandai absen MASUK ronda. Dipakai kalau karyawan nggak bisa absen masuk sendiri (HP error, wajah gagal, dll)."
@@ -357,7 +363,7 @@ export default function DaftarHadirRondaPage() {
                   className="flex-1 h-10 bg-gray-100 text-gray-600 rounded-xl text-sm font-bold hover:bg-gray-200 transition disabled:opacity-50">Batal</button>
                 <button onClick={submitManual} disabled={manualSaving}
                   className="flex-1 h-10 bg-gradient-to-r from-indigo-600 to-indigo-700 text-white rounded-xl text-sm font-black hover:shadow-lg transition disabled:opacity-50 flex items-center justify-center gap-2">
-                                   {manualSaving ? <><span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />Menyimpan...</> : (manualType === "MASUK" ? "Simpan Masuk" : "Simpan Pulang")}
+                  {manualSaving ? <><span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />Menyimpan...</> : (manualType === "MASUK" ? "Simpan Masuk" : "Simpan Pulang")}
                 </button>
               </div>
             </div>
