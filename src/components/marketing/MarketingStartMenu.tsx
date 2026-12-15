@@ -87,8 +87,8 @@ export default function MarketingStartMenu({
         ref={btnRef}
         onClick={() => setOpen((v) => !v)}
         className={[
-          "flex items-center gap-2.5",
-          "transition-colors duration-150",
+          "group flex items-center gap-2 sm:gap-2.5 pr-1.5 sm:pr-2 py-1 rounded-xl",
+          "transition-all duration-150",
           open ? "text-primary" : "text-fg hover:text-primary",
         ].join(" ")}
         aria-label="Buka menu"
@@ -96,14 +96,14 @@ export default function MarketingStartMenu({
       >
         <div
           className={[
-            "w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center border transition-colors duration-150",
+            "w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center border transition-all duration-150",
             open
-              ? "bg-primary/15 border-primary/30"
-              : "bg-primary/10 border-primary/20 hover:bg-primary/15",
+              ? "bg-primary text-primary-fg border-primary shadow-[0_6px_16px_-8px_rgb(var(--primary-glow)/0.7)]"
+              : "bg-primary/10 border-primary/20 hover:bg-primary/15 group-hover:border-primary/40",
           ].join(" ")}
         >
           {open ? (
-            <X className="w-4 h-4 sm:w-5 sm:h-5 text-primary" />
+            <X className="w-4 h-4 sm:w-5 sm:h-5" />
           ) : (
             <Menu className="w-4 h-4 sm:w-5 sm:h-5 text-primary" />
           )}
@@ -118,11 +118,12 @@ export default function MarketingStartMenu({
         <div
           ref={panelRef}
           className={[
-            "absolute left-0 top-full mt-2 z-50",
+            "absolute left-0 top-full mt-3 z-50",
             "w-[min(640px,calc(100vw-2rem))] sm:w-[640px]",
             "max-h-[min(80vh,720px)]",
             "rounded-2xl bg-surface border border-line",
-            "shadow-2xl shadow-black/10 dark:shadow-black/30",
+            "shadow-[0_24px_60px_-20px_rgba(15,23,42,.28),0_4px_16px_-6px_rgba(15,23,42,.08)]",
+            "dark:shadow-[0_24px_60px_-20px_rgba(0,0,0,.75),0_4px_16px_-6px_rgba(0,0,0,.4)]",
             "overflow-hidden flex flex-col",
           ].join(" ")}
           style={{
@@ -136,26 +137,29 @@ export default function MarketingStartMenu({
             }
           `}</style>
 
-          {/* Header + Search */}
-          <div className="px-4 pt-4 pb-3 shrink-0 space-y-3">
+          {/* Header + Search — ada aksen glow halus di atas */}
+          <div className="relative px-4 pt-4 pb-3 shrink-0 space-y-3 border-b border-line bg-gradient-to-b from-primary/[0.04] to-transparent">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-fg uppercase tracking-wider">
-                Semua Menu
-              </span>
-              <span className="text-[10px] font-semibold text-fg-muted bg-surface-2 px-2.5 py-0.5 rounded-full">
+              <div className="flex items-center gap-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-primary shadow-[0_0_8px_rgb(var(--primary-glow)/0.8)]" />
+                <span className="text-xs font-bold text-fg uppercase tracking-wider">
+                  Semua Menu
+                </span>
+              </div>
+              <span className="text-[10px] font-semibold text-fg-muted bg-surface-2 border border-line px-2.5 py-0.5 rounded-full">
                 {totalItems} menu
               </span>
             </div>
 
             {/* Search Input */}
             <div className="relative">
-              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-fg-subtle pointer-events-none" />
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-fg-subtle pointer-events-none" />
               <input
                 ref={searchRef}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Cari menu..."
-                className="w-full pl-8 pr-8 py-2 text-xs bg-surface-2 border border-line rounded-xl outline-none focus:border-primary/40 focus:bg-surface transition-colors placeholder:text-fg-subtle"
+                className="w-full pl-9 pr-9 py-2.5 text-xs font-medium bg-surface border border-line rounded-xl outline-none focus:border-primary/50 focus:ring-2 focus:ring-primary/15 transition-all placeholder:text-fg-subtle"
               />
               {searchQuery && (
                 <button
@@ -163,7 +167,7 @@ export default function MarketingStartMenu({
                     setSearchQuery("");
                     searchRef.current?.focus();
                   }}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-fg-subtle hover:text-fg transition-colors"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded-md text-fg-subtle hover:text-fg hover:bg-surface-2 transition-colors"
                   aria-label="Hapus pencarian"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -173,21 +177,23 @@ export default function MarketingStartMenu({
           </div>
 
           {/* Scrollable Groups */}
-          <div className="overflow-y-auto flex-1 min-h-0 px-3 pb-3 scroll-smooth">
+          <div className="overflow-y-auto flex-1 min-h-0 px-3 pt-3 pb-3 scroll-smooth">
             {filteredGroups.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-10 text-center">
-                <Search className="w-8 h-8 text-fg-subtle mb-2 opacity-40" />
-                <p className="text-xs font-semibold text-fg-muted">
+              <div className="flex flex-col items-center justify-center py-12 text-center">
+                <div className="w-12 h-12 rounded-2xl bg-surface-2 border border-line flex items-center justify-center mb-3">
+                  <Search className="w-5 h-5 text-fg-subtle" />
+                </div>
+                <p className="text-xs font-semibold text-fg">
                   Menu tidak ditemukan
                 </p>
-                <p className="text-[10px] text-fg-subtle mt-0.5">
+                <p className="text-[10px] text-fg-muted mt-0.5">
                   Coba kata kunci lain
                 </p>
               </div>
             ) : (
               filteredGroups.map((group) => (
-                <div key={group.label} className="mb-4 last:mb-1">
-                  <h4 className="text-[10px] font-bold text-fg-muted uppercase tracking-wider px-2 mb-1.5">
+                <div key={group.label} className="mb-3.5 last:mb-1">
+                  <h4 className="text-[10px] font-bold text-fg-muted uppercase tracking-[0.1em] px-2 mb-1.5">
                     {group.label}
                   </h4>
                   <div className="grid grid-cols-2 gap-1">
@@ -196,12 +202,12 @@ export default function MarketingStartMenu({
                         key={item.href}
                         href={item.href}
                         onClick={() => setOpen(false)}
-                        className="group flex items-center gap-2.5 rounded-xl px-2.5 py-2 transition-all duration-150 hover:bg-primary/[0.06] cursor-pointer"
+                        className="group/item flex items-center gap-2.5 rounded-xl px-2 py-2 transition-all duration-150 hover:bg-primary/[0.07] cursor-pointer"
                       >
-                        <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center shrink-0 text-primary transition-colors duration-150 group-hover:bg-primary/15">
+                        <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center shrink-0 text-primary transition-all duration-150 group-hover/item:bg-primary group-hover/item:text-primary-fg group-hover/item:shadow-[0_6px_14px_-8px_rgb(var(--primary-glow)/0.7)] group-hover/item:scale-[1.04]">
                           {item.icon}
                         </div>
-                        <span className="text-[11px] font-semibold text-fg truncate group-hover:text-primary transition-colors duration-150">
+                        <span className="text-[11px] font-semibold text-fg truncate group-hover/item:text-primary transition-colors duration-150">
                           {item.name}
                         </span>
                       </Link>
@@ -212,31 +218,28 @@ export default function MarketingStartMenu({
             )}
           </div>
 
-          {/* Divider */}
-          <div className="border-t border-line mx-4 shrink-0" />
-
           {/* Quick Actions */}
-          <div className="px-3 py-2.5 flex flex-col gap-0.5 shrink-0">
+          <div className="px-3 py-2.5 flex flex-col gap-0.5 shrink-0 border-t border-line bg-surface-2/40">
             <Link
               href="/dashboard"
               onClick={() => setOpen(false)}
-              className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-semibold text-fg hover:bg-primary/[0.06] hover:text-primary transition-colors"
+              className="group/qa flex items-center gap-2.5 rounded-xl px-2 py-2 text-xs font-semibold text-fg hover:bg-primary/[0.07] hover:text-primary transition-colors"
             >
-              <div className="w-8 h-8 rounded-lg bg-surface-2 flex items-center justify-center shrink-0">
-                <Home className="w-4 h-4 text-fg-muted" />
+              <div className="w-8 h-8 rounded-lg bg-surface border border-line flex items-center justify-center shrink-0 group-hover/qa:border-primary/30 group-hover/qa:bg-primary/10 transition-colors">
+                <Home className="w-3.5 h-3.5 text-fg-muted group-hover/qa:text-primary transition-colors" />
               </div>
               Dashboard Utama
             </Link>
 
             <button
               onClick={() => setTheme(isDark ? "light" : "dark")}
-              className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-semibold text-fg hover:bg-primary/[0.06] hover:text-primary transition-colors w-full text-left"
+              className="group/qa flex items-center gap-2.5 rounded-xl px-2 py-2 text-xs font-semibold text-fg hover:bg-primary/[0.07] hover:text-primary transition-colors w-full text-left"
             >
-              <div className="w-8 h-8 rounded-lg bg-surface-2 flex items-center justify-center shrink-0">
+              <div className="w-8 h-8 rounded-lg bg-surface border border-line flex items-center justify-center shrink-0 group-hover/qa:border-primary/30 group-hover/qa:bg-primary/10 transition-colors">
                 {isDark ? (
-                  <Sun className="w-4 h-4 text-fg-muted" />
+                  <Sun className="w-3.5 h-3.5 text-fg-muted group-hover/qa:text-primary transition-colors" />
                 ) : (
-                  <Moon className="w-4 h-4 text-fg-muted" />
+                  <Moon className="w-3.5 h-3.5 text-fg-muted group-hover/qa:text-primary transition-colors" />
                 )}
               </div>
               {isDark ? "Mode Terang" : "Mode Gelap"}
@@ -244,10 +247,10 @@ export default function MarketingStartMenu({
 
             <button
               onClick={handleLogout}
-              className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-semibold text-fg hover:bg-red-500/10 hover:text-red-500 transition-colors w-full text-left"
+              className="group/qa flex items-center gap-2.5 rounded-xl px-2 py-2 text-xs font-semibold text-fg hover:bg-red-500/10 hover:text-red-500 transition-colors w-full text-left"
             >
-              <div className="w-8 h-8 rounded-lg bg-surface-2 flex items-center justify-center shrink-0">
-                <LogOut className="w-4 h-4 text-fg-muted" />
+              <div className="w-8 h-8 rounded-lg bg-surface border border-line flex items-center justify-center shrink-0 group-hover/qa:border-red-500/30 group-hover/qa:bg-red-500/10 transition-colors">
+                <LogOut className="w-3.5 h-3.5 text-fg-muted group-hover/qa:text-red-500 transition-colors" />
               </div>
               Keluar
             </button>

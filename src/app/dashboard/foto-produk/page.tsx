@@ -4,8 +4,11 @@ import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import { useAuthUser } from "@/hooks/useAuthUser";
-import { Plus, Camera, FolderOpen, Search, X } from "lucide-react";
-import MarketingMascot from "@/components/marketing/MarketingMascot";
+import { Plus, Camera, FolderOpen, Search, X, Settings, CalendarDays, ArrowRight } from "lucide-react";
+import MarketingMascot, { type MascotSettings } from "@/components/marketing/MarketingMascot";
+import MascotSettingsModal from "@/components/marketing/MascotSettingsModal";
+import MarketingCalendar from "@/components/marketing/MarketingCalendar";
+import { SectionHeader, EmptyState, btnPrimary, btnSecondary } from "@/components/marketing/MarketingSection";
 import type { DriveDivision } from "@/lib/drive";
 import { toast } from "sonner";
 
@@ -28,16 +31,22 @@ export default function FotoProdukPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [createOpen, setCreateOpen] = useState(false);
+  const [mascotSettings, setMascotSettings] = useState<MascotSettings | null>(null);
+  const [mascotModalOpen, setMascotModalOpen] = useState(false);
+  const [canManage, setCanManage] = useState(false);
 
   const loadDivision = useCallback(async () => {
     try {
       const r = await fetch("/api/drive/divisions", { cache: "no-store" });
       const j = await r.json();
       if (!j.success) return;
-      const mkt = (j.divisions as DriveDivision[]).find((d) =>
+      const mkt = (j.divisions as (DriveDivision & { can_manage?: boolean })[]).find((d) =>
         /marketing/i.test(d.name),
       );
-      if (mkt) setDivisionId(mkt.id);
+      if (mkt) {
+        setDivisionId(mkt.id);
+        setCanManage(!!mkt.can_manage);
+      }
     } catch { /* abaikan */ }
   }, []);
 
@@ -65,100 +74,231 @@ export default function FotoProdukPage() {
     }
   }, [divisionId, date]);
 
+  const loadMascotSettings = useCallback(async () => {
+    if (!divisionId) return;
+    try {
+      const r = await fetch(`/api/drive/divisions/${divisionId}/mascot-settings?pageKey=foto-produk`, { cache: "no-store" });
+      const j = await r.json();
+      if (j.success) setMascotSettings(j.settings);
+    } catch { /* fallback default */ }
+  }, [divisionId]);
+
   useEffect(() => { loadDivision(); }, [loadDivision]);
-  useEffect(() => { if (divisionId) loadProducts(); }, [divisionId, loadProducts]);
+  useEffect(() => { if (divisionId) { loadProducts(); loadMascotSettings(); } }, [divisionId, loadProducts, loadMascotSettings]);
 
   const displayName = user?.name?.split(" ")[0] || "User";
 
+  const prettyDate = new Date(date + "T00:00:00").toLocaleDateString("id-ID", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+
   return (
     <DashboardLayout>
-      <div className="px-4 sm:px-8 lg:px-10 py-4 sm:py-6 space-y-5">
-        {/* ── DATE BAR ── */}
-        <div className="flex items-center gap-3">
-          <label className="text-xs font-semibold text-fg-muted">Tanggal:</label>
-          <input
-            type="date"
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-            className="px-2.5 py-1.5 text-xs font-medium border border-line rounded-lg bg-surface text-fg focus:ring-2 focus:ring-primary/20 outline-none"
-          />
-        </div>
+      <div className="px-4 sm:px-8 lg:px-10 py-5 sm:py-7 space-y-6">
+        {/* ── HERO: Kalender (kiri) + Maskot (kanan) ── */}
+        <div
+          className={[
+            "relative isolate overflow-hidden rounded-[24px]",
+            "bg-surface border border-line",
+            "shadow-[0_1px_2px_rgba(15,23,42,.04),0_18px_44px_-22px_rgba(8,145,178,.3)]",
+            "dark:shadow-[0_1px_2px_rgba(0,0,0,.25),0_18px_44px_-22px_rgba(6,182,212,.2)]",
+          ].join(" ")}
+        >
+          {/* gradient primary tipis */}
+          <div className="absolute inset-0 bg-gradient-to-br from-primary/[0.07] via-transparent to-primary/[0.03] pointer-events-none" />
+          {/* glow blobs */}
+          <div className="absolute inset-0 overflow-hidden pointer-events-none">
+            <div className="absolute -left-16 -top-20 w-56 h-56 rounded-full bg-primary/15 dark:bg-primary/[0.1] blur-[70px]" />
+            <div className="absolute right-10 -bottom-20 w-52 h-52 rounded-full bg-primary/10 dark:bg-primary/[0.08] blur-[70px]" />
+          </div>
 
-        {/* ── MASCOT + GREETING ── */}
-        <div className="flex items-center gap-4 sm:gap-5 bg-gradient-to-r from-primary/10 via-primary/5 to-transparent rounded-2xl p-4 sm:p-5 border border-primary/10">
-          <div className="shrink-0">
-            <MarketingMascot size={100} className="sm:hidden" />
-            <MarketingMascot size={150} className="hidden sm:flex" />
+          <div className="relative z-10 flex flex-col sm:flex-row items-center sm:items-stretch sm:justify-between gap-5 sm:gap-6 p-5 sm:p-6">
+            {/* LEFT: Calendar block */}
+            <div className="w-full sm:w-auto shrink-0 flex flex-col items-center sm:items-start gap-3">
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-primary bg-primary/10 border border-primary/15 px-2.5 py-1 rounded-full uppercase tracking-wider">
+                <CalendarDays className="w-3 h-3" />
+                Tanggal Kerja
+              </div>
+              <MarketingCalendar value={date} onChange={setDate} />
+            </div>
+
+            {/* MIDDLE: Date info (desktop lg+) — di sm/md disembunyiin biar maskot gede muat */}
+            <div className="hidden lg:flex flex-1 flex-col justify-center px-2 min-w-0">
+              <p className="text-[11px] font-semibold text-fg-muted uppercase tracking-wider">
+                Produk untuk tanggal
+              </p>
+              <h2 className="text-lg lg:text-xl font-extrabold text-fg mt-1 leading-tight">
+                {prettyDate}
+              </h2>
+              <p className="text-xs text-fg-muted mt-1.5 leading-relaxed">
+                Pilih tanggal di kalender untuk lihat produk pada hari itu.
+              </p>
+            </div>
+
+            {/* RIGHT: Mascot — vertical center biar sejajar di tengah tinggi hero */}
+            <div className="shrink-0 relative self-center">
+              <MarketingMascot size={120} className="sm:hidden" settings={mascotSettings} />
+              <MarketingMascot size={180} className="hidden sm:flex" settings={mascotSettings} />
+              {canManage && (
+                <button
+                  type="button"
+                  onClick={() => setMascotModalOpen(true)}
+                  className="absolute -bottom-1 right-0 p-1.5 rounded-full bg-surface border border-line shadow-md text-fg-muted hover:text-primary hover:border-primary/40 hover:shadow-lg transition-all"
+                  title="Atur Maskot"
+                >
+                  <Settings className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
-        {/* ── HEADER + BUTTON ── */}
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm sm:text-base font-bold text-fg">Daftar Produk</h3>
-          <button
-            onClick={() => setCreateOpen(true)}
-            disabled={!divisionId}
-            className="flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-primary-fg bg-primary rounded-lg hover:brightness-110 transition disabled:opacity-50"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Produk
-          </button>
+        {/* ── SECTION HEADER ── */}
+        <SectionHeader
+          title="Daftar Produk"
+          subtitle={prettyDate}
+          icon={<Camera className="w-4 h-4" />}
+          count={!loading && products.length > 0 ? products.length : undefined}
+          action={
+            <button
+              onClick={() => setCreateOpen(true)}
+              disabled={!divisionId}
+              className={btnPrimary}
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Produk Baru
+            </button>
+          }
+        />
+
+        {/* ── TABEL PRODUK (desktop) ── */}
+        <div className="hidden sm:block">
+          <div className="border border-line rounded-2xl overflow-hidden bg-surface shadow-[0_1px_2px_rgba(15,23,42,.04),0_10px_30px_-22px_rgba(15,23,42,.14)] dark:shadow-[0_1px_2px_rgba(0,0,0,.25),0_10px_30px_-22px_rgba(0,0,0,.4)]">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-line bg-surface-2/60">
+                  <th className="text-left px-5 py-3.5 text-[11px] font-bold text-fg-muted uppercase tracking-wider">Tanggal</th>
+                  <th className="text-left px-5 py-3.5 text-[11px] font-bold text-fg-muted uppercase tracking-wider">Nama Produk</th>
+                  <th className="text-right px-5 py-3.5 text-[11px] font-bold text-fg-muted uppercase tracking-wider w-32">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {loading ? (
+                  Array.from({ length: 3 }).map((_, i) => (
+                    <tr key={i}>
+                      <td className="px-5 py-4"><div className="h-4 w-24 rounded bg-surface-2 animate-pulse" /></td>
+                      <td className="px-5 py-4"><div className="h-4 w-56 rounded bg-surface-2 animate-pulse" /></td>
+                      <td className="px-5 py-4"><div className="h-7 w-16 rounded-lg bg-surface-2 animate-pulse ml-auto" /></td>
+                    </tr>
+                  ))
+                ) : products.length === 0 ? (
+                  <tr>
+                    <td colSpan={3} className="p-0">
+                      <EmptyState
+                        icon={<FolderOpen className="w-6 h-6" />}
+                        title="Belum ada produk"
+                        description="Belum ada produk untuk tanggal ini. Tambah produk baru untuk mulai kelola fotonya."
+                        action={
+                          <button
+                            onClick={() => setCreateOpen(true)}
+                            disabled={!divisionId}
+                            className={btnPrimary}
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            Produk Baru
+                          </button>
+                        }
+                      />
+                    </td>
+                  </tr>
+                ) : (
+                  products.map((p) => (
+                    <tr key={p.id} className="group hover:bg-primary/[0.04] transition-colors">
+                      <td className="px-5 py-3.5 text-xs text-fg-muted whitespace-nowrap">
+                        {new Date(p.created_at).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" })}
+                      </td>
+                      <td className="px-5 py-3.5">
+                        <span className="font-semibold text-fg group-hover:text-primary transition-colors">{p.name}</span>
+                        {p.linked_laptop_label && (
+                          <span className="block text-[11px] text-fg-subtle mt-0.5">
+                            Sumber Stok: <span className="font-medium text-fg-muted">{p.linked_laptop_label}</span>
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-5 py-3.5 text-right">
+                        <button
+                          onClick={() => router.push(`/dashboard/foto-produk/${p.id}`)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-primary bg-primary/10 border border-primary/15 rounded-lg hover:bg-primary/15 hover:border-primary/30 transition-all"
+                        >
+                          Buka
+                          <ArrowRight className="w-3 h-3 transition-transform group-hover:translate-x-0.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
 
-        {/* ── TABEL PRODUK ── */}
-        <div className="border border-line rounded-xl overflow-hidden bg-surface">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-line bg-surface-2/50">
-                <th className="text-left px-4 py-3 text-xs font-bold text-fg-muted uppercase tracking-wider">Tanggal</th>
-                <th className="text-left px-4 py-3 text-xs font-bold text-fg-muted uppercase tracking-wider">Nama Produk</th>
-                <th className="text-center px-4 py-3 text-xs font-bold text-fg-muted uppercase tracking-wider w-28">Aksi</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
-              {loading ? (
-                Array.from({ length: 3 }).map((_, i) => (
-                  <tr key={i}>
-                    <td className="px-4 py-3"><div className="h-4 w-20 rounded bg-surface-2 animate-pulse" /></td>
-                    <td className="px-4 py-3"><div className="h-4 w-40 rounded bg-surface-2 animate-pulse" /></td>
-                    <td className="px-4 py-3"><div className="h-4 w-16 rounded bg-surface-2 animate-pulse mx-auto" /></td>
-                  </tr>
-                ))
-              ) : products.length === 0 ? (
-                <tr>
-                  <td colSpan={3} className="px-4 py-10 text-center">
-                    <FolderOpen className="w-8 h-8 text-fg-subtle mx-auto mb-2" />
-                    <p className="text-sm text-fg-muted">Belum ada produk untuk tanggal ini.</p>
-                    <p className="text-xs text-fg-subtle mt-1">Klik &ldquo;+Produk&rdquo; untuk menambah.</p>
-                  </td>
-                </tr>
-              ) : (
-                products.map((p) => (
-                  <tr key={p.id} className="hover:bg-primary/[0.03] transition-colors">
-                    <td className="px-4 py-3 text-xs text-fg-muted whitespace-nowrap">
-                      {new Date(p.created_at).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" })}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className="font-semibold text-fg">{p.name}</span>
-                      {p.linked_laptop_label && (
-                        <span className="block text-[11px] text-fg-subtle mt-0.5">
-                          Sumber Stok: {p.linked_laptop_label}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-center">
-                      <button
-                        onClick={() => router.push(`/dashboard/foto-produk/${p.id}`)}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-primary bg-primary/10 rounded-lg hover:bg-primary/20 transition-colors"
-                      >
-                        Buka
-                      </button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+        {/* ── KARTU PRODUK (mobile) ── */}
+        <div className="sm:hidden space-y-3">
+          {loading ? (
+            Array.from({ length: 3 }).map((_, i) => (
+              <div key={i} className="rounded-2xl bg-surface border border-line p-4 animate-pulse space-y-2">
+                <div className="h-3 w-24 rounded bg-surface-2" />
+                <div className="h-4 w-48 rounded bg-surface-2" />
+              </div>
+            ))
+          ) : products.length === 0 ? (
+            <div className="rounded-2xl bg-surface border border-line">
+              <EmptyState
+                icon={<FolderOpen className="w-6 h-6" />}
+                title="Belum ada produk"
+                description="Belum ada produk untuk tanggal ini. Tambah produk baru untuk mulai."
+                action={
+                  <button
+                    onClick={() => setCreateOpen(true)}
+                    disabled={!divisionId}
+                    className={btnPrimary}
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Produk Baru
+                  </button>
+                }
+              />
+            </div>
+          ) : (
+            products.map((p) => (
+              <button
+                key={p.id}
+                onClick={() => router.push(`/dashboard/foto-produk/${p.id}`)}
+                className="group w-full text-left rounded-2xl bg-surface border border-line p-4 hover:border-primary/30 hover:shadow-md active:scale-[0.99] transition-all"
+              >
+                <div className="flex items-center justify-between gap-3 mb-1.5">
+                  <span className="text-[11px] font-semibold text-fg-muted">
+                    {new Date(p.created_at).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" })}
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-primary bg-primary/10 border border-primary/15 px-2 py-0.5 rounded-full">
+                    Buka
+                    <ArrowRight className="w-2.5 h-2.5 transition-transform group-hover:translate-x-0.5" />
+                  </span>
+                </div>
+                <p className="font-bold text-fg leading-tight group-hover:text-primary transition-colors">
+                  {p.name}
+                </p>
+                {p.linked_laptop_label && (
+                  <p className="text-[11px] text-fg-subtle mt-1">
+                    Sumber Stok: <span className="font-medium text-fg-muted">{p.linked_laptop_label}</span>
+                  </p>
+                )}
+              </button>
+            ))
+          )}
         </div>
       </div>
 
@@ -169,6 +309,17 @@ export default function FotoProdukPage() {
           date={date}
           onClose={() => setCreateOpen(false)}
           onCreated={() => { setCreateOpen(false); loadProducts(); }}
+        />
+      )}
+
+      {/* ── MODAL ATUR MASKOT ── */}
+      {mascotModalOpen && divisionId && (
+        <MascotSettingsModal
+          divisionId={divisionId}
+          pageKey="foto-produk"
+          initial={mascotSettings ?? { defaultPose: "wave", texts: {} }}
+          onClose={() => setMascotModalOpen(false)}
+          onSaved={(s) => setMascotSettings(s)}
         />
       )}
     </DashboardLayout>
@@ -209,49 +360,58 @@ function ProdukBaruModal({ divisionId, date, onClose, onCreated }: {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="fixed inset-0 bg-black/40 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative bg-surface border border-line rounded-2xl shadow-2xl w-full max-w-md p-6 space-y-4">
-        <div className="flex items-center justify-between">
-          <h3 className="text-base font-bold text-fg">Produk Baru</h3>
-          <button onClick={onClose} className="p-1 rounded-lg hover:bg-surface-2 text-fg-muted">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div className="fixed inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose} />
+      <div className="relative bg-surface border border-line w-full sm:max-w-md sm:rounded-2xl rounded-t-2xl shadow-[0_24px_60px_-20px_rgba(0,0,0,.45)] dark:shadow-[0_24px_60px_-20px_rgba(0,0,0,.8)] overflow-hidden">
+        {/* Header */}
+        <div className="flex items-center justify-between px-5 py-4 border-b border-line bg-gradient-to-b from-primary/[0.04] to-transparent">
+          <div className="flex items-center gap-2.5">
+            <span className="w-8 h-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
+              <Plus className="w-4 h-4" />
+            </span>
+            <h3 className="text-base font-bold text-fg">Produk Baru</h3>
+          </div>
+          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-surface-2 text-fg-muted hover:text-fg transition-colors" aria-label="Tutup">
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div>
-          <label className="text-xs font-semibold text-fg-muted uppercase tracking-wider">Nama Produk</label>
-          <input
-            autoFocus
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            maxLength={120}
-            placeholder="Contoh: iPhone 15 Pro Max"
-            className="w-full mt-1.5 px-3 py-2.5 border border-line rounded-lg bg-surface text-fg focus:ring-2 focus:ring-primary/20 outline-none text-sm"
-            onKeyDown={(e) => { if (e.key === "Enter" && !busy) submit(); }}
-          />
-          <p className="text-[11px] text-fg-subtle mt-1">
-            Otomatis dibuatkan folder channel (Mentahan Bahan Posting, E-Commerce, dll) di dalamnya.
-          </p>
-        </div>
-
-        <div>
-          <label className="text-xs font-semibold text-fg-muted uppercase tracking-wider">
-            Hubungkan ke Barang Siap Jual <span className="text-fg-subtle normal-case font-normal">(opsional)</span>
-          </label>
-          <div className="mt-1.5">
-            <LaptopPicker divisionId={divisionId} selected={laptop} onChange={setLaptop} />
+        {/* Body */}
+        <div className="p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-5 space-y-4">
+          <div>
+            <label className="text-[11px] font-semibold text-fg-muted uppercase tracking-wider">Nama Produk</label>
+            <input
+              autoFocus
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              maxLength={120}
+              placeholder="Contoh: iPhone 15 Pro Max"
+              className="w-full mt-1.5 px-3.5 py-2.5 border border-line rounded-xl bg-surface text-fg focus:ring-2 focus:ring-primary/20 focus:border-primary/50 outline-none text-sm transition-all"
+              onKeyDown={(e) => { if (e.key === "Enter" && !busy) submit(); }}
+            />
+            <p className="text-[11px] text-fg-subtle mt-1.5 leading-relaxed">
+              Otomatis dibuatkan folder channel (Mentahan Bahan Posting, E-Commerce, dll) di dalamnya.
+            </p>
           </div>
-          <p className="text-[11px] text-fg-subtle mt-1">Cuma model yang masih ada unit Siap Jual yang muncul.</p>
-        </div>
 
-        <div className="flex gap-2 pt-1">
-          <button onClick={onClose} className="flex-1 py-2.5 border border-line text-fg font-medium rounded-lg hover:bg-surface-2 text-sm transition">
-            Batal
-          </button>
-          <button onClick={submit} disabled={busy} className="flex-1 py-2.5 bg-primary text-primary-fg font-semibold rounded-lg hover:brightness-110 text-sm transition disabled:opacity-50">
-            {busy ? "..." : "Buat Produk"}
-          </button>
+          <div>
+            <label className="text-[11px] font-semibold text-fg-muted uppercase tracking-wider">
+              Hubungkan ke Barang Siap Jual <span className="text-fg-subtle normal-case font-normal">(opsional)</span>
+            </label>
+            <div className="mt-1.5">
+              <LaptopPicker divisionId={divisionId} selected={laptop} onChange={setLaptop} />
+            </div>
+            <p className="text-[11px] text-fg-subtle mt-1.5 leading-relaxed">Cuma model yang masih ada unit Siap Jual yang muncul.</p>
+          </div>
+
+          <div className="flex gap-2 pt-1">
+            <button onClick={onClose} className="flex-1 py-2.5 border border-line text-fg font-semibold rounded-xl hover:bg-surface-2 text-sm transition-colors">
+              Batal
+            </button>
+            <button onClick={submit} disabled={busy} className="flex-1 py-2.5 bg-primary text-primary-fg font-bold rounded-xl hover:brightness-110 text-sm transition-all disabled:opacity-50 shadow-[0_6px_16px_-10px_rgb(var(--primary-glow)/0.7)]">
+              {busy ? "Menyimpan..." : "Buat Produk"}
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -280,9 +440,11 @@ function LaptopPicker({ divisionId, selected, onChange }: {
 
   if (selected) {
     return (
-      <div className="flex items-center justify-between gap-2 bg-primary/10 border border-primary/20 rounded-lg px-3 py-2">
-        <span className="text-sm text-fg truncate">{selected.label}</span>
-        <button type="button" onClick={() => onChange(null)} className="text-xs text-red-500 hover:underline flex-shrink-0">Lepas</button>
+      <div className="flex items-center justify-between gap-2 bg-primary/10 border border-primary/20 rounded-xl px-3.5 py-2.5">
+        <span className="text-sm font-semibold text-fg truncate">{selected.label}</span>
+        <button type="button" onClick={() => onChange(null)} className="text-[11px] font-bold text-red-500 hover:text-red-600 bg-red-500/10 hover:bg-red-500/15 px-2 py-0.5 rounded-md transition-colors flex-shrink-0">
+          Lepas
+        </button>
       </div>
     );
   }
@@ -296,26 +458,26 @@ function LaptopPicker({ divisionId, selected, onChange }: {
           onChange={(e) => { setQ(e.target.value); setOpen(true); }}
           onFocus={() => setOpen(true)}
           placeholder="Cari model barang siap jual..."
-          className="w-full pl-8 pr-3 py-2.5 border border-line rounded-lg bg-surface text-fg focus:ring-2 focus:ring-primary/20 outline-none text-sm"
+          className="w-full pl-9 pr-3 py-2.5 border border-line rounded-xl bg-surface text-fg focus:ring-2 focus:ring-primary/20 focus:border-primary/50 outline-none text-sm transition-all"
         />
       </div>
       {open && results.length > 0 && (
-        <div className="mt-1.5 w-full bg-surface border border-line rounded-lg max-h-48 overflow-y-auto divide-y divide-line">
+        <div className="mt-1.5 w-full bg-surface border border-line rounded-xl max-h-48 overflow-y-auto divide-y divide-line shadow-[0_8px_24px_-12px_rgba(15,23,42,.18)] dark:shadow-[0_8px_24px_-12px_rgba(0,0,0,.6)]">
           {results.map((l) => (
             <button
               key={l.id}
               type="button"
               onClick={() => { onChange({ id: l.id, label: l.meta ? `${l.name} · ${l.meta}` : l.name }); setOpen(false); setQ(""); }}
-              className="w-full text-left px-3 py-2 hover:bg-primary/[0.06] transition-colors"
+              className="w-full text-left px-3.5 py-2.5 hover:bg-primary/[0.07] transition-colors"
             >
-              <span className="block text-sm text-fg truncate">{l.name}</span>
-              <span className="block text-[11px] text-fg-subtle truncate">{l.meta}{l.meta ? " · " : ""}{l.siap_count} siap jual</span>
+              <span className="block text-sm font-semibold text-fg truncate">{l.name}</span>
+              <span className="block text-[11px] text-fg-subtle truncate mt-0.5">{l.meta}{l.meta ? " · " : ""}{l.siap_count} siap jual</span>
             </button>
           ))}
         </div>
       )}
       {open && results.length === 0 && q.trim() && (
-        <div className="mt-1.5 px-3 py-2 text-xs text-fg-subtle border border-line rounded-lg">
+        <div className="mt-1.5 px-3.5 py-2.5 text-xs text-fg-subtle border border-line rounded-xl bg-surface-2/40">
           Tidak ada barang siap jual yang cocok.
         </div>
       )}

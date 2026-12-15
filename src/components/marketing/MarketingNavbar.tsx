@@ -33,8 +33,17 @@ export default function MarketingNavbar({ userRoles }: { userRoles: string[] }) 
   const initials = user?.name ? getInitials(user.name) : "?";
 
   return (
-    <div className="sticky top-0 z-30 h-14 bg-surface/80 backdrop-blur-lg border-b border-line flex items-center justify-between px-4 sm:px-8 lg:px-10 shrink-0">
-      <div className="flex items-center gap-3">
+    <div
+      className={[
+        "sticky top-0 z-30 h-14 sm:h-16",
+        "bg-surface/85 backdrop-blur-xl",
+        "border-b border-line",
+        "shadow-[0_1px_0_rgba(15,23,42,.03),0_8px_24px_-20px_rgba(15,23,42,.18)]",
+        "dark:shadow-[0_1px_0_rgba(255,255,255,.04),0_8px_24px_-20px_rgba(0,0,0,.6)]",
+        "flex items-center justify-between px-4 sm:px-8 lg:px-10 shrink-0",
+      ].join(" ")}
+    >
+      <div className="flex items-center gap-2 sm:gap-3 min-w-0">
         <MarketingStartMenu userRoles={userRoles} />
         {!isHome && !isFotoProdukDetail && <BackButton />}
       </div>
@@ -42,12 +51,16 @@ export default function MarketingNavbar({ userRoles }: { userRoles: string[] }) 
       {/* Profile button */}
       <Link
         href="/dashboard/profile"
-        className="group flex items-center gap-2.5 rounded-xl px-2 py-1.5 -mr-1 transition-colors duration-150 hover:bg-primary/[0.06]"
+        className={[
+          "group flex items-center gap-2 sm:gap-2.5 rounded-xl pl-1.5 pr-2 sm:pr-2.5 py-1 -mr-1",
+          "border border-transparent hover:border-line",
+          "transition-all duration-150 hover:bg-surface-2",
+        ].join(" ")}
       >
         {/* Avatar */}
         {(() => {
           const avatar = (
-            <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-white text-xs font-bold overflow-hidden shrink-0 ring-2 ring-primary/20 group-hover:ring-primary/40 transition-all duration-150">
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-primary flex items-center justify-center text-white text-xs font-bold overflow-hidden shrink-0 ring-2 ring-primary/20 group-hover:ring-primary/45 transition-all duration-150 shadow-[0_4px_12px_-4px_rgb(var(--primary-glow)/0.55)]">
               {photoUrl ? (
                 <img
                   src={photoUrl}
@@ -69,7 +82,7 @@ export default function MarketingNavbar({ userRoles }: { userRoles: string[] }) 
           <span className="text-xs font-bold text-fg truncate max-w-[140px] leading-tight group-hover:text-primary transition-colors duration-150">
             {displayName}
           </span>
-          <span className="text-[10px] font-bold leading-tight text-primary bg-primary/10 px-1.5 py-[1px] rounded-full">
+          <span className="text-[10px] font-bold leading-tight text-primary bg-primary/10 px-1.5 py-[1px] rounded-full mt-0.5">
             {roleLabel}
           </span>
         </div>

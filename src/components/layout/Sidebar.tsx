@@ -301,7 +301,9 @@ const LAPORAN_SALES_MENU: MenuGroup = {
 
 // BARU: fitur "Audit Marketing" — beda dari LAPORAN_SALES_MENU di atas, tiap
 // channel di sini adalah HALAMAN SENDIRI (route [channel]), bukan 1 halaman + tab.
-const AUDIT_LEADS_MENU: MenuGroup = {
+// Di-export biar halaman Dashboard Marketing (modal "Pilih Channel Audit") pakai
+// daftar yang SAMA dengan sidebar — jadi selalu sinkron.
+export const AUDIT_LEADS_MENU: MenuGroup = {
   label: "Audit Marketing",
   items: [
     { name: "WhatsApp", href: "/dashboard/audit-leads/wa", icon: Icons.salesReport },
