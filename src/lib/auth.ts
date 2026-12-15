@@ -198,16 +198,16 @@ export function buildTokenPayload(user: {
 // ─── Shift config defaults ────────────────────────────────────────────────────
 export const SHIFT_CONFIG = {
   PAGI: {
-    start: { h: 7, m: 30 },
+    start: { h: 7, m: 0 },
     lateFrom: { h: 8, m: 0 },
     end: { h: 12, m: 0 },
-    checkout: { h: 17, m: 0 }, // ✅ NEW — jam pulang, dasar hitung lembur "sesudah pulang"
+    checkout: { h: 17, m: 0 },
   },
   SORE: {
-    start: { h: 14, m: 0 },
-    lateFrom: { h: 16, m: 0 },
-    end: { h: 18, m: 0 },
-    checkout: { h: 21, m: 0 }, // ✅ NEW — asumsi saya, koreksi lewat Atur Shift kalau beda
+    start: { h: 16, m: 0 },
+    lateFrom: { h: 17, m: 0 },
+    end: { h: 19, m: 0 },
+    checkout: { h: 23, m: 59 },
   },
 } as const;
 
@@ -269,10 +269,8 @@ export async function resolveShiftConfigFromDB(
       const TIMED_OUT_SCHEDULE: [
     { data: null },
     { data: null },
-    { data: null },
     { data: null }
   ] = [
-    { data: null },
     { data: null },
     { data: null },
     { data: null },
@@ -280,15 +278,11 @@ export async function resolveShiftConfigFromDB(
 
   const [
     { data: userData },
-    { data: dateSchedule },
     { data: weeklySchedule },
     { data: shiftConfig },
   ] = await withTimeout(
     Promise.all([
       supabaseAdmin.from("users").select("shift").eq("id", userId).single(),
-      supabaseAdmin.from("user_date_schedule")
-        .select("start_hour,start_minute,late_hour,late_minute,end_hour,end_minute,checkout_hour,checkout_minute")
-        .eq("user_id", userId).eq("schedule_date", todayDate).maybeSingle(),
       supabaseAdmin.from("user_weekly_schedules")
         .select("open_hour,open_minute,late_hour,late_minute,close_hour,close_minute,checkout_hour,checkout_minute")
         .eq("user_id", userId).eq("day_of_week", todayDow).maybeSingle(),
@@ -303,17 +297,7 @@ export async function resolveShiftConfigFromDB(
   const shift: ShiftType = (userData?.shift as ShiftType) ?? "PAGI";
   const defaultCheckout = SHIFT_CONFIG[shift].checkout;
 
-  if (dateSchedule) {
-    return {
-      start: { h: dateSchedule.start_hour, m: dateSchedule.start_minute },
-      lateFrom: { h: dateSchedule.late_hour, m: dateSchedule.late_minute },
-      end: { h: dateSchedule.end_hour, m: dateSchedule.end_minute },
-      checkout: dateSchedule.checkout_hour != null
-        ? { h: dateSchedule.checkout_hour, m: dateSchedule.checkout_minute ?? 0 }
-        : defaultCheckout, // ✅ NEW
-      source: "custom",
-    };
-  }
+
 
   if (weeklySchedule) {
     return {

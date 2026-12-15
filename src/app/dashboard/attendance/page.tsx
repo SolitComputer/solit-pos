@@ -5,7 +5,6 @@ import React from "react";
 import { useEffect, useState, useMemo, useCallback, useRef } from "react";
 import { getCurrentUserClient } from "@/lib/auth-client";
 import DashboardLayout from "@/components/layout/DashboardLayout";
-import { ShiftConfigModal } from "@/components/attendance/ShiftConfigModal";
 import { ManualCheckoutModal } from "@/components/attendance/ManualCheckoutModal"; // ✅ NEW poin 8
 import { OvertimeSOPBanner } from "@/components/attendance/OvertimeSOPBanner";
 import { MonthlyOffModal } from "@/components/attendance/onthlyOffModal";
@@ -22,7 +21,7 @@ import { ContractBadge } from "@/components/contracts/ContractBadge";
 import { CareerLevelBadge } from "@/components/contracts/CareerLevelBadge";
 import SendContractModal from "@/components/contracts/SendContractModal";
 import ContractDetailModal from "@/components/contracts/ContractDetailModal";
-import { WeeklyScheduleModal } from "@/components/attendance/WeeklyScheduleModal";
+
 
 function isPKLRole(role?: string): boolean {
     if (!role) return false;
@@ -3466,7 +3465,7 @@ function ShiftScheduleModal({ users, schedules, calYear, calMonth, onClose, onSa
         <ModalShell
             onClose={onClose}
             headerColor="bg-gradient-to-r from-violet-600 to-purple-700"
-            title="Jadwal Shift per Tanggal"
+            title="Atur Jadwal"
             subtitle={`${MONTH_NAMES[calMonth]} ${calYear} · ${filteredUsers.length}/${users.length} karyawan · ${schedules.length} jadwal aktif`}
             wide
             footer={
@@ -4213,8 +4212,6 @@ export default function AttendanceDashboardPage() {
 
     const calYear = selectedMonth?.year ?? new Date().getFullYear();
     const calMonth = selectedMonth?.month ?? new Date().getMonth();
-    const [showShiftModal, setShowShiftModal] = useState(false);
-    const [shiftModalUserId, setShiftModalUserId] = useState<string | undefined>(undefined);
     const [editSalaryUser, setEditSalaryUser] = useState<{
         userId: string; userName: string; currentSalary?: UserSalary;
     } | null>(null);
@@ -4249,7 +4246,6 @@ export default function AttendanceDashboardPage() {
     const [shiftConfigs, setShiftConfigs] = useState<any[]>([]);
     // ✅ NEW — Jadwal Mingguan
     const [weeklySchedules, setWeeklySchedules] = useState<WeeklyScheduleRow[]>([]);
-    const [weeklyScheduleUser, setWeeklyScheduleUser] = useState<{ id: string; name: string; role: string; shift?: "PAGI" | "SORE" | null } | null>(null);
     const [myOvertimeDirections, setMyOvertimeDirections] = useState<Record<string, Set<string>>>({});
     const [dismissedPastOvertimeDates, setDismissedPastOvertimeDates] = useState<Set<string>>(new Set());
 
@@ -6324,7 +6320,7 @@ export default function AttendanceDashboardPage() {
                                     }}
                                                                className="flex items-center gap-1.5 text-xs font-bold text-violet-600 bg-violet-50 border border-violet-200 px-4 py-2 rounded-xl hover:bg-violet-100 transition-all active:scale-95"
                                 >
-                                    Jadwal Shift
+                                    Atur Jadwal
                                 </button>
                                 {/* ✅ NEW — Jadwal Ronda */}
                                 <button
@@ -7373,30 +7369,6 @@ export default function AttendanceDashboardPage() {
                                                                         })()}
                                                                         {eff.isCustom && (
                                                                             <span className="text-[8px] font-black text-rose-600">Custom</span>
-                                                                        )}
-                                                                        {(isAdmin || u.userId !== currentUser?.id) && (
-                                                                            <div className="flex items-center gap-1">
-                                                                                <button
-                                                                                    onClick={() => { if (allUsers.length === 0) fetchAllUsers(); setShiftModalUserId(u.userId); setShowShiftModal(true); }}
-                                                                                    className="text-[9px] font-bold text-gray-400 hover:text-indigo-600 border border-gray-200 hover:border-indigo-300 px-2 py-0.5 rounded-lg transition-all whitespace-nowrap"
-                                                                                    title={`Atur shift default ${u.name}`}
-                                                                                >
-                                                                                    Default
-                                                                                </button>
-                                                                                <button
-                                                                                    onClick={() => {
-                                                                                        if (allUsers.length === 0) fetchAllUsers();
-                                                                                        const userInfo = allUsers.find(au => au.id === u.userId);
-                                                                                        setWeeklyScheduleUser(
-                                                                                            userInfo ?? { id: u.userId, name: u.name, role: "STAFF" }
-                                                                                        );
-                                                                                    }}
-                                                                                    className="text-[9px] font-bold text-gray-400 hover:text-violet-600 border border-gray-200 hover:border-violet-300 px-2 py-0.5 rounded-lg transition-all whitespace-nowrap"
-                                                                                    title={`Atur jadwal mingguan ${u.name}`}
-                                                                                >
-                                                                                    Mingguan
-                                                                                </button>
-                                                                            </div>
                                                                         )}
                                                                     </div>
                                                                 );
@@ -8986,6 +8958,8 @@ export default function AttendanceDashboardPage() {
                     onClose={() => setShowShiftScheduleModal(false)}
                     onSaved={async () => {
                         await fetchShiftSchedules(calYear, calMonth);  // await → Ringkasan & list sinkron
+                        await fetchShiftConfigs();
+                        await fetchWeeklySchedules();
                         await fetchAttendance();
                         fetchTodayStatus();
                     }}
@@ -9073,30 +9047,9 @@ export default function AttendanceDashboardPage() {
                 && (
                     <LeaveModal users={allUsers} leaveData={leaveData} calYear={calYear} calMonth={calMonth} onClose={() => setShowLeaveModal(false)} onSaved={() => { fetchLeaveData(calYear, calMonth); }} />
                 )}
-            {showShiftModal && canManage && (
-                <ShiftConfigModal
-                    users={allUsers}
-                    initialUserId={shiftModalUserId}
-                    onClose={() => {
-                        setShowShiftModal(false);
-                        setShiftModalUserId(undefined);
-                    }}
-                />
-            )}
 
-            {/* ✅ NEW — Modal Jadwal Mingguan */}
-            {weeklyScheduleUser && canManage && (
-                <WeeklyScheduleModal
-                    user={weeklyScheduleUser}
-                    existingSchedules={weeklySchedules}
-                    onClose={() => setWeeklyScheduleUser(null)}
-                    onSaved={async () => {
-                        await fetchWeeklySchedules();
-                        await fetchAttendance();
-                        fetchTodayStatus();
-                    }}
-                />
-            )}
+
+
 
             {editSalaryUser && isAdminRole(currentUser?.role)
                 && (

@@ -9,8 +9,8 @@ const supabase = createClient(
 );
 
 const SHIFT_DEFAULTS = {
-  PAGI: { open_hour: 7, open_minute: 30, late_hour: 8, late_minute: 0, close_hour: 12, close_minute: 0, checkout_hour: 17, checkout_minute: 0 },
-  SORE: { open_hour: 14, open_minute: 0, late_hour: 16, late_minute: 0, close_hour: 18, close_minute: 0, checkout_hour: 21, checkout_minute: 0 },
+  PAGI: { open_hour: 7, open_minute: 0, late_hour: 8, late_minute: 0, close_hour: 12, close_minute: 0, checkout_hour: 17, checkout_minute: 0 },
+  SORE: { open_hour: 16, open_minute: 0, late_hour: 17, late_minute: 0, close_hour: 19, close_minute: 0, checkout_hour: 23, checkout_minute: 59 },
 } as const;
 
 // GET — config (admin: semua | kepala: bawahannya | user: dirinya)
