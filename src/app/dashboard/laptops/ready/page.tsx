@@ -9,6 +9,7 @@ import { ConditionChecks, sanitizeConditionChecks } from "@/lib/conditionChecks"
 import { getAuthUser } from "@/hooks/useAuthUser";
 import { compressImage } from "@/lib/imageCompression";
 import { Trophy, ThumbsUp, AlertTriangle, Wrench, Laptop, CheckCircle2, Lock, Camera, ClipboardList } from "lucide-react";
+import MarketingBackButton from "@/components/marketing/MarketingBackButton";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 interface LaptopUnit {
@@ -1107,6 +1108,7 @@ function ReadyContent() {
              */}
 <main className="min-h-screen bg-gradient-to-b from-[#F7F7F8] via-[#F7F7F8] to-[#ECECF0] dark:from-[#090d16] dark:via-[#090d16] dark:to-[#0d1424] p-3 sm:p-6 lg:p-8">
                 <div className="max-w-full mx-auto space-y-3 sm:space-y-5 lg:space-y-6">
+                    <MarketingBackButton />
 
                     {/* ── Header ──────────────────────────────────────────────────────────────
                      * RESPONSIVE:

@@ -1,9 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 import MarketingStartMenu from "@/components/marketing/MarketingStartMenu";
-import BackButton from "@/components/ui/BackButton";
 import { useAuthUser } from "@/hooks/useAuthUser";
 import { UserRole } from "@/lib/auth";
 import SolitBorder from "@/components/solit-coins/SolitBorder";
@@ -20,10 +18,7 @@ function getInitials(name: string): string {
 }
 
 export default function MarketingNavbar({ userRoles }: { userRoles: string[] }) {
-  const pathname = usePathname();
   const { user } = useAuthUser();
-  const isHome = pathname === "/dashboard" || pathname === "/dashboard/marketing";
-  const isFotoProdukDetail = /^\/dashboard\/foto-produk\/[^/]+$/.test(pathname);
 
   const displayName = user?.name?.split(" ")[0] || "";
   const roleLabel = userRoles
@@ -45,7 +40,6 @@ export default function MarketingNavbar({ userRoles }: { userRoles: string[] }) 
     >
       <div className="flex items-center gap-2 sm:gap-3 min-w-0">
         <MarketingStartMenu userRoles={userRoles} />
-        {!isHome && !isFotoProdukDetail && <BackButton />}
       </div>
 
       {/* Profile button */}

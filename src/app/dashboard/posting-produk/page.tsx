@@ -7,6 +7,7 @@ import type { DriveDivision } from "@/lib/drive";
 import { Send, FolderOpen } from "lucide-react";
 import { toast } from "sonner";
 import PostingWizard from "@/components/marketing/PostingWizard";
+import MarketingBackButton from "@/components/marketing/MarketingBackButton";
 
 interface ChannelState {
   id: string;
@@ -122,6 +123,8 @@ export default function PostingProdukPage() {
   return (
     <DashboardLayout>
       <div className="px-4 sm:px-8 lg:px-10 py-4 sm:py-6 space-y-5">
+        <MarketingBackButton />
+
         {/* ── DATE BAR ── */}
         <div className="flex items-center gap-3">
           <label className="text-xs font-semibold text-fg-muted">Tanggal:</label>

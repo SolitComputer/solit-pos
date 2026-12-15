@@ -496,7 +496,14 @@ export const SERVICE_WARNING_ROLES: UserRole[] = [
 ];
 export const CASHFLOW_ROLES: UserRole[] = ["ADMIN", "PROGRAMMER", "ACCOUNTING", "PURCHASING", "SOLIT_JOGJA"];
 
-export const ACCESSORY_ONLY_SALES_ROLES: UserRole[] = ["CUSTOMER_SERVICE"];
+// CS & PKL_CS SAMA-SAMA accessory-only sales:
+// - Di Payment/Transaksi: search SN pakai endpoint accessory-units (bukan laptop),
+//   soalnya mereka cuma jual aksesoris.
+// - Transaction create: ditolak kalau ada laptop_unit di keranjang (aksesoris only).
+// PKL_CS sebelumnya KETINGGALAN di sini → di Payment, dia fallback ke
+// /api/units/search-sn yang di-gate ke role sales/preparation → 403 → search SN
+// kosong. Sekarang PKL_CS ikut masuk, perilakunya persis sama kayak CS.
+export const ACCESSORY_ONLY_SALES_ROLES: UserRole[] = ["CUSTOMER_SERVICE", "PKL_CUSTOMER_SERVICE"];
 export const CASHFLOW_AUDIT_OUT_ROLES: UserRole[] = ["ADMIN", "PROGRAMMER", "ACCOUNTING"];
 
 export const CASHFLOW_AUDIT_ACCESS_MANAGE_ROLES: UserRole[] = ["ADMIN", "PROGRAMMER", "ACCOUNTING"];

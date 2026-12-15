@@ -5,10 +5,11 @@ import { useParams, useRouter } from "next/navigation";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import { useAuthUser } from "@/hooks/useAuthUser";
 import type { DriveDivision } from "@/lib/drive";
-import { Camera, Palette, CheckCircle2, Clock, CircleDashed, ChevronRight, ArrowLeft, ImageIcon, Settings } from "lucide-react";
+import { Camera, Palette, CheckCircle2, Clock, CircleDashed, ChevronRight, ImageIcon, Settings } from "lucide-react";
 import MarketingMascot, { type MascotSettings } from "@/components/marketing/MarketingMascot";
 import MascotSettingsModal from "@/components/marketing/MascotSettingsModal";
 import { SectionHeader, EmptyState } from "@/components/marketing/MarketingSection";
+import MarketingBackButton from "@/components/marketing/MarketingBackButton";
 import { toast } from "sonner";
 
 const CHANNEL_DISPLAY: Record<string, { label: string; team: "Foto" | "Poster" }> = {
@@ -143,6 +144,8 @@ export default function FotoProdukDetailPage() {
   return (
     <DashboardLayout>
       <div className="px-4 sm:px-8 lg:px-10 py-5 sm:py-7 space-y-6">
+        <MarketingBackButton />
+
         {/* ── HERO HEADER ── */}
         <div
           className={[
@@ -157,7 +160,7 @@ export default function FotoProdukDetailPage() {
             <div className="absolute -left-14 -top-16 w-52 h-52 rounded-full bg-primary/15 dark:bg-primary/[0.1] blur-[70px]" />
           </div>
 
-          <div className="relative z-10 flex items-center gap-4 sm:gap-5 p-5 sm:p-6">
+          <div className="relative z-10 flex items-center gap-5 sm:gap-6 p-5 sm:p-6">
             <div className="flex-1 min-w-0">
               {/* breadcrumb kecil */}
               <div className="flex items-center gap-1.5 text-[11px] font-semibold text-fg-muted mb-1.5">
@@ -166,22 +169,15 @@ export default function FotoProdukDetailPage() {
                 <span>Foto Produk</span>
               </div>
               <div className="flex items-center gap-2 min-w-0">
-                <button
-                  onClick={() => router.back()}
-                  aria-label="Kembali"
-                  className="shrink-0 inline-flex items-center justify-center w-8 h-8 rounded-lg bg-surface-2 border border-line text-fg-muted hover:bg-surface hover:text-primary hover:border-primary/30 transition-colors"
-                >
-                  <ArrowLeft className="w-4 h-4" />
-                </button>
                 <h1 className="text-lg sm:text-2xl font-extrabold text-fg tracking-tight truncate min-w-0">
                   {campaignName || "Produk"}
                 </h1>
               </div>
-              <p className="text-xs sm:text-sm text-fg-muted mt-2 ml-10 leading-relaxed">
+              <p className="text-xs sm:text-sm text-fg-muted mt-2 leading-relaxed">
                 Detail tugas per channel — foto &amp; poster.
               </p>
               {totalChannels > 0 && !loading && (
-                <div className="ml-10 mt-3 inline-flex items-center gap-2 text-[11px] font-semibold">
+                <div className="mt-3 inline-flex items-center gap-2 text-[11px] font-semibold">
                   <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/15 px-2 py-0.5 rounded-full">
                     <CheckCircle2 className="w-3 h-3" />
                     {totalSelesai}/{totalChannels} selesai
@@ -189,9 +185,9 @@ export default function FotoProdukDetailPage() {
                 </div>
               )}
             </div>
-            <div className="shrink-0 relative">
-              <MarketingMascot size={80} className="sm:hidden" settings={mascotSettings} />
-              <MarketingMascot size={110} className="hidden sm:flex" settings={mascotSettings} />
+            <div className="shrink-0 relative self-center">
+              <MarketingMascot size={120} className="sm:hidden" settings={mascotSettings} />
+              <MarketingMascot size={180} className="hidden sm:flex" settings={mascotSettings} />
               {canManage && (
                 <button
                   type="button"

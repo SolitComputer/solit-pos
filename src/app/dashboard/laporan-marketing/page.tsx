@@ -35,6 +35,7 @@ import SalesErrorReport from "./SalesErrorReport";
 import AdsReport from "./AdsReport";
 import BarangHasilAds from "./BarangHasilAds";
 import AwarenessReport from "./AwarenessReport";
+import MarketingBackButton from "@/components/marketing/MarketingBackButton";
 
 // "2026-10-22" → "22 Okt 2026". Diparse manual (bukan new Date("YYYY-MM-DD"))
 // supaya tidak geser hari karena zona waktu.
@@ -284,6 +285,8 @@ export default function LaporanMarketingPage() {
   return (
     <DashboardLayout>
       <div className="max-w-7xl mx-auto space-y-4 sm:space-y-5 p-3 sm:p-6 pb-16">
+        <MarketingBackButton />
+
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3.5">
           <div className="min-w-0 flex items-start gap-3">

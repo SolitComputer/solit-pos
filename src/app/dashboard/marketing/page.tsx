@@ -4,19 +4,16 @@ import { useState, useEffect, useCallback } from "react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import MenuCard from "@/components/marketing/MenuCard";
 import { useAuthUser } from "@/hooks/useAuthUser";
-import Link from "next/link";
-import { Camera, Send, Settings, Sparkles, PackageCheck, BarChart3, ClipboardCheck, X } from "lucide-react";
+import { Camera, Send, Settings, Sparkles, PackageCheck, BarChart3, ClipboardCheck } from "lucide-react";
 import MarketingMascot, { type MascotSettings } from "@/components/marketing/MarketingMascot";
 import MascotSettingsModal from "@/components/marketing/MascotSettingsModal";
 import { SectionHeader } from "@/components/marketing/MarketingSection";
-import { AUDIT_LEADS_MENU } from "@/components/layout/Sidebar";
 import type { DriveDivision } from "@/lib/drive";
 
 interface GridItem {
   title: string;
   description: string;
-  href?: string;
-  onClick?: "openAuditModal";
+  href: string;
   icon: React.ReactNode;
   iconGradient: string;
   iconGlow: string;
@@ -73,7 +70,7 @@ const GRID_ITEMS: GridItem[] = [
   {
     title: "Audit Marketing",
     description: "Audit leads per channel: WhatsApp, Facebook, IG, TikTok, dll.",
-    onClick: "openAuditModal",
+    href: "/dashboard/audit-marketing",
     icon: <ClipboardCheck className="w-6 h-6" />,
     iconGradient: "bg-gradient-to-br from-violet-400 to-violet-600",
     iconGlow: "shadow-[0_12px_24px_-10px_rgba(139,92,246,.55)]",
@@ -91,7 +88,6 @@ export default function MarketingDashboardPage() {
   const [canManage, setCanManage] = useState(false);
   const [mascotSettings, setMascotSettings] = useState<MascotSettings | null>(null);
   const [mascotModalOpen, setMascotModalOpen] = useState(false);
-  const [auditModalOpen, setAuditModalOpen] = useState(false);
 
   const loadDivision = useCallback(async () => {
     try {
@@ -212,30 +208,16 @@ export default function MarketingDashboardPage() {
         <div className="space-y-5 sm:space-y-6">
           {/* Baris atas: 2 kartu */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 sm:gap-6">
-            {GRID_ITEMS.slice(0, 2).map((item) => {
-              const { onClick, ...rest } = item;
-              return (
-                <MenuCard
-                  key={item.href ?? item.title}
-                  {...rest}
-                  onClick={onClick === "openAuditModal" ? () => setAuditModalOpen(true) : undefined}
-                />
-              );
-            })}
+            {GRID_ITEMS.slice(0, 2).map((item) => (
+              <MenuCard key={item.href} {...item} />
+            ))}
           </div>
 
           {/* Baris bawah: 3 kartu */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 sm:gap-6">
-            {GRID_ITEMS.slice(2).map((item) => {
-              const { onClick, ...rest } = item;
-              return (
-                <MenuCard
-                  key={item.href ?? item.title}
-                  {...rest}
-                  onClick={onClick === "openAuditModal" ? () => setAuditModalOpen(true) : undefined}
-                />
-              );
-            })}
+            {GRID_ITEMS.slice(2).map((item) => (
+              <MenuCard key={item.href} {...item} />
+            ))}
           </div>
         </div>
       </div>
@@ -249,90 +231,6 @@ export default function MarketingDashboardPage() {
           onSaved={(s) => setMascotSettings(s)}
         />
       )}
-
-      {auditModalOpen && (
-        <AuditChannelModal onClose={() => setAuditModalOpen(false)} />
-      )}
     </DashboardLayout>
-  );
-}
-
-/* ============================================================
-   AuditChannelModal — popup pilih channel Audit Marketing.
-   Daftar channel di-reuse dari AUDIT_LEADS_MENU di Sidebar.tsx,
-   jadi ketika sidebar menambah/mengubah channel, modal ini
-   otomatis sinkron.
-   ============================================================ */
-function AuditChannelModal({ onClose }: { onClose: () => void }) {
-  return (
-    <div
-      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
-      onClick={onClose}
-    >
-      <div
-        className="bg-surface border border-line w-full sm:max-w-lg sm:rounded-2xl rounded-t-2xl shadow-[0_24px_60px_-20px_rgba(0,0,0,.45)] dark:shadow-[0_24px_60px_-20px_rgba(0,0,0,.8)] overflow-hidden max-h-[90vh] flex flex-col"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="px-5 py-4 border-b border-line flex items-center justify-between bg-gradient-to-b from-violet-500/[0.06] to-transparent shrink-0">
-          <div className="flex items-center gap-2.5">
-            <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-400 to-violet-600 text-white flex items-center justify-center shadow-[0_8px_18px_-8px_rgba(139,92,246,.55)]">
-              <ClipboardCheck className="w-4 h-4" />
-            </span>
-            <div>
-              <h3 className="text-base font-bold text-fg leading-tight">Audit Marketing</h3>
-              <p className="text-[11px] text-fg-muted mt-0.5">Pilih channel untuk audit</p>
-            </div>
-          </div>
-          <button
-            onClick={onClose}
-            aria-label="Tutup"
-            className="p-1.5 rounded-lg text-fg-muted hover:text-fg hover:bg-surface-2 transition-colors"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Channel grid */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5">
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-            {AUDIT_LEADS_MENU.items.map((ch) => (
-              <Link
-                key={ch.href}
-                href={ch.href}
-                onClick={onClose}
-                className={[
-                  "group flex items-center gap-2.5 rounded-xl px-3 py-2.5",
-                  "bg-surface border border-line",
-                  "hover:border-violet-400/50 hover:bg-violet-500/[0.06]",
-                  "transition-all duration-150",
-                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400/40",
-                ].join(" ")}
-              >
-                <span className="w-8 h-8 rounded-lg bg-violet-500/10 text-violet-600 dark:text-violet-400 flex items-center justify-center shrink-0 group-hover:bg-violet-500 group-hover:text-white group-hover:shadow-[0_6px_14px_-8px_rgba(139,92,246,.7)] group-hover:scale-105 transition-all duration-150">
-                  {ch.icon}
-                </span>
-                <span className="text-xs font-bold text-fg truncate group-hover:text-violet-700 dark:group-hover:text-violet-300 transition-colors">
-                  {ch.name}
-                </span>
-              </Link>
-            ))}
-          </div>
-        </div>
-
-        {/* Footer */}
-        <div className="px-5 py-3.5 border-t border-line bg-surface-2/40 shrink-0 flex items-center justify-between gap-3">
-          <p className="text-[11px] text-fg-muted">
-            {AUDIT_LEADS_MENU.items.length} channel tersedia
-          </p>
-          <button
-            onClick={onClose}
-            className="px-3 py-1.5 text-xs font-semibold text-fg-muted hover:text-fg rounded-lg hover:bg-surface transition-colors"
-          >
-            Batal
-          </button>
-        </div>
-      </div>
-    </div>
   );
 }

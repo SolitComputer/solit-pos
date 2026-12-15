@@ -7,12 +7,13 @@ import { useAuthUser } from "@/hooks/useAuthUser";
 import type { DriveDivision } from "@/lib/drive";
 import { createClient } from "@supabase/supabase-js";
 import {
-  Upload, Download, CheckCircle2, ImageIcon, FileTextIcon, X, Trash2,
-  LayoutGrid, LayoutList, Settings, ChevronRight, Copy,
+  Upload, Download, CheckCircle2, CircleDashed, Clock, ImageIcon, FileTextIcon, X, Trash2,
+  LayoutGrid, LayoutList, Settings, ChevronRight, Copy, Camera, Palette, Timer,
 } from "lucide-react";
 import MarketingMascot, { type MascotSettings } from "@/components/marketing/MarketingMascot";
 import MascotSettingsModal from "@/components/marketing/MascotSettingsModal";
 import { SectionHeader, EmptyState, btnPrimary, btnSecondary } from "@/components/marketing/MarketingSection";
+import MarketingBackButton from "@/components/marketing/MarketingBackButton";
 import { toast } from "sonner";
 
 const storage = createClient(
@@ -20,9 +21,33 @@ const storage = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
 );
 
-const CHANNEL_DISPLAY: Record<string, string> = {
-  "Mentahan Bahan Posting": "Mentahan foto",
+// Full mapping: label buat tampil + team (Foto/Poster) buat label kecil di hero.
+// Entry baru di sini otomatis dapet label + team-nya tanpa nambah logic.
+const CHANNEL_DISPLAY: Record<string, { label: string; team: "Foto" | "Poster" }> = {
+  "Mentahan Bahan Posting": { label: "Mentahan foto",  team: "Foto" },
+  "E-Commerce":             { label: "E-Commerce",     team: "Poster" },
+  "Story Instagram":        { label: "Story Instagram", team: "Poster" },
+  "Story WhatsApp":         { label: "Story WhatsApp",  team: "Poster" },
+  "Bahan Story Toko":       { label: "Bahan Story Toko", team: "Poster" },
 };
+
+type ChannelState = "belum" | "dikerjakan" | "selesai";
+
+const STATE_META: Record<ChannelState, { label: string; tone: string; Icon: typeof CheckCircle2 }> = {
+  selesai:    { label: "Selesai",          tone: "text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/15", Icon: CheckCircle2 },
+  dikerjakan: { label: "Dikerjakan",       tone: "text-amber-700   dark:text-amber-400   bg-amber-500/10   border-amber-500/15",   Icon: Clock },
+  belum:      { label: "Belum dikerjakan", tone: "text-fg-muted                           bg-surface-2      border-line",            Icon: CircleDashed },
+};
+
+function ChannelStatusBadge({ state }: { state: ChannelState }) {
+  const meta = STATE_META[state];
+  return (
+    <span className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full border ${meta.tone}`}>
+      <meta.Icon className="w-3 h-3" />
+      {meta.label}
+    </span>
+  );
+}
 
 interface FileItem {
   id: string;
@@ -48,6 +73,11 @@ export default function ChannelFilesPage() {
   const [canManage, setCanManage] = useState(false);
   const [campaignName, setCampaignName] = useState("");
   const [channelName, setChannelName] = useState("");
+  // Raw (un-translated) folder name — dipake buat lookup CHANNEL_DISPLAY (team).
+  const [channelRaw, setChannelRaw] = useState("");
+  // State channel (belum/dikerjakan/selesai) dari API /api/marketing/foto-produk/channels
+  // — sumber & logika sama persis kaya level-2 (channel list).
+  const [channelState, setChannelState] = useState<ChannelState | null>(null);
   const [files, setFiles] = useState<FileItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState<{ done: number; total: number } | null>(null);
@@ -72,6 +102,19 @@ export default function ChannelFilesPage() {
 
   const photoFiles = files.filter((f) => f.kind !== "note" && f.mime_type?.startsWith("image/"));
   const selectedCount = photoFiles.filter((f) => selectedPhotos[f.id]).length;
+
+  // ── Stat computed buat chips hero (REUSE data yang udah di-fetch, nggak ada fetch baru) ──
+  const noteCount = files.filter((f) => f.kind === "note").length;
+  // approval_status per-file (sama kaya level-2 ngitung). Kalau foto kosong → tampilin "0/0".
+  const approvedCount = photoFiles.filter((f) => f.approval_status === "approved").length;
+  // approval_status field JELAS ada di FileItem interface, jadi chip ACC selalu rendered.
+  // (user minta skip kalau "TERNYATA nggak ada di data" — di sini ada, jadi tampil.)
+  // Tanggal file paling baru — pake created_at yang udah di-fetch.
+  const lastUpdateIso = files.reduce<string | null>(
+    (acc, f) => (!acc || f.created_at > acc ? f.created_at : acc),
+    null,
+  );
+  const channelTeam = CHANNEL_DISPLAY[channelRaw]?.team ?? null;
 
   const loadDivision = useCallback(async () => {
     try {
@@ -115,7 +158,8 @@ export default function ChannelFilesPage() {
       );
       if (j.currentFolder?.name) {
         const raw = j.currentFolder.name as string;
-        setChannelName(CHANNEL_DISPLAY[raw] ?? raw);
+        setChannelRaw(raw);
+        setChannelName(CHANNEL_DISPLAY[raw]?.label ?? raw);
       }
       const bc = (j.breadcrumb ?? []) as { id: string; name: string }[];
       const campaign = bc.find((b) => b.id === campaignId);
@@ -136,8 +180,32 @@ export default function ChannelFilesPage() {
     } catch { /* fallback default */ }
   }, [divisionId]);
 
+  // REUSE API level-2: ambil state channel (yang hitung checklist_done + content)
+  // dari sumber yang sama, biar logika "selesai/dikerjakan/belum" konsisten.
+  const loadChannelState = useCallback(async () => {
+    if (!divisionId || !campaignId || !channelId) return;
+    try {
+      const r = await fetch(
+        `/api/marketing/foto-produk/channels?divisionId=${divisionId}&campaignId=${campaignId}`,
+        { cache: "no-store" },
+      );
+      const j = await r.json();
+      if (!j.success) return;
+      const match = (j.channels as { id: string; state: ChannelState }[] | undefined)?.find(
+        (c) => c.id === channelId,
+      );
+      if (match) setChannelState(match.state);
+    } catch { /* abaikan — badge disembunyiin kalau nggak ada */ }
+  }, [divisionId, campaignId, channelId]);
+
   useEffect(() => { loadDivision(); }, [loadDivision]);
-  useEffect(() => { if (divisionId) { loadFiles(); loadMascotSettings(); } }, [divisionId, loadFiles, loadMascotSettings]);
+  useEffect(() => {
+    if (divisionId) {
+      loadFiles();
+      loadMascotSettings();
+      loadChannelState();
+    }
+  }, [divisionId, loadFiles, loadMascotSettings, loadChannelState]);
 
   useEffect(() => {
     if (!divisionId) return;
@@ -205,6 +273,7 @@ export default function ChannelFilesPage() {
     setUploading(null);
     if (ok > 0) toast.success(`${ok} file terupload`);
     loadFiles();
+    loadChannelState();
     if (fileRef.current) fileRef.current.value = "";
   };
 
@@ -248,6 +317,7 @@ export default function ChannelFilesPage() {
       if (j.success) {
         toast.success(approve ? "File di-ACC" : "ACC dibatalkan");
         loadFiles();
+        loadChannelState();
       } else {
         toast.error(j.message ?? "Gagal");
       }
@@ -268,6 +338,7 @@ export default function ChannelFilesPage() {
       if (j.success) {
         toast.success("File dihapus");
         loadFiles();
+        loadChannelState();
       } else {
         toast.error(j.message ?? "Gagal menghapus");
       }
@@ -293,7 +364,7 @@ export default function ChannelFilesPage() {
         body: JSON.stringify({ name: data.name, content: data.content, folderId: channelId }),
       });
       const j = await r.json();
-      if (j.success) { toast.success("Catatan dibuat"); loadFiles(); } else { toast.error(j.message ?? "Gagal"); throw new Error(j.message); }
+      if (j.success) { toast.success("Catatan dibuat"); loadFiles(); loadChannelState(); } else { toast.error(j.message ?? "Gagal"); throw new Error(j.message); }
     } else {
       const r = await fetch(`/api/drive/divisions/${divisionId}/files/${data.id}`, {
         method: "PATCH", headers: { "Content-Type": "application/json" },
@@ -317,6 +388,8 @@ export default function ChannelFilesPage() {
   return (
     <DashboardLayout>
       <div className="px-4 sm:px-8 lg:px-10 py-5 sm:py-7 space-y-5 sm:space-y-6">
+        <MarketingBackButton />
+
         {/* ── HERO HEADER ── */}
         <div
           className={[
@@ -331,7 +404,7 @@ export default function ChannelFilesPage() {
             <div className="absolute -left-10 -top-14 w-44 h-44 rounded-full bg-primary/[0.14] dark:bg-primary/[0.08] blur-[60px]" />
           </div>
 
-          <div className="relative z-10 flex items-center gap-3 sm:gap-4 px-4 py-3.5 sm:px-6 sm:py-4">
+          <div className="relative z-10 flex items-center gap-5 sm:gap-6 p-5 sm:p-6">
             <div className="flex-1 min-w-0">
               {/* breadcrumb */}
               <div className="flex items-center gap-1.5 text-[11px] font-semibold text-fg-muted min-w-0">
@@ -346,21 +419,59 @@ export default function ChannelFilesPage() {
                   {channelName || "Channel"}
                 </h1>
               </div>
-              <p className="text-[11px] sm:text-xs text-fg-muted mt-1.5 sm:ml-9 leading-relaxed">
-                {files.length > 0 ? `${photoFiles.length} foto · ${files.length - photoFiles.length} catatan` : "Upload foto & tulis catatan di sini"}
-              </p>
+              {/* Badge status + label tim (Foto/Poster) */}
+              <div className="flex flex-wrap items-center gap-1.5 mt-2 sm:ml-9">
+                {channelState && <ChannelStatusBadge state={channelState} />}
+                {channelTeam && (
+                  <span
+                    className={[
+                      "inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full border",
+                      channelTeam === "Foto"
+                        ? "text-cyan-700 dark:text-cyan-300 bg-cyan-500/10 border-cyan-500/15"
+                        : "text-violet-700 dark:text-violet-300 bg-violet-500/10 border-violet-500/15",
+                    ].join(" ")}
+                  >
+                    {channelTeam === "Foto"
+                      ? <Camera className="w-3 h-3" />
+                      : <Palette className="w-3 h-3" />}
+                    {channelTeam}
+                  </span>
+                )}
+              </div>
+
+              {/* Stat chips: Foto · Catatan · Sudah ACC · Terakhir update */}
+              <div className="flex flex-wrap items-center gap-1.5 mt-2 sm:ml-9">
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-fg-muted bg-surface-2 border border-line px-2 py-0.5 rounded-full">
+                  <ImageIcon className="w-3 h-3" />
+                  <span className="text-fg">{photoFiles.length}</span> foto
+                </span>
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-fg-muted bg-surface-2 border border-line px-2 py-0.5 rounded-full">
+                  <FileTextIcon className="w-3 h-3" />
+                  <span className="text-fg">{noteCount}</span> catatan
+                </span>
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-fg-muted bg-surface-2 border border-line px-2 py-0.5 rounded-full">
+                  <CheckCircle2 className={`w-3 h-3 ${approvedCount > 0 && approvedCount === photoFiles.length ? "text-emerald-600 dark:text-emerald-400" : ""}`} />
+                  <span className="text-fg">{approvedCount}/{photoFiles.length}</span> ACC
+                </span>
+                {lastUpdateIso && (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-fg-muted bg-surface-2 border border-line px-2 py-0.5 rounded-full">
+                    <Timer className="w-3 h-3" />
+                    <span className="text-fg">{fmtDate(lastUpdateIso)}</span>
+                  </span>
+                )}
+              </div>
             </div>
-            <div className="shrink-0 relative">
-              <MarketingMascot size={56} className="sm:hidden" settings={mascotSettings} />
-              <MarketingMascot size={80} className="hidden sm:flex" settings={mascotSettings} />
+            <div className="shrink-0 relative self-center">
+              <MarketingMascot size={120} className="sm:hidden" settings={mascotSettings} />
+              <MarketingMascot size={180} className="hidden sm:flex" settings={mascotSettings} />
               {canManage && (
                 <button
                   type="button"
                   onClick={() => setMascotModalOpen(true)}
-                  className="absolute -bottom-1 right-0 p-1 rounded-full bg-surface border border-line shadow-md text-fg-muted hover:text-primary hover:border-primary/40 hover:shadow-lg transition-all"
+                  className="absolute -bottom-1 right-0 p-1.5 rounded-full bg-surface border border-line shadow-md text-fg-muted hover:text-primary hover:border-primary/40 hover:shadow-lg transition-all"
                   title="Atur Maskot"
                 >
-                  <Settings className="w-3 h-3" />
+                  <Settings className="w-3.5 h-3.5" />
                 </button>
               )}
             </div>

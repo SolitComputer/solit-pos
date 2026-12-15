@@ -9,6 +9,7 @@ import MarketingMascot, { type MascotSettings } from "@/components/marketing/Mar
 import MascotSettingsModal from "@/components/marketing/MascotSettingsModal";
 import MarketingCalendar from "@/components/marketing/MarketingCalendar";
 import { SectionHeader, EmptyState, btnPrimary, btnSecondary } from "@/components/marketing/MarketingSection";
+import MarketingBackButton from "@/components/marketing/MarketingBackButton";
 import type { DriveDivision } from "@/lib/drive";
 import { toast } from "sonner";
 
@@ -98,6 +99,8 @@ export default function FotoProdukPage() {
   return (
     <DashboardLayout>
       <div className="px-4 sm:px-8 lg:px-10 py-5 sm:py-7 space-y-6">
+        <MarketingBackButton />
+
         {/* ── HERO: Kalender (kiri) + Maskot (kanan) ── */}
         <div
           className={[
