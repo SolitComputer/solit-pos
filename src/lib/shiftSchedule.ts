@@ -14,8 +14,8 @@ export const SHIFT_DEFAULTS: Record<ShiftName, ShiftWindow> = {
   // cuma fallback terakhir kalau gak ada override sama sekali — nilai
   // sebenarnya beda-beda per orang, diatur manual via user_shift_config
   // atau user_shift_schedule.
-  PAGI: { open_hour: 7,  open_minute: 30, late_hour: 8,  late_minute: 0, close_hour: 12, close_minute: 0, checkout_hour: 17, checkout_minute: 0 },
-  SORE: { open_hour: 14, open_minute: 0,  late_hour: 16, late_minute: 0, close_hour: 18, close_minute: 0, checkout_hour: 21, checkout_minute: 0 },
+  PAGI: { open_hour: 7,  open_minute: 0, late_hour: 8,  late_minute: 0, close_hour: 12, close_minute: 0, checkout_hour: 17, checkout_minute: 0 },
+  SORE: { open_hour: 16, open_minute: 0,  late_hour: 17, late_minute: 0, close_hour: 19, close_minute: 0, checkout_hour: 23, checkout_minute: 59 },
 };
 
 export type ShiftScheduleRow = {
