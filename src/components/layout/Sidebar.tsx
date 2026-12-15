@@ -2086,6 +2086,7 @@ export default function Sidebar() {
   }, []);
 
   useEffect(() => {
+    console.log("[sidebar] MOUNT", new Date().toISOString()); // TES: hapus lagi nanti
     const cached = getCachedUser();
     if (cached) { setUser(cached); setLoading(false); }
     try {
