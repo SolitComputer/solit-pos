@@ -3,7 +3,7 @@
 import Sidebar from "./Sidebar";
 import { usePresence } from "@/hooks/usePresence";
 import { useEffect, useRef } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import DeliveryAlertListener from "../preparation/DeliveryAlertListener";
 import { HTCallProvider } from "@/contexts/HTCallContext";
 import ConfirmDialog from "../ui/ConfirmDialog";
@@ -16,7 +16,8 @@ import PatchNoteFab from "@/components/ui/PatchNoteFab";
 import BackButton from "@/components/ui/BackButton";
 import { useAuthUser } from "@/hooks/useAuthUser";
 import { isPrepSilent } from "@/lib/prepAlarm";
-import { expandRolesWithParents } from "@/lib/permissions";
+import { expandRolesWithParents, MARKETING_NAVBAR_ROLES } from "@/lib/permissions";
+import MarketingNavbar from "@/components/marketing/MarketingNavbar";
 import PengajuanDanaNotifier from "@/components/layout/PengajuanDanaNotifier";
 import PengajuanDanaExecuteNotifier from "@/components/layout/PengajuanDanaExecuteNotifier";
 import ItemLoanNotifier from "@/components/layout/ItemLoanNotifier";
@@ -54,8 +55,8 @@ function ScrollRestorer() {
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   usePresence();
 
-  // ── Back button: disembunyikan di halaman utama dashboard ──────────────────
   const pathname = usePathname();
+  const router = useRouter();
   const isDashboardHome = pathname === "/dashboard";
 
   // ── userId untuk sound notifier ────────────────────────────────────────────
@@ -68,6 +69,15 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     ? authUser.roles
     : authUser?.role ? [authUser.role] : [];
   const isSilentAdmin = isPrepSilent(null, expandRolesWithParents(authUserRoles));
+  const isMarketingRole = authUserRoles.some(
+    (r) => (MARKETING_NAVBAR_ROLES as string[]).includes(r),
+  );
+
+  useEffect(() => {
+    if (isMarketingRole && pathname === "/dashboard") {
+      router.replace("/dashboard/marketing");
+    }
+  }, [isMarketingRole, pathname, router]);
 
   // ── Mission sound ──────────────────────────────────────────────────────────
   const { playMissionSound, unlockAudio } = useMissionSound();
@@ -90,7 +100,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         onTouchStart={() => { void unlockRef.current(); unlockReminderAudio(); }}
       >
         <ScrollRestorer />
-        <Sidebar />
+        {!isMarketingRole && <Sidebar />}
         {!isSilentAdmin && <DeliveryAlertListener />}
 
         {!isSilentAdmin && (
@@ -124,17 +134,21 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 Tidak dibungkus !isSilentAdmin karena tidak bersuara (silent popup). */}
         <JurnalChangedNotifier userId={soundUserId} />
         <div className="flex-1 flex flex-col min-w-0">
-          {/* Mobile topbar */}
-          <div className="lg:hidden h-12 bg-white border-b border-gray-100 flex items-center px-4 flex-shrink-0 sticky top-0 z-30">
-            {isDashboardHome ? <div className="w-9 ml-12" /> : <BackButton className="ml-12" />}
-            <span className="text-sm font-bold text-[#1a1a2e] tracking-tight mx-auto">
-              Solit POS
-            </span>
-            <div className="w-9 ml-12" />
-          </div>
+          {/* Marketing roles: persistent navbar. Other roles: sidebar + mobile topbar. */}
+          {isMarketingRole ? (
+            <MarketingNavbar userRoles={authUserRoles} />
+          ) : (
+            <div className="lg:hidden h-12 bg-white border-b border-gray-100 flex items-center px-4 flex-shrink-0 sticky top-0 z-30">
+              {isDashboardHome ? <div className="w-9 ml-12" /> : <BackButton className="ml-12" />}
+              <span className="text-sm font-bold text-[#1a1a2e] tracking-tight mx-auto">
+                Solit POS
+              </span>
+              <div className="w-9 ml-12" />
+            </div>
+          )}
 
           <main className="flex-1">
-            {!isDashboardHome && (
+            {!isDashboardHome && !isMarketingRole && (
               <div className="hidden lg:flex items-center px-5 pt-1">
                 <BackButton />
               </div>

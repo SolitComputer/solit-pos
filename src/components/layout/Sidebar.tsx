@@ -155,12 +155,12 @@ function setCachedUser(user: any) {
   } catch { }
 }
 
-interface MenuItem {
+export interface MenuItem {
   name: string;
   href: string;
   icon: React.ReactNode;
 }
-interface MenuGroup {
+export interface MenuGroup {
   label: string;
   items: MenuItem[];
 }
@@ -301,7 +301,9 @@ const LAPORAN_SALES_MENU: MenuGroup = {
 
 // BARU: fitur "Audit Marketing" — beda dari LAPORAN_SALES_MENU di atas, tiap
 // channel di sini adalah HALAMAN SENDIRI (route [channel]), bukan 1 halaman + tab.
-const AUDIT_LEADS_MENU: MenuGroup = {
+// Di-export biar halaman Dashboard Marketing (modal "Pilih Channel Audit") pakai
+// daftar yang SAMA dengan sidebar — jadi selalu sinkron.
+export const AUDIT_LEADS_MENU: MenuGroup = {
   label: "Audit Marketing",
   items: [
     { name: "WhatsApp", href: "/dashboard/audit-leads/wa", icon: Icons.salesReport },
@@ -1919,6 +1921,44 @@ function dedupeGroups(groups: MenuGroup[]): MenuGroup[] {
     }
   }
   return Array.from(byLabel.values());
+}
+
+export function getMenuGroupsForRole(userRoles: string[]): MenuGroup[] {
+  const effectiveRoles = expandRolesWithParents(userRoles);
+  const staticGroups = effectiveRoles.length > 0
+    ? dedupeGroups(mergeMenuGroups(ROLE_MENUS as Record<string, MenuGroup[]>, effectiveRoles))
+    : [];
+
+  const pklReportHref = ITEM_PKL_REPORT.href;
+  const stripPkl = (gs: MenuGroup[]): MenuGroup[] =>
+    gs.map((g) => ({ ...g, items: g.items.filter((it) => it.href !== pklReportHref) }))
+      .filter((g) => g.items.length > 0);
+
+  return withDaftarHadirRonda(
+    stripPkl(
+      withPelanggaranInAbsensi(
+        withMitraReseller(
+          withPeminjamanBarang(
+            withSopGroup(
+              withKotakSuratGroup(
+                withCashflowPribadiGroup(
+                  withDataAnalystGroup(
+                    withKendaraanGroup(
+                      withDriveGroup(dedupeGroups(staticGroups), userRoles),
+                    ),
+                    effectiveRoles,
+                  ),
+                ),
+                effectiveRoles,
+              ),
+              effectiveRoles,
+            ),
+          ),
+          effectiveRoles,
+        ),
+      ),
+    ),
+  );
 }
 
 export default function Sidebar() {
