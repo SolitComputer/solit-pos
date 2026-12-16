@@ -181,6 +181,11 @@ export async function POST(request: Request) {
             ]);
 
             user = r1.data ?? r2.data ?? r3.data ?? null;
+            console.log("LOGIN DEBUG:", {
+                tried: [normalized, rawDigits, withZero],
+                errors: [r1.error?.message, r2.error?.message, r3.error?.message],
+                found: !!user,
+            });
         }
 
         // Fallback ke email
