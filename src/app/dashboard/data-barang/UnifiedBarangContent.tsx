@@ -424,6 +424,7 @@ function normalizeSnLepas(u: any, tipe: ItemType): UnifiedRow {
             laptop_units: [],
             // ⬅️ Step 3: tambahan field raw unit yg dipakai handleRowClick buat buka UnitDetailModal
             _status: u.status, _purchase_price: u.purchase_price, _sparepart_cost: u.sparepart_cost,
+            _official_price: u.official_price, // ⬅️ FIX: bawa official_price asli unit SN Lepas
             _notes: u.notes, _condition_note: u.condition_note, _grade: u.grade, _condition: u.condition,
         } as any, // cast any krn ada field tambahan non-LaptopRaw
     };
@@ -1895,6 +1896,10 @@ export default function UnifiedBarangContent() {
             purchase_price: rawUnit._purchase_price ?? row.harga_modal ?? 0,
             sparepart_cost: rawUnit._sparepart_cost ?? 0,
             selling_price: row.harga_jual,
+            // ⬅️ FIX: SN Lepas harus ikut bawa official_price ke modal. Ambil nilai
+            // asli unit (_official_price), fallback ke Harga Setor + 300.000 biar
+            // nggak tampil Rp 0 padahal di DB sudah terisi.
+            official_price: rawUnit._official_price ?? (row.harga_jual != null ? row.harga_jual + 300_000 : 0),
             source: row.sumber ?? "",
             branch: row.branch === "CAMPURAN" ? null : row.branch,
             notes: rawUnit._notes ?? "",
