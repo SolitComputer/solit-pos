@@ -156,6 +156,7 @@ export function ShiftScheduleTab({
   // Jadwal sementara
   const [savingRange, setSavingRange] = useState(false);
   const [range, setRange] = useState<{ start: string | null; end: string | null }>({ start: null, end: null });
+  const [excluded, setExcluded] = useState<Set<string>>(new Set()); // tanggal di dalam rentang yang dibatalin
   const [rangeShift, setRangeShift] = useState<"PAGI" | "SORE">("PAGI");
   const [rangeCustom, setRangeCustom] = useState(false);
   const [rangeHours, setRangeHours] = useState<HM>(previewHM("PAGI"));
@@ -174,6 +175,7 @@ export function ShiftScheduleTab({
     return m;
   }, [schedules]);
 
+  // Tanggal yang udah ada jadwal buat user yang dipilih → terkunci
   const bookedDates = useMemo(() => {
     const set = new Set<string>();
     if (selectedUsers.length === 0) return set;
@@ -189,6 +191,21 @@ export function ShiftScheduleTab({
     const end = range.end ?? range.start;
     return dk >= range.start && dk <= end;
   };
+
+  // Tanggal efektif = dalam rentang − yang dibatalin − yang udah ada jadwal
+  const effectiveDates = useMemo(() => {
+    if (!range.start) return [];
+    const end = range.end ?? range.start;
+    const out: string[] = [];
+    for (let d = 1; d <= dim; d++) {
+      const dk = dateKey(d);
+      if (dk < range.start || dk > end) continue;
+      if (excluded.has(dk)) continue;
+      if (bookedDates.has(dk)) continue;
+      out.push(dk);
+    }
+    return out;
+  }, [range, excluded, bookedDates, calYear, calMonth, dim]);
 
   // Pre-fill default editor saat TEPAT 1 karyawan dipilih
   useEffect(() => {
@@ -314,15 +331,36 @@ export function ShiftScheduleTab({
     }
   };
 
+  // Klik tanggal: pilih rentang, batalin 1 hari di dalam rentang, atau notif kalau terkunci
   const clickDay = (d: number) => {
     const dk = dateKey(d);
     setError("");
-    setRange(prev => {
-      if (!prev.start || prev.end) return { start: dk, end: null };
-      if (dk < prev.start) return { start: dk, end: prev.start };
-      return { start: prev.start, end: dk };
-    });
+
+    // Udah ada jadwal → terkunci
+    if (bookedDates.has(dk)) {
+      setError(`Tanggal ${fmtDate(dk)} udah ada jadwal — hapus dulu di daftar "Jadwal Aktif" baru bisa dipilih.`);
+      return;
+    }
+
+    // Rentang belum mulai, atau udah lengkap
+    if (!range.start || range.end) {
+      // Kalau rentang udah lengkap & klik di DALAM rentang → batalin/pulihkan hari itu
+      if (range.start && range.end && dk >= range.start && dk <= range.end) {
+        setExcluded(prev => { const n = new Set(prev); n.has(dk) ? n.delete(dk) : n.add(dk); return n; });
+        return;
+      }
+      // Selain itu → mulai rentang baru
+      setRange({ start: dk, end: null });
+      setExcluded(new Set());
+      return;
+    }
+
+    // start ada, end belum → set end
+    if (dk < range.start) setRange({ start: dk, end: range.start });
+    else setRange({ start: range.start, end: dk });
   };
+
+  const resetRange = () => { setRange({ start: null, end: null }); setExcluded(new Set()); };
 
   const pickRangeShift = (s: "PAGI" | "SORE") => { setRangeShift(s); setRangeHours(previewHM(s)); setRangeCustom(false); };
   const setRangeHour = (k: keyof HM, v: string) => { setRangeHours(h => ({ ...h, [k]: v })); setRangeCustom(true); };
@@ -332,49 +370,46 @@ export function ShiftScheduleTab({
     setError("");
     if (selectedUsers.length === 0) return setError("Pilih minimal 1 karyawan");
     if (!range.start) return setError("Pilih rentang tanggal di kalender");
-
-    const end = range.end ?? range.start;
-
-    // Nggak boleh nimpa — kalau ada jadwal sementara yang bentrok, batalin dulu
-    const conflicts = selectedUsers.filter(uid =>
-      (schedulesByUser[uid] ?? []).some(s => s.start_date <= end && s.end_date >= range.start!)
-    );
-    if (conflicts.length > 0) {
-      const names = conflicts.map(uid => userById[uid]?.name ?? "?").join(", ");
-      return setError(`Sudah ada jadwal sementara yang bentrok di tanggal itu untuk: ${names}. Batalin dulu yang lama di daftar "Jadwal Aktif" sebelum bikin baru.`);
-    }
+    if (effectiveDates.length === 0) return setError("Nggak ada tanggal yang bisa dipakai (semua dibatalin atau udah ada jadwal).");
 
     const checkErr = rangeCustom
       ? (validateOrder(rangeHours) || shiftMismatch(rangeShift, rangeHours.open))
       : shiftMismatch(rangeShift, SHIFT_PREVIEW[rangeShift].open);
     if (checkErr) return setError(checkErr);
 
+    // Kelompokkan tanggal efektif jadi beberapa rentang berurutan (mis. 1 + 3-7)
+    const nums = effectiveDates.map(dk => Number(dk.slice(-2))).sort((a, b) => a - b);
+    const groups: { start: number; end: number }[] = [];
+    for (const n of nums) {
+      const last = groups[groups.length - 1];
+      if (last && n === last.end + 1) last.end = n;
+      else groups.push({ start: n, end: n });
+    }
+
+    const customHours = rangeCustom ? (() => {
+      const o = parseHM(rangeHours.open), l = parseHM(rangeHours.late), c = parseHM(rangeHours.close), co = parseHM(rangeHours.checkout);
+      return { open_hour: o.h, open_minute: o.m, late_hour: l.h, late_minute: l.m, close_hour: c.h, close_minute: c.m, checkout_hour: co.h, checkout_minute: co.m };
+    })() : null;
+
     setSavingRange(true);
     try {
-      const payload: Record<string, unknown> = {
-        user_ids: selectedUsers,
-        start_date: range.start,
-        end_date: end,
-        shift: rangeShift,
-        notes: notes || null,
-      };
-      if (rangeCustom) {
-        const o = parseHM(rangeHours.open), l = parseHM(rangeHours.late), c = parseHM(rangeHours.close), co = parseHM(rangeHours.checkout);
-        Object.assign(payload, {
-          open_hour: o.h, open_minute: o.m,
-          late_hour: l.h, late_minute: l.m,
-          close_hour: c.h, close_minute: c.m,
-          checkout_hour: co.h, checkout_minute: co.m,
-        });
+      for (const g of groups) {
+        const payload: Record<string, unknown> = {
+          user_ids: selectedUsers,
+          start_date: dateKey(g.start),
+          end_date: dateKey(g.end),
+          shift: rangeShift,
+          notes: notes || null,
+        };
+        if (customHours) Object.assign(payload, customHours);
+        const d = await fetch("/api/attendance/shift-schedule", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        }).then(r => r.json());
+        if (!d.success) { setError(d.message || "Gagal menyimpan"); return; }
       }
-      const d = await fetch("/api/attendance/shift-schedule", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      }).then(r => r.json());
-      if (!d.success) { setError(d.message || "Gagal menyimpan"); return; }
-
-      setRange({ start: null, end: null });
+      resetRange();
       setNotes("");
       await onSaved();
     } catch {
@@ -412,7 +447,7 @@ export function ShiftScheduleTab({
   const listUsers = useMemo(() => [...users].sort((a, b) => a.name.localeCompare(b.name)), [users]);
 
   const canSaveDefault = selectedUsers.length > 0;
-  const canSaveRange = selectedUsers.length > 0 && !!range.start;
+  const canSaveRange = selectedUsers.length > 0 && effectiveDates.length > 0;
 
   const timeCard = (label: string, color: string, value: string, onChange: (v: string) => void) => (
     <div className={`bg-${color}-50 border border-${color}-100 rounded-xl p-2.5`}>
@@ -601,8 +636,9 @@ export function ShiftScheduleTab({
             <div className="flex items-center gap-2">
               <span className="text-[11px] font-black text-violet-700 bg-violet-50 border border-violet-200 px-3 py-1 rounded-full">
                 {fmtDate(range.start)}{range.end && range.end !== range.start ? ` → ${fmtDate(range.end)}` : ""}{!range.end && " → pilih akhir"}
+                {range.end && ` · ${effectiveDates.length} hari`}
               </span>
-              <button onClick={() => setRange({ start: null, end: null })} className="text-[10px] font-black text-gray-400 hover:text-red-500">Reset</button>
+              <button onClick={resetRange} className="text-[10px] font-black text-gray-400 hover:text-red-500">Reset</button>
             </div>
           ) : <span className="text-[10px] text-gray-400 font-semibold">Klik tanggal awal, lalu akhir</span>}
         </div>
@@ -613,15 +649,22 @@ export function ShiftScheduleTab({
         <div className="grid grid-cols-7 gap-1">
           {Array.from({ length: firstDow }).map((_, i) => <div key={`e-${i}`} />)}
           {Array.from({ length: dim }, (_, i) => i + 1).map(d => {
-            const dk = dateKey(d); const active = inRange(dk); const isEdge = dk === range.start || dk === range.end; const booked = bookedDates.has(dk);
+            const dk = dateKey(d);
+            const isBooked = bookedDates.has(dk);
+            const isEdge = dk === range.start || dk === range.end;
+            const active = inRange(dk);
+            const isExcluded = excluded.has(dk);
+            let cls: string;
+            if (isBooked) cls = "bg-amber-50 text-amber-500 border-amber-200 cursor-not-allowed";
+            else if (active && isExcluded) cls = "bg-gray-50 text-gray-300 border-gray-200 line-through";
+            else if (isEdge) cls = "bg-gradient-to-br from-violet-600 to-purple-700 text-white border-violet-600 shadow-md scale-[1.04]";
+            else if (active) cls = "bg-violet-100 text-violet-700 border-violet-200";
+            else cls = "bg-white text-gray-600 border-gray-200 hover:bg-violet-50 hover:border-violet-200";
             return (
               <button key={d} type="button" onClick={() => clickDay(d)} title={fmtDateLong(dk)}
-                className={`relative h-11 rounded-xl text-[12px] font-black border transition-all ${
-                  isEdge ? "bg-gradient-to-br from-violet-600 to-purple-700 text-white border-violet-600 shadow-md scale-[1.04]"
-                    : active ? "bg-violet-100 text-violet-700 border-violet-200"
-                      : "bg-white text-gray-600 border-gray-200 hover:bg-violet-50 hover:border-violet-200"}`}>
+                className={`relative h-11 rounded-xl text-[12px] font-black border transition-all ${cls}`}>
                 {d}
-                {booked && <span className={`absolute top-1 right-1 w-1.5 h-1.5 rounded-full ${isEdge ? "bg-white/70" : "bg-amber-400"}`} title="Sudah ada jadwal" />}
+                {isBooked && <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-amber-400" />}
               </button>
             );
           })}
@@ -629,8 +672,10 @@ export function ShiftScheduleTab({
         <div className="flex items-center gap-3 flex-wrap text-[9px] text-gray-400 font-semibold">
           <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded bg-violet-600" />Awal / akhir</span>
           <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded bg-violet-100 border border-violet-200" />Kena jadwal</span>
-          <span className="flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-full bg-amber-400" />Sudah ada jadwal</span>
+          <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded bg-gray-100 border border-gray-200" />Dibatalin</span>
+          <span className="flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-full bg-amber-400" />Udah ada jadwal (terkunci)</span>
         </div>
+        {range.end && <p className="text-[10px] text-violet-500 font-semibold">Klik tanggal di dalam rentang buat batalin 1 hari (mis. 1–7 lalu klik tgl 2 → jadi 1, 3–7).</p>}
 
         <div className="grid grid-cols-2 gap-2">
           {(["PAGI", "SORE"] as const).map(s => {
