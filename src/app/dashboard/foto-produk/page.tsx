@@ -99,8 +99,6 @@ export default function FotoProdukPage() {
   return (
     <DashboardLayout>
       <div className="px-4 sm:px-8 lg:px-10 py-5 sm:py-7 space-y-6">
-        <MarketingBackButton />
-
         {/* ── HERO: Kalender (kiri) + Maskot (kanan) ── */}
         <div
           className={[
@@ -118,9 +116,14 @@ export default function FotoProdukPage() {
             <div className="absolute right-10 -bottom-20 w-52 h-52 rounded-full bg-primary/10 dark:bg-primary/[0.08] blur-[70px]" />
           </div>
 
-          <div className="relative z-10 flex flex-col sm:flex-row items-center sm:items-stretch sm:justify-between gap-5 sm:gap-6 p-5 sm:p-6">
+          {/* Back button di dalam hero, pojok kiri atas */}
+          <div className="relative z-20 pt-3 pl-3.5 sm:pt-3.5 sm:pl-5">
+            <MarketingBackButton />
+          </div>
+
+          <div className="relative z-10 flex flex-col sm:flex-row items-center sm:items-stretch sm:justify-between gap-4 sm:gap-5 px-4 pb-4 sm:px-5 sm:pb-5 pt-0.5">
             {/* LEFT: Calendar block */}
-            <div className="w-full sm:w-auto shrink-0 flex flex-col items-center sm:items-start gap-3">
+            <div className="w-full sm:w-auto shrink-0 flex flex-col items-center sm:items-start gap-2">
               <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-primary bg-primary/10 border border-primary/15 px-2.5 py-1 rounded-full uppercase tracking-wider">
                 <CalendarDays className="w-3 h-3" />
                 Tanggal Kerja
@@ -143,8 +146,8 @@ export default function FotoProdukPage() {
 
             {/* RIGHT: Mascot — vertical center biar sejajar di tengah tinggi hero */}
             <div className="shrink-0 relative self-center">
-              <MarketingMascot size={120} className="sm:hidden" settings={mascotSettings} />
-              <MarketingMascot size={180} className="hidden sm:flex" settings={mascotSettings} />
+              <MarketingMascot size={100} className="sm:hidden" settings={mascotSettings} />
+              <MarketingMascot size={150} className="hidden sm:flex" settings={mascotSettings} />
               {canManage && (
                 <button
                   type="button"

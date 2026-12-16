@@ -78,18 +78,20 @@ export default function FotoProdukDetailPage() {
   const [mascotSettings, setMascotSettings] = useState<MascotSettings | null>(null);
   const [mascotModalOpen, setMascotModalOpen] = useState(false);
   const [canManage, setCanManage] = useState(false);
+  const [canEdit, setCanEdit] = useState(false);
 
   const loadDivision = useCallback(async () => {
     try {
       const r = await fetch("/api/drive/divisions", { cache: "no-store" });
       const j = await r.json();
       if (!j.success) return;
-      const mkt = (j.divisions as (DriveDivision & { can_manage?: boolean })[]).find((d) =>
+      const mkt = (j.divisions as (DriveDivision & { can_manage?: boolean; can_edit?: boolean })[]).find((d) =>
         /marketing/i.test(d.name),
       );
       if (mkt) {
         setDivisionId(mkt.id);
         setCanManage(!!mkt.can_manage);
+        setCanEdit(!!mkt.can_edit);
       }
     } catch { /* abaikan */ }
   }, []);
@@ -129,6 +131,28 @@ export default function FotoProdukDetailPage() {
     } catch { /* fallback default */ }
   }, [divisionId]);
 
+  const toggleChecklist = useCallback(async (channelId: string, done: boolean) => {
+    if (!divisionId) return;
+    setChannels((prev) =>
+      prev.map((c) => c.id === channelId ? { ...c, state: done ? "selesai" : "dikerjakan" } : c),
+    );
+    try {
+      const r = await fetch(`/api/drive/divisions/${divisionId}/folders/${channelId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ checklistDone: done }),
+      });
+      const j = await r.json();
+      if (!j.success) {
+        toast.error(j.message ?? "Gagal mengubah status");
+        loadChannels();
+      }
+    } catch {
+      toast.error("Gagal mengubah status");
+      loadChannels();
+    }
+  }, [divisionId, loadChannels]);
+
   useEffect(() => { loadDivision(); }, [loadDivision]);
   useEffect(() => {
     if (divisionId) {
@@ -144,8 +168,6 @@ export default function FotoProdukDetailPage() {
   return (
     <DashboardLayout>
       <div className="px-4 sm:px-8 lg:px-10 py-5 sm:py-7 space-y-6">
-        <MarketingBackButton />
-
         {/* ── HERO HEADER ── */}
         <div
           className={[
@@ -160,7 +182,12 @@ export default function FotoProdukDetailPage() {
             <div className="absolute -left-14 -top-16 w-52 h-52 rounded-full bg-primary/15 dark:bg-primary/[0.1] blur-[70px]" />
           </div>
 
-          <div className="relative z-10 flex items-center gap-5 sm:gap-6 p-5 sm:p-6">
+          {/* Back button di dalam hero, pojok kiri atas */}
+          <div className="relative z-20 pt-3 pl-3 sm:pt-4 sm:pl-5">
+            <MarketingBackButton />
+          </div>
+
+          <div className="relative z-10 flex items-center gap-5 sm:gap-6 px-5 pb-5 sm:px-6 sm:pb-6 -mt-1">
             <div className="flex-1 min-w-0">
               {/* breadcrumb kecil */}
               <div className="flex items-center gap-1.5 text-[11px] font-semibold text-fg-muted mb-1.5">
@@ -274,7 +301,30 @@ export default function FotoProdukDetailPage() {
                   <p className="relative text-sm sm:text-base font-bold text-fg leading-tight mb-2 line-clamp-2 group-hover:text-primary transition-colors">
                     {label}
                   </p>
-                  <StatusBadge state={ch.state} />
+                  <div className="flex items-center justify-between gap-2">
+                    <StatusBadge state={ch.state} />
+                    {canEdit && (
+                      <label
+                        className={[
+                          "inline-flex items-center gap-1.5 text-[11px] font-semibold select-none transition-colors",
+                          ch.state === "belum"
+                            ? "text-fg-subtle/50 cursor-not-allowed"
+                            : "text-fg-muted cursor-pointer hover:text-fg",
+                        ].join(" ")}
+                        title={ch.state === "belum" ? "Belum ada isi — tidak bisa ditandai selesai" : "Tandai selesai dicek"}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <input
+                          type="checkbox"
+                          className="accent-emerald-500 w-3.5 h-3.5"
+                          disabled={ch.state === "belum"}
+                          checked={ch.state === "selesai"}
+                          onChange={(e) => toggleChecklist(ch.id, e.target.checked)}
+                        />
+                        Selesai
+                      </label>
+                    )}
+                  </div>
                 </button>
               );
             })}

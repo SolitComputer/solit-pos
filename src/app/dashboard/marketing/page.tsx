@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import MenuCard from "@/components/marketing/MenuCard";
 import { useAuthUser } from "@/hooks/useAuthUser";
-import { Camera, Send, Settings, Sparkles, PackageCheck, BarChart3, ClipboardCheck } from "lucide-react";
+import { Camera, Send, Settings, Sparkles, PackageCheck, BarChart3, ClipboardCheck, Target } from "lucide-react";
 import MarketingMascot, { type MascotSettings } from "@/components/marketing/MarketingMascot";
 import MascotSettingsModal from "@/components/marketing/MascotSettingsModal";
 import { SectionHeader } from "@/components/marketing/MarketingSection";
@@ -80,9 +80,27 @@ const GRID_ITEMS: GridItem[] = [
   },
 ];
 
+const MISSION_CARD: GridItem = {
+  title: "Dashboard Misi",
+  description: "Pantau & kelola misi tim marketing.",
+  href: "/dashboard/missions",
+  icon: <Target className="w-6 h-6" />,
+  iconGradient: "bg-gradient-to-br from-rose-400 to-rose-600",
+  iconGlow: "shadow-[0_12px_24px_-10px_rgba(244,63,94,.55)]",
+  glowColor: "bg-rose-400",
+  accentBorder: "hover:border-rose-400/60 dark:hover:border-rose-400/40",
+  arrowAccent: "group-hover:bg-rose-500 dark:group-hover:bg-rose-500",
+};
+
 export default function MarketingDashboardPage() {
   const { user, loading } = useAuthUser();
   const displayName = user?.name?.split(" ")[0] || "User";
+
+  const userRoles: string[] = Array.isArray(user?.roles) && user.roles.length > 0
+    ? user.roles
+    : user?.role ? [user.role] : [];
+  const isKepalaMarketing = userRoles.includes("KEPALA_MARKETING");
+  const allItems = isKepalaMarketing ? [MISSION_CARD, ...GRID_ITEMS] : GRID_ITEMS;
 
   const [divisionId, setDivisionId] = useState<string | null>(null);
   const [canManage, setCanManage] = useState(false);
@@ -118,18 +136,18 @@ export default function MarketingDashboardPage() {
 
   return (
     <DashboardLayout>
-      <div className="px-4 sm:px-8 lg:px-10 py-5 sm:py-8 space-y-6 sm:space-y-8">
+      <div className="px-4 sm:px-8 lg:px-10 py-5 sm:py-8 lg:py-2 space-y-6 sm:space-y-8 lg:space-y-3">
         {/* ── GREETING ── */}
         <div>
           {loading ? (
             <div className="h-9 sm:h-10 w-56 rounded-xl bg-surface-2 animate-pulse" />
           ) : (
-            <h1 className="text-2xl sm:text-[32px] font-extrabold text-fg tracking-tight leading-tight">
+            <h1 className="text-2xl sm:text-[32px] lg:text-[22px] font-extrabold text-fg tracking-tight leading-tight">
               Hai, {displayName}
               <span className="text-primary">!</span>
             </h1>
           )}
-          <p className="text-fg-muted text-sm mt-1.5">
+          <p className="text-fg-muted text-sm lg:text-xs mt-1.5 lg:mt-0.5">
             Selamat datang kembali — mau kerjain apa hari ini?
           </p>
         </div>
@@ -137,7 +155,7 @@ export default function MarketingDashboardPage() {
         {/* ── HERO BANNER ── */}
         <div
           className={[
-            "relative isolate rounded-[28px] overflow-hidden",
+            "relative isolate rounded-[28px] lg:rounded-[20px] overflow-hidden",
             "bg-surface border border-line",
             "shadow-[0_1px_2px_rgba(15,23,42,.04),0_24px_60px_-28px_rgba(8,145,178,.35)]",
             "dark:shadow-[0_1px_2px_rgba(0,0,0,.25),0_24px_60px_-24px_rgba(6,182,212,.22)]",
@@ -165,7 +183,7 @@ export default function MarketingDashboardPage() {
           {/* RIGHT: Mascot absolute di pojok kanan (desktop only) */}
           <div className="hidden md:flex absolute right-4 lg:right-6 top-1/2 -translate-y-1/2 z-20 items-center">
             <div className="relative">
-              <MarketingMascot size={160} settings={mascotSettings} />
+              <MarketingMascot size={120} settings={mascotSettings} />
               {canManage && (
                 <button
                   type="button"
@@ -179,19 +197,19 @@ export default function MarketingDashboardPage() {
             </div>
           </div>
 
-          <div className="relative z-10 p-7 sm:p-10 lg:p-12 md:pr-[360px] lg:pr-[400px]">
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-primary-fg bg-primary px-3 py-1 rounded-full uppercase tracking-wider shadow-[0_6px_18px_-6px_rgb(var(--primary-glow)/0.8)] mb-4">
+          <div className="relative z-10 p-7 sm:p-10 lg:p-5 md:pr-[360px] lg:pr-[200px]">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-primary-fg bg-primary px-3 py-1 rounded-full uppercase tracking-wider shadow-[0_6px_18px_-6px_rgb(var(--primary-glow)/0.8)] mb-4 lg:mb-1.5">
               <Sparkles className="w-3 h-3" />
               Divisi Marketing
             </span>
-            <h2 className="text-[22px] sm:text-3xl lg:text-4xl font-extrabold text-fg leading-[1.15] tracking-tight">
+            <h2 className="text-[22px] sm:text-3xl lg:text-[22px] font-extrabold text-fg leading-[1.15] tracking-tight">
               Kelola semua aktivitas
-              <br className="hidden sm:inline" />{" "}
+              <br className="hidden sm:inline lg:hidden" />{" "}
               <span className="bg-gradient-to-r from-primary to-primary-hover bg-clip-text text-transparent">
                 marketing dari sini.
               </span>
             </h2>
-            <p className="text-sm sm:text-[15px] text-fg-muted mt-3 leading-relaxed max-w-md">
+            <p className="text-sm sm:text-[15px] lg:text-xs text-fg-muted mt-3 lg:mt-1.5 leading-relaxed max-w-md">
               Pantau laporan, audit leads, dan kelola konten divisi dalam satu workspace.
             </p>
           </div>
@@ -201,21 +219,19 @@ export default function MarketingDashboardPage() {
         <SectionHeader
           title="Menu Utama"
           subtitle="Pilih area kerja untuk mulai"
-          count={`${GRID_ITEMS.length} menu`}
+          count={`${allItems.length} menu`}
         />
 
-        {/* ── GRID KARTU MENU — baris atas 2 kolom, bawah 3 kolom (HP stack 1 kolom) ── */}
-        <div className="space-y-5 sm:space-y-6">
-          {/* Baris atas: 2 kartu */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 sm:gap-6">
-            {GRID_ITEMS.slice(0, 2).map((item) => (
+        {/* ── GRID KARTU MENU — layout adaptif: 5 item → 2+3, 6 item → 3+3 ── */}
+        <div className="space-y-5 sm:space-y-6 lg:space-y-3">
+          <div className={`grid grid-cols-1 ${allItems.length <= 5 ? "sm:grid-cols-2" : "sm:grid-cols-3"} gap-5 sm:gap-6 lg:gap-3`}>
+            {allItems.slice(0, allItems.length <= 5 ? 2 : 3).map((item) => (
               <MenuCard key={item.href} {...item} />
             ))}
           </div>
 
-          {/* Baris bawah: 3 kartu */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 sm:gap-6">
-            {GRID_ITEMS.slice(2).map((item) => (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 sm:gap-6 lg:gap-3">
+            {allItems.slice(allItems.length <= 5 ? 2 : 3).map((item) => (
               <MenuCard key={item.href} {...item} />
             ))}
           </div>

@@ -36,31 +36,31 @@ export default function MenuCard({
     return (
       <div
         className={[
-          "group relative flex flex-col gap-5 rounded-[22px]",
-          "bg-surface p-6 sm:p-7",
+          "group relative flex flex-col gap-5 lg:gap-2.5 rounded-[22px] lg:rounded-2xl",
+          "bg-surface p-6 sm:p-7 lg:p-4",
           "border border-line",
           "opacity-50 cursor-not-allowed select-none overflow-hidden",
         ].join(" ")}
       >
         {badge && (
-          <span className="absolute top-5 right-5 text-[10px] font-bold text-fg-muted bg-surface-2 border border-line px-2.5 py-0.5 rounded-full">
+          <span className="absolute top-5 right-5 lg:top-3 lg:right-3 text-[10px] font-bold text-fg-muted bg-surface-2 border border-line px-2.5 py-0.5 rounded-full">
             {badge}
           </span>
         )}
-        <div className="w-[60px] h-[60px] rounded-[18px] flex items-center justify-center shrink-0 bg-surface-2 border border-line text-fg-subtle">
+        <div className="w-[60px] h-[60px] lg:w-10 lg:h-10 rounded-[18px] lg:rounded-xl flex items-center justify-center shrink-0 bg-surface-2 border border-line text-fg-subtle">
           {icon}
         </div>
         <div>
-          <h3 className="text-lg sm:text-xl font-extrabold text-fg leading-snug">{title}</h3>
-          <p className="text-sm text-fg-muted mt-2 leading-relaxed">{description}</p>
+          <h3 className="text-lg sm:text-xl lg:text-sm font-extrabold text-fg leading-snug">{title}</h3>
+          <p className="text-sm lg:text-xs text-fg-muted mt-2 lg:mt-0.5 leading-relaxed">{description}</p>
         </div>
       </div>
     );
   }
 
   const cardClass = [
-    "group relative flex flex-col gap-5 rounded-[22px] w-full text-left",
-    "bg-surface p-6 sm:p-7",
+    "group relative flex flex-col gap-5 lg:gap-2.5 rounded-[22px] lg:rounded-2xl w-full text-left",
+    "bg-surface p-6 sm:p-7 lg:p-4",
     "border border-line",
     "shadow-[0_1px_2px_rgba(15,23,42,.04),0_18px_40px_-26px_rgba(15,23,42,.22)]",
     "dark:shadow-[0_1px_2px_rgba(0,0,0,.25),0_18px_40px_-26px_rgba(0,0,0,.5)]",
@@ -87,12 +87,12 @@ export default function MenuCard({
 
       {/* ARROW CHIP */}
       {badge ? (
-        <span className="absolute top-5 right-5 text-[10px] font-bold text-primary bg-primary/10 border border-primary/15 px-2.5 py-0.5 rounded-full z-10">
+        <span className="absolute top-5 right-5 lg:top-3 lg:right-3 text-[10px] font-bold text-primary bg-primary/10 border border-primary/15 px-2.5 py-0.5 rounded-full z-10">
           {badge}
         </span>
       ) : (
         <div
-          className={`absolute top-5 right-5 z-10 w-9 h-9 rounded-full border border-line flex items-center justify-center transition-all duration-[220ms] bg-surface ${arrowAccent} group-hover:border-transparent group-hover:scale-105`}
+          className={`absolute top-5 right-5 lg:top-3 lg:right-3 z-10 w-9 h-9 lg:w-7 lg:h-7 rounded-full border border-line flex items-center justify-center transition-all duration-[220ms] bg-surface ${arrowAccent} group-hover:border-transparent group-hover:scale-105`}
         >
           <ArrowUpRight className="w-4 h-4 text-fg-subtle transition-all duration-[220ms] group-hover:text-white group-hover:-translate-y-px group-hover:translate-x-px" />
         </div>
@@ -100,15 +100,15 @@ export default function MenuCard({
 
       {/* ICON TILE */}
       <div
-        className={`relative w-[60px] h-[60px] rounded-[18px] flex items-center justify-center shrink-0 ${iconGradient} ${iconGlow} text-white transition-transform duration-[220ms] group-hover:scale-105 group-hover:rotate-[-3deg]`}
+        className={`relative w-[60px] h-[60px] lg:w-10 lg:h-10 rounded-[18px] lg:rounded-xl flex items-center justify-center shrink-0 ${iconGradient} ${iconGlow} text-white transition-transform duration-[220ms] group-hover:scale-105 group-hover:rotate-[-3deg]`}
       >
         {icon}
       </div>
 
       {/* TEXT */}
       <div className="relative z-10">
-        <h3 className="text-lg sm:text-xl font-extrabold text-fg leading-snug">{title}</h3>
-        <p className="text-sm text-fg-muted mt-2 leading-relaxed">{description}</p>
+        <h3 className="text-lg sm:text-xl lg:text-sm font-extrabold text-fg leading-snug">{title}</h3>
+        <p className="text-sm lg:text-xs text-fg-muted mt-2 lg:mt-0.5 leading-relaxed">{description}</p>
       </div>
     </>
   );

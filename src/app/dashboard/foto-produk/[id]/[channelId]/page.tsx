@@ -388,8 +388,6 @@ export default function ChannelFilesPage() {
   return (
     <DashboardLayout>
       <div className="px-4 sm:px-8 lg:px-10 py-5 sm:py-7 space-y-5 sm:space-y-6">
-        <MarketingBackButton />
-
         {/* ── HERO HEADER ── */}
         <div
           className={[
@@ -404,7 +402,12 @@ export default function ChannelFilesPage() {
             <div className="absolute -left-10 -top-14 w-44 h-44 rounded-full bg-primary/[0.14] dark:bg-primary/[0.08] blur-[60px]" />
           </div>
 
-          <div className="relative z-10 flex items-center gap-5 sm:gap-6 p-5 sm:p-6">
+          {/* Back button di dalam hero, pojok kiri atas */}
+          <div className="relative z-20 pt-3 pl-3 sm:pt-4 sm:pl-5">
+            <MarketingBackButton />
+          </div>
+
+          <div className="relative z-10 flex items-center gap-5 sm:gap-6 px-5 pb-5 sm:px-6 sm:pb-6 -mt-1">
             <div className="flex-1 min-w-0">
               {/* breadcrumb */}
               <div className="flex items-center gap-1.5 text-[11px] font-semibold text-fg-muted min-w-0">
