@@ -60,6 +60,7 @@ export async function POST(request: Request) {
 
     const winStartISO = new Date(win.openMs).toISOString();
     const winEndISO = new Date(win.endMs).toISOString();
+    const winOutEndISO = new Date(win.outEndMs).toISOString(); // ✅ pulang bisa di masa grace
 
     // cek absen yg sudah ada di window ini (masuk & pulang)
     const [{ data: existingIn }, { data: existingOut }] = await Promise.all([
@@ -68,7 +69,7 @@ export async function POST(request: Request) {
         .gte("created_at", winStartISO).lte("created_at", winEndISO).limit(1).maybeSingle(),
       supabase.from("face_verifications").select("id")
         .eq("user_id", userId).eq("status", "SUCCESS").eq("direction", "RONDA_OUT")
-        .gte("created_at", winStartISO).lte("created_at", winEndISO).limit(1).maybeSingle(),
+        .gte("created_at", winStartISO).lte("created_at", winOutEndISO).limit(1).maybeSingle(),
     ]);
 
     let row: Record<string, any>;

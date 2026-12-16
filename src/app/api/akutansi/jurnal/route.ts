@@ -195,7 +195,7 @@ export const GET = withAuth(async (req) => {
     ),
   ];
 
-   // (perf) SEMUA meta (toko/spek/nama) + hitung-ulang sync dibungkus di sini —
+  // (perf) SEMUA meta (toko/spek/nama) + hitung-ulang sync dibungkus di sini —
   // cuma jalan di fase lengkap (?sync=1). Fase cepat (?sync=0) lewat semua ini.
   let cashflowMetaMap = new Map<string, any>();
   let syncDraftMap = new Map<string, any>();
@@ -203,7 +203,7 @@ export const GET = withAuth(async (req) => {
   const hppPendingSyncDraftMap = new Map<string, any>();  // ⬅️ BARU
   let cashflowSyncDraftMap = new Map<string, any>();
   let serviceSyncDraftMap = new Map<string, any>();
- const cashflowTargetNameMap = new Map<string, string>();
+  const cashflowTargetNameMap = new Map<string, string>();
   const manualTargetNameMap = new Map<string, string>(); // ⬅️ BARU — nama karyawan Kasbon/Cicilan jurnal manual
 
   if (withSync) {
@@ -259,7 +259,7 @@ export const GET = withAuth(async (req) => {
         }
       }
     }
-// ⬅️ BARU — nama karyawan (target_user) untuk entry MANUAL Kasbon/Cicilan
+    // ⬅️ BARU — nama karyawan (target_user) untuk entry MANUAL Kasbon/Cicilan
     const manualWithTarget = entries.filter(
       (e: any) => e.source_type === "MANUAL" && e.target_user_id
     );
@@ -460,7 +460,7 @@ export const POST = withAuth(async (req, _ctx, user: any) => {
       return NextResponse.json({ success: false, message: "Side harus DEBIT/KREDIT" }, { status: 400 });
     if (!Number.isFinite(Number(l.nominal)) || Number(l.nominal) < 0)
       return NextResponse.json({ success: false, message: "Nominal tidak boleh negatif" }, { status: 400 });
- }
+  }
 
   // ⬅️ BARU — Kasbon/Cicilan wajib menunjuk karyawan
   const hasKasbonCicilan = lines.some(

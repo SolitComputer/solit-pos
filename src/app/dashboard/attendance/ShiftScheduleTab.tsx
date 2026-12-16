@@ -2,9 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { pickSchedule, SHIFT_DEFAULTS, type ShiftScheduleRow } from "@/lib/shiftSchedule";
-import {
-  AlertTriangle, Calendar, Check, Clock, Search, Sunrise, Sunset, type LucideIcon,
-} from "lucide-react";
+import { AlertTriangle, Calendar, Check, Clock, Sunrise, Sunset } from "lucide-react";
 
 type UserInfo = { id: string; name: string; role: string; shift?: "PAGI" | "SORE" | null };
 
@@ -51,12 +49,12 @@ const hm = (h: number, m: number) => `${pad2(h)}:${pad2(m)}`;
 const initials = (n: string) => n.split(" ").slice(0, 2).map(w => w[0]).join("").toUpperCase();
 const parseHM = (v: string) => { const [h, m] = v.split(":").map(Number); return { h: h || 0, m: m || 0 }; };
 const toMin = (v: string) => { const { h, m } = parseHM(v); return h * 60 + m; };
+const previewHM = (s: "PAGI" | "SORE"): HM => ({ open: SHIFT_PREVIEW[s].open, late: SHIFT_PREVIEW[s].late, close: SHIFT_PREVIEW[s].close, checkout: SHIFT_PREVIEW[s].checkout });
 const fmtDate = (d: string) =>
   new Date(`${d}T12:00:00`).toLocaleDateString("id-ID", { day: "numeric", month: "short" });
 const fmtDateLong = (d: string) =>
   new Date(`${d}T12:00:00`).toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long" });
 
-// Validasi urutan jam: buka < telat < tutup < pulang
 function validateOrder(h: HM): string | null {
   const o = toMin(h.open), l = toMin(h.late), c = toMin(h.close), co = toMin(h.checkout);
   if (o >= l) return "Jam buka harus sebelum batas telat";
@@ -65,7 +63,6 @@ function validateOrder(h: HM): string | null {
   return null;
 }
 
-// Penjagaan label shift vs jam (sesuai keputusan: tahan simpan kalau nggak cocok)
 function shiftMismatch(shift: "PAGI" | "SORE", open: string): string | null {
   const h = parseHM(open).h;
   if (shift === "PAGI" && h >= SORE_CUTOFF_HOUR)
@@ -73,6 +70,22 @@ function shiftMismatch(shift: "PAGI" | "SORE", open: string): string | null {
   if (shift === "SORE" && h < SORE_CUTOFF_HOUR)
     return "Label Sore tapi jam buka < 12:00 (itu jam Pagi). Ganti label ke Pagi atau ubah jam bukanya.";
   return null;
+}
+
+// Input jam 24-jam (jam:menit, angka) — nggak ikut AM/PM browser.
+function TimeField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const { h, m } = parseHM(value);
+  const set = (nh: number, nm: number) => onChange(`${pad2(nh)}:${pad2(nm)}`);
+  const cls = "w-11 h-8 border border-gray-200 rounded-lg text-center text-xs font-mono font-bold bg-white focus:outline-none focus:ring-2 focus:ring-violet-400/20";
+  return (
+    <div className="flex items-center gap-1">
+      <input type="number" min={0} max={23} value={h} onWheel={e => e.currentTarget.blur()}
+        onChange={e => set(Math.min(23, Math.max(0, Number(e.target.value) || 0)), m)} className={cls} />
+      <span className="text-gray-400 font-bold">:</span>
+      <input type="number" min={0} max={59} value={m} onWheel={e => e.currentTarget.blur()}
+        onChange={e => set(h, Math.min(59, Math.max(0, Number(e.target.value) || 0)))} className={cls} />
+    </div>
+  );
 }
 
 export function ShiftScheduleTab({
@@ -88,7 +101,7 @@ export function ShiftScheduleTab({
   const firstDow = new Date(calYear, calMonth, 1).getDay();
   const dateKey = (d: number) => `${calYear}-${pad2(calMonth + 1)}-${pad2(d)}`;
 
-  // ── Data default & per-hari (diambil sendiri) ───────────────────────────────
+  // ── Data default & per-hari ─────────────────────────────────────────────────
   const [configs, setConfigs] = useState<ShiftConfigRow[]>([]);
   const [weekly, setWeekly] = useState<WeeklyRow[]>([]);
   const [loadingData, setLoadingData] = useState(true);
@@ -102,7 +115,7 @@ export function ShiftScheduleTab({
       if (cRes.success && Array.isArray(cRes.data)) setConfigs(cRes.data);
       if (wRes.success && Array.isArray(wRes.data)) setWeekly(wRes.data);
     } catch {
-      /* diamkan — default tetap bisa diatur, cuma pre-fill yang kosong */
+      /* diamkan */
     } finally {
       setLoadingData(false);
     }
@@ -122,9 +135,8 @@ export function ShiftScheduleTab({
     return m;
   }, [weekly]);
 
-  // ── State umum ──────────────────────────────────────────────────────────────
+  // ── State ───────────────────────────────────────────────────────────────────
   const [error, setError] = useState("");
-  const [search, setSearch] = useState("");
   const [selectedUsers, setSelectedUsers] = useState<string[]>([]);
 
   const [savingDefault, setSavingDefault] = useState(false);
@@ -132,33 +144,27 @@ export function ShiftScheduleTab({
 
   // Default editor
   const [baseShift, setBaseShift] = useState<"PAGI" | "SORE">("PAGI");
-  const [baseHours, setBaseHours] = useState<HM>({ ...SHIFT_PREVIEW.PAGI });
+  const [baseHours, setBaseHours] = useState<HM>(previewHM("PAGI"));
   const [perDay, setPerDay] = useState(false);
   const [dayCfg, setDayCfg] = useState<Record<number, DayCfg>>(() => {
     const m: Record<number, DayCfg> = {}; ALL_DAYS.forEach(d => { m[d] = null; }); return m;
   });
   const [selDays, setSelDays] = useState<Set<number>>(new Set());
   const [editShift, setEditShift] = useState<"PAGI" | "SORE">("PAGI");
-  const [editHours, setEditHours] = useState<HM>({ ...SHIFT_PREVIEW.PAGI });
+  const [editHours, setEditHours] = useState<HM>(previewHM("PAGI"));
 
-  // Jadwal sementara (rentang tanggal)
+  // Jadwal sementara
   const [savingRange, setSavingRange] = useState(false);
   const [range, setRange] = useState<{ start: string | null; end: string | null }>({ start: null, end: null });
+  const [excluded, setExcluded] = useState<Set<string>>(new Set()); // tanggal di dalam rentang yang dibatalin
   const [rangeShift, setRangeShift] = useState<"PAGI" | "SORE">("PAGI");
   const [rangeCustom, setRangeCustom] = useState(false);
-  const [rangeHours, setRangeHours] = useState<HM>({ ...SHIFT_PREVIEW.PAGI });
+  const [rangeHours, setRangeHours] = useState<HM>(previewHM("PAGI"));
   const [notes, setNotes] = useState("");
 
-  // Daftar bawah
   const [deleting, setDeleting] = useState<string | null>(null);
-  const [listSearch, setListSearch] = useState("");
 
   // ── Derived ─────────────────────────────────────────────────────────────────
-  const filteredUsers = useMemo(
-    () => (search ? users.filter(u => u.name.toLowerCase().includes(search.toLowerCase())) : users),
-    [users, search]
-  );
-
   const userById = useMemo(() => {
     const m: Record<string, UserInfo> = {}; users.forEach(u => { m[u.id] = u; }); return m;
   }, [users]);
@@ -169,6 +175,7 @@ export function ShiftScheduleTab({
     return m;
   }, [schedules]);
 
+  // Tanggal yang udah ada jadwal buat user yang dipilih → terkunci
   const bookedDates = useMemo(() => {
     const set = new Set<string>();
     if (selectedUsers.length === 0) return set;
@@ -185,16 +192,20 @@ export function ShiftScheduleTab({
     return dk >= range.start && dk <= end;
   };
 
-  const affectedDates = useMemo(() => {
+  // Tanggal efektif = dalam rentang − yang dibatalin − yang udah ada jadwal
+  const effectiveDates = useMemo(() => {
     if (!range.start) return [];
     const end = range.end ?? range.start;
     const out: string[] = [];
     for (let d = 1; d <= dim; d++) {
       const dk = dateKey(d);
-      if (dk >= range.start && dk <= end) out.push(dk);
+      if (dk < range.start || dk > end) continue;
+      if (excluded.has(dk)) continue;
+      if (bookedDates.has(dk)) continue;
+      out.push(dk);
     }
     return out;
-  }, [range, calYear, calMonth, dim]);
+  }, [range, excluded, bookedDates, calYear, calMonth, dim]);
 
   // Pre-fill default editor saat TEPAT 1 karyawan dipilih
   useEffect(() => {
@@ -205,7 +216,7 @@ export function ShiftScheduleTab({
 
     const baseFromCfg: HM = cfg
       ? { open: hm(cfg.open_hour, cfg.open_minute), late: hm(cfg.late_hour, cfg.late_minute), close: hm(cfg.close_hour, cfg.close_minute), checkout: hm(cfg.checkout_hour, cfg.checkout_minute) }
-      : { ...SHIFT_PREVIEW[(userById[uid]?.shift ?? "PAGI") as "PAGI" | "SORE"] };
+      : previewHM((userById[uid]?.shift ?? "PAGI") as "PAGI" | "SORE");
     const bShift = (cfg?.shift ?? userById[uid]?.shift ?? "PAGI") as "PAGI" | "SORE";
 
     setBaseShift(bShift);
@@ -225,23 +236,16 @@ export function ShiftScheduleTab({
     setSelDays(new Set());
   }, [selectedUsers, configByUser, weeklyByUser, userById]);
 
-  // ── Aksi: pilih karyawan ─────────────────────────────────────────────────────
+  // ── Aksi ─────────────────────────────────────────────────────────────────────
   const toggleUser = (id: string) =>
     setSelectedUsers(p => (p.includes(id) ? p.filter(x => x !== id) : [...p, id]));
 
-  // ── Aksi: default editor ─────────────────────────────────────────────────────
-  const pickBaseShift = (s: "PAGI" | "SORE") => {
-    setBaseShift(s);
-    setBaseHours({ open: SHIFT_PREVIEW[s].open, late: SHIFT_PREVIEW[s].late, close: SHIFT_PREVIEW[s].close, checkout: SHIFT_PREVIEW[s].checkout });
-  };
+  const pickBaseShift = (s: "PAGI" | "SORE") => { setBaseShift(s); setBaseHours(previewHM(s)); };
 
   const toggleSelDay = (d: number) =>
     setSelDays(prev => { const n = new Set(prev); n.has(d) ? n.delete(d) : n.add(d); return n; });
 
-  const pickEditShift = (s: "PAGI" | "SORE") => {
-    setEditShift(s);
-    setEditHours({ open: SHIFT_PREVIEW[s].open, late: SHIFT_PREVIEW[s].late, close: SHIFT_PREVIEW[s].close, checkout: SHIFT_PREVIEW[s].checkout });
-  };
+  const pickEditShift = (s: "PAGI" | "SORE") => { setEditShift(s); setEditHours(previewHM(s)); };
 
   const applyToSelDays = () => {
     if (selDays.size === 0) return;
@@ -327,61 +331,85 @@ export function ShiftScheduleTab({
     }
   };
 
-  // ── Aksi: kalender rentang tanggal ───────────────────────────────────────────
+  // Klik tanggal: pilih rentang, batalin 1 hari di dalam rentang, atau notif kalau terkunci
   const clickDay = (d: number) => {
     const dk = dateKey(d);
     setError("");
-    setRange(prev => {
-      if (!prev.start || prev.end) return { start: dk, end: null };
-      if (dk < prev.start) return { start: dk, end: prev.start };
-      return { start: prev.start, end: dk };
-    });
+
+    // Udah ada jadwal → terkunci
+    if (bookedDates.has(dk)) {
+      setError(`Tanggal ${fmtDate(dk)} udah ada jadwal — hapus dulu di daftar "Jadwal Aktif" baru bisa dipilih.`);
+      return;
+    }
+
+    // Rentang belum mulai, atau udah lengkap
+    if (!range.start || range.end) {
+      // Kalau rentang udah lengkap & klik di DALAM rentang → batalin/pulihkan hari itu
+      if (range.start && range.end && dk >= range.start && dk <= range.end) {
+        setExcluded(prev => { const n = new Set(prev); n.has(dk) ? n.delete(dk) : n.add(dk); return n; });
+        return;
+      }
+      // Selain itu → mulai rentang baru
+      setRange({ start: dk, end: null });
+      setExcluded(new Set());
+      return;
+    }
+
+    // start ada, end belum → set end
+    if (dk < range.start) setRange({ start: dk, end: range.start });
+    else setRange({ start: range.start, end: dk });
   };
 
-  const pickRangeShift = (s: "PAGI" | "SORE") => {
-    setRangeShift(s);
-    if (!rangeCustom) setRangeHours({ open: SHIFT_PREVIEW[s].open, late: SHIFT_PREVIEW[s].late, close: SHIFT_PREVIEW[s].close, checkout: SHIFT_PREVIEW[s].checkout });
-  };
+  const resetRange = () => { setRange({ start: null, end: null }); setExcluded(new Set()); };
+
+  const pickRangeShift = (s: "PAGI" | "SORE") => { setRangeShift(s); setRangeHours(previewHM(s)); setRangeCustom(false); };
+  const setRangeHour = (k: keyof HM, v: string) => { setRangeHours(h => ({ ...h, [k]: v })); setRangeCustom(true); };
+  const toggleRangeCustom = (on: boolean) => { setRangeCustom(on); if (!on) setRangeHours(previewHM(rangeShift)); };
 
   const saveRange = async () => {
     setError("");
     if (selectedUsers.length === 0) return setError("Pilih minimal 1 karyawan");
     if (!range.start) return setError("Pilih rentang tanggal di kalender");
+    if (effectiveDates.length === 0) return setError("Nggak ada tanggal yang bisa dipakai (semua dibatalin atau udah ada jadwal).");
 
-    if (rangeCustom) {
-      const e = validateOrder(rangeHours) || shiftMismatch(rangeShift, rangeHours.open);
-      if (e) return setError(e);
-    } else {
-      const e = shiftMismatch(rangeShift, SHIFT_PREVIEW[rangeShift].open);
-      if (e) return setError(e);
+    const checkErr = rangeCustom
+      ? (validateOrder(rangeHours) || shiftMismatch(rangeShift, rangeHours.open))
+      : shiftMismatch(rangeShift, SHIFT_PREVIEW[rangeShift].open);
+    if (checkErr) return setError(checkErr);
+
+    // Kelompokkan tanggal efektif jadi beberapa rentang berurutan (mis. 1 + 3-7)
+    const nums = effectiveDates.map(dk => Number(dk.slice(-2))).sort((a, b) => a - b);
+    const groups: { start: number; end: number }[] = [];
+    for (const n of nums) {
+      const last = groups[groups.length - 1];
+      if (last && n === last.end + 1) last.end = n;
+      else groups.push({ start: n, end: n });
     }
+
+    const customHours = rangeCustom ? (() => {
+      const o = parseHM(rangeHours.open), l = parseHM(rangeHours.late), c = parseHM(rangeHours.close), co = parseHM(rangeHours.checkout);
+      return { open_hour: o.h, open_minute: o.m, late_hour: l.h, late_minute: l.m, close_hour: c.h, close_minute: c.m, checkout_hour: co.h, checkout_minute: co.m };
+    })() : null;
 
     setSavingRange(true);
     try {
-      const payload: Record<string, unknown> = {
-        user_ids: selectedUsers,
-        start_date: range.start,
-        end_date: range.end ?? range.start,
-        shift: rangeShift,
-        notes: notes || null,
-      };
-      if (rangeCustom) {
-        const o = parseHM(rangeHours.open), l = parseHM(rangeHours.late), c = parseHM(rangeHours.close), co = parseHM(rangeHours.checkout);
-        Object.assign(payload, {
-          open_hour: o.h, open_minute: o.m,
-          late_hour: l.h, late_minute: l.m,
-          close_hour: c.h, close_minute: c.m,
-          checkout_hour: co.h, checkout_minute: co.m,
-        });
+      for (const g of groups) {
+        const payload: Record<string, unknown> = {
+          user_ids: selectedUsers,
+          start_date: dateKey(g.start),
+          end_date: dateKey(g.end),
+          shift: rangeShift,
+          notes: notes || null,
+        };
+        if (customHours) Object.assign(payload, customHours);
+        const d = await fetch("/api/attendance/shift-schedule", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        }).then(r => r.json());
+        if (!d.success) { setError(d.message || "Gagal menyimpan"); return; }
       }
-      const d = await fetch("/api/attendance/shift-schedule", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      }).then(r => r.json());
-      if (!d.success) { setError(d.message || "Gagal menyimpan"); return; }
-
-      setRange({ start: null, end: null });
+      resetRange();
       setNotes("");
       await onSaved();
     } catch {
@@ -401,7 +429,6 @@ export function ShiftScheduleTab({
     }
   };
 
-  // Ringkasan default per user (buat daftar bawah)
   const defaultSummary = (uid: string) => {
     const wk = weeklyByUser[uid];
     if (wk && Object.keys(wk).length > 0) {
@@ -417,15 +444,17 @@ export function ShiftScheduleTab({
     return { perHari: false, label: `${base === "PAGI" ? "Pagi" : "Sore"} ${hm(d.open_hour, d.open_minute)}–${hm(d.checkout_hour, d.checkout_minute)} (default)`, wk: null };
   };
 
-  const listUsers = useMemo(() => {
-    const q = listSearch.trim().toLowerCase();
-    return [...users]
-      .filter(u => !q || u.name.toLowerCase().includes(q))
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }, [users, listSearch]);
+  const listUsers = useMemo(() => [...users].sort((a, b) => a.name.localeCompare(b.name)), [users]);
 
   const canSaveDefault = selectedUsers.length > 0;
-  const canSaveRange = selectedUsers.length > 0 && !!range.start;
+  const canSaveRange = selectedUsers.length > 0 && effectiveDates.length > 0;
+
+  const timeCard = (label: string, color: string, value: string, onChange: (v: string) => void) => (
+    <div className={`bg-${color}-50 border border-${color}-100 rounded-xl p-2.5`}>
+      <label className={`block text-[9px] font-black text-${color}-700 uppercase mb-1.5`}>{label}</label>
+      <TimeField value={value} onChange={onChange} />
+    </div>
+  );
 
   // ── Render ───────────────────────────────────────────────────────────────────
   return (
@@ -452,23 +481,17 @@ export function ShiftScheduleTab({
             Pilih Karyawan
             {selectedUsers.length > 0 && <span className="ml-2 text-violet-600 normal-case">· {selectedUsers.length} dipilih</span>}
           </p>
-          <div className="flex items-center gap-2">
-            <input
-              type="text" value={search} onChange={e => setSearch(e.target.value)} placeholder="Cari nama..."
-              className="h-8 w-36 border border-gray-200 rounded-xl px-3 text-xs bg-gray-50 focus:outline-none focus:ring-2 focus:ring-violet-400/20"
-            />
-            <button
-              type="button"
-              onClick={() => setSelectedUsers(selectedUsers.length === filteredUsers.length ? [] : filteredUsers.map(u => u.id))}
-              className="text-[10px] font-black text-violet-600 hover:text-violet-800 whitespace-nowrap"
-            >
-              {selectedUsers.length === filteredUsers.length ? "Kosongkan" : "Pilih semua"}
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setSelectedUsers(selectedUsers.length === users.length ? [] : users.map(u => u.id))}
+            className="text-[10px] font-black text-violet-600 hover:text-violet-800 whitespace-nowrap"
+          >
+            {selectedUsers.length === users.length ? "Kosongkan" : "Pilih semua"}
+          </button>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-40 overflow-y-auto pr-1">
-          {filteredUsers.map(u => {
+          {users.map(u => {
             const sel = selectedUsers.includes(u.id);
             const def = (configByUser[u.id]?.shift ?? u.shift ?? "PAGI") as "PAGI" | "SORE";
             const DefIcon = SHIFT_PREVIEW[def].emoji;
@@ -491,7 +514,7 @@ export function ShiftScheduleTab({
               </button>
             );
           })}
-          {filteredUsers.length === 0 && <p className="col-span-full text-center text-[11px] text-gray-300 py-6">Tidak ada karyawan cocok</p>}
+          {users.length === 0 && <p className="col-span-full text-center text-[11px] text-gray-300 py-6">Tidak ada karyawan cocok</p>}
         </div>
       </section>
 
@@ -507,7 +530,6 @@ export function ShiftScheduleTab({
           </span>
         </div>
 
-        {/* Shift dasar */}
         <div className="grid grid-cols-2 gap-2">
           {(["PAGI", "SORE"] as const).map(s => {
             const p = SHIFT_PREVIEW[s]; const on = baseShift === s; const PIcon = p.emoji;
@@ -521,19 +543,14 @@ export function ShiftScheduleTab({
           })}
         </div>
 
-        {/* Jam dasar */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          {([["open", "Buka", "emerald"], ["late", "Batas Telat", "amber"], ["close", "Tutup", "red"], ["checkout", "Pulang", "violet"]] as const).map(([k, label, color]) => (
-            <div key={k} className={`bg-${color}-50 border border-${color}-100 rounded-xl p-2.5`}>
-              <label className={`block text-[9px] font-black text-${color}-700 uppercase mb-1.5`}>{label}</label>
-              <input type="time" value={baseHours[k]} onChange={e => setBaseHours(h => ({ ...h, [k]: e.target.value }))}
-                className="w-full h-8 border border-gray-200 rounded-lg px-2 text-xs font-mono font-bold bg-white focus:outline-none focus:ring-2 focus:ring-violet-400/20" />
-            </div>
-          ))}
+          {timeCard("Buka", "emerald", baseHours.open, v => setBaseHours(h => ({ ...h, open: v })))}
+          {timeCard("Batas Telat", "amber", baseHours.late, v => setBaseHours(h => ({ ...h, late: v })))}
+          {timeCard("Tutup", "red", baseHours.close, v => setBaseHours(h => ({ ...h, close: v })))}
+          {timeCard("Pulang", "violet", baseHours.checkout, v => setBaseHours(h => ({ ...h, checkout: v })))}
         </div>
         {isBaseCustom && <p className="text-[9px] font-black text-rose-600">Jam custom (beda dari patokan {baseShift})</p>}
 
-        {/* Beda per hari */}
         <div>
           <label className="flex items-center gap-2 text-[11px] font-black text-gray-600 cursor-pointer">
             <input type="checkbox" checked={perDay} onChange={e => { setPerDay(e.target.checked); if (!e.target.checked) { const m: Record<number, DayCfg> = {}; ALL_DAYS.forEach(d => { m[d] = null; }); setDayCfg(m); setSelDays(new Set()); } }}
@@ -583,11 +600,11 @@ export function ShiftScheduleTab({
                         );
                       })}
                     </div>
-                    <div className="grid grid-cols-4 gap-1.5 mb-2">
-                      {(["open", "late", "close", "checkout"] as const).map(k => (
-                        <input key={k} type="time" value={editHours[k]} onChange={e => setEditHours(h => ({ ...h, [k]: e.target.value }))}
-                          className="w-full h-8 border border-gray-200 rounded-lg px-1 text-[11px] font-mono font-bold bg-white focus:outline-none focus:ring-2 focus:ring-violet-400/20" />
-                      ))}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 mb-2">
+                      {timeCard("Buka", "emerald", editHours.open, v => setEditHours(h => ({ ...h, open: v })))}
+                      {timeCard("Telat", "amber", editHours.late, v => setEditHours(h => ({ ...h, late: v })))}
+                      {timeCard("Tutup", "red", editHours.close, v => setEditHours(h => ({ ...h, close: v })))}
+                      {timeCard("Pulang", "violet", editHours.checkout, v => setEditHours(h => ({ ...h, checkout: v })))}
                     </div>
                     <button type="button" onClick={applyToSelDays}
                       className="w-full py-2 bg-violet-600 hover:bg-violet-700 text-white text-xs font-black rounded-xl flex items-center justify-center gap-1.5 transition-all">
@@ -608,7 +625,7 @@ export function ShiftScheduleTab({
         </button>
       </section>
 
-      {/* ══ STEP 3 — Jadwal Sementara (rentang tanggal) ══ */}
+      {/* ══ STEP 3 — Jadwal Sementara ══ */}
       <section className="bg-white border border-gray-100 rounded-2xl p-4 shadow-sm space-y-4">
         <div className="flex items-center justify-between gap-3 mb-1 flex-wrap">
           <p className="text-[11px] font-black text-gray-500 uppercase tracking-wide">
@@ -619,8 +636,9 @@ export function ShiftScheduleTab({
             <div className="flex items-center gap-2">
               <span className="text-[11px] font-black text-violet-700 bg-violet-50 border border-violet-200 px-3 py-1 rounded-full">
                 {fmtDate(range.start)}{range.end && range.end !== range.start ? ` → ${fmtDate(range.end)}` : ""}{!range.end && " → pilih akhir"}
+                {range.end && ` · ${effectiveDates.length} hari`}
               </span>
-              <button onClick={() => setRange({ start: null, end: null })} className="text-[10px] font-black text-gray-400 hover:text-red-500">Reset</button>
+              <button onClick={resetRange} className="text-[10px] font-black text-gray-400 hover:text-red-500">Reset</button>
             </div>
           ) : <span className="text-[10px] text-gray-400 font-semibold">Klik tanggal awal, lalu akhir</span>}
         </div>
@@ -631,15 +649,22 @@ export function ShiftScheduleTab({
         <div className="grid grid-cols-7 gap-1">
           {Array.from({ length: firstDow }).map((_, i) => <div key={`e-${i}`} />)}
           {Array.from({ length: dim }, (_, i) => i + 1).map(d => {
-            const dk = dateKey(d); const active = inRange(dk); const isEdge = dk === range.start || dk === range.end; const booked = bookedDates.has(dk);
+            const dk = dateKey(d);
+            const isBooked = bookedDates.has(dk);
+            const isEdge = dk === range.start || dk === range.end;
+            const active = inRange(dk);
+            const isExcluded = excluded.has(dk);
+            let cls: string;
+            if (isBooked) cls = "bg-amber-50 text-amber-500 border-amber-200 cursor-not-allowed";
+            else if (active && isExcluded) cls = "bg-gray-50 text-gray-300 border-gray-200 line-through";
+            else if (isEdge) cls = "bg-gradient-to-br from-violet-600 to-purple-700 text-white border-violet-600 shadow-md scale-[1.04]";
+            else if (active) cls = "bg-violet-100 text-violet-700 border-violet-200";
+            else cls = "bg-white text-gray-600 border-gray-200 hover:bg-violet-50 hover:border-violet-200";
             return (
               <button key={d} type="button" onClick={() => clickDay(d)} title={fmtDateLong(dk)}
-                className={`relative h-11 rounded-xl text-[12px] font-black border transition-all ${
-                  isEdge ? "bg-gradient-to-br from-violet-600 to-purple-700 text-white border-violet-600 shadow-md scale-[1.04]"
-                    : active ? "bg-violet-100 text-violet-700 border-violet-200"
-                      : "bg-white text-gray-600 border-gray-200 hover:bg-violet-50 hover:border-violet-200"}`}>
+                className={`relative h-11 rounded-xl text-[12px] font-black border transition-all ${cls}`}>
                 {d}
-                {booked && <span className={`absolute top-1 right-1 w-1.5 h-1.5 rounded-full ${isEdge ? "bg-white/70" : "bg-amber-400"}`} title="Sudah ada jadwal" />}
+                {isBooked && <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-amber-400" />}
               </button>
             );
           })}
@@ -647,8 +672,10 @@ export function ShiftScheduleTab({
         <div className="flex items-center gap-3 flex-wrap text-[9px] text-gray-400 font-semibold">
           <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded bg-violet-600" />Awal / akhir</span>
           <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded bg-violet-100 border border-violet-200" />Kena jadwal</span>
-          <span className="flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-full bg-amber-400" />Sudah ada jadwal</span>
+          <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded bg-gray-100 border border-gray-200" />Dibatalin</span>
+          <span className="flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-full bg-amber-400" />Udah ada jadwal (terkunci)</span>
         </div>
+        {range.end && <p className="text-[10px] text-violet-500 font-semibold">Klik tanggal di dalam rentang buat batalin 1 hari (mis. 1–7 lalu klik tgl 2 → jadi 1, 3–7).</p>}
 
         <div className="grid grid-cols-2 gap-2">
           {(["PAGI", "SORE"] as const).map(s => {
@@ -663,23 +690,18 @@ export function ShiftScheduleTab({
           })}
         </div>
 
-        <div>
+        <div className="space-y-3">
           <label className="flex items-center gap-2 text-[11px] font-black text-gray-600 cursor-pointer">
-            <input type="checkbox" checked={rangeCustom} onChange={e => { setRangeCustom(e.target.checked); if (!e.target.checked) setRangeHours({ ...SHIFT_PREVIEW[rangeShift] }); }}
-              className="w-4 h-4 rounded accent-violet-600" />
+            <input type="checkbox" checked={rangeCustom} onChange={e => toggleRangeCustom(e.target.checked)} className="w-4 h-4 rounded accent-violet-600" />
             Pakai jam custom
+            <span className="text-gray-300 font-semibold normal-case">(ubah jam di bawah → otomatis nyentang)</span>
           </label>
-          {rangeCustom && (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-3">
-              {([["open", "Buka", "emerald"], ["late", "Batas Telat", "amber"], ["close", "Tutup", "red"], ["checkout", "Pulang", "violet"]] as const).map(([k, label, color]) => (
-                <div key={k} className={`bg-${color}-50 border border-${color}-100 rounded-xl p-2.5`}>
-                  <label className={`block text-[9px] font-black text-${color}-700 uppercase mb-1.5`}>{label}</label>
-                  <input type="time" value={rangeHours[k]} onChange={e => setRangeHours(h => ({ ...h, [k]: e.target.value }))}
-                    className="w-full h-8 border border-gray-200 rounded-lg px-2 text-xs font-mono font-bold bg-white focus:outline-none focus:ring-2 focus:ring-violet-400/20" />
-                </div>
-              ))}
-            </div>
-          )}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {timeCard("Buka", "emerald", rangeHours.open, v => setRangeHour("open", v))}
+            {timeCard("Batas Telat", "amber", rangeHours.late, v => setRangeHour("late", v))}
+            {timeCard("Tutup", "red", rangeHours.close, v => setRangeHour("close", v))}
+            {timeCard("Pulang", "violet", rangeHours.checkout, v => setRangeHour("checkout", v))}
+          </div>
         </div>
 
         <div>
@@ -697,12 +719,6 @@ export function ShiftScheduleTab({
       {/* ══ Daftar Jadwal Aktif ══ */}
       <section>
         <p className="text-[11px] font-black text-gray-500 uppercase tracking-wide mb-3">Jadwal Aktif Bulan Ini</p>
-        <div className="relative mb-3">
-          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-300 pointer-events-none" />
-          <input type="text" value={listSearch} onChange={e => setListSearch(e.target.value)} placeholder="Cari nama karyawan..."
-            className="w-full h-10 border border-gray-200 rounded-xl pl-9 pr-9 text-sm bg-gray-50 focus:outline-none focus:ring-2 focus:ring-violet-400/20" />
-          {listSearch && <button type="button" onClick={() => setListSearch("")} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-300 hover:text-red-500 font-black text-sm">×</button>}
-        </div>
 
         {loadingData ? (
           <div className="py-10 text-center bg-gray-50 rounded-2xl border border-gray-100">
@@ -720,9 +736,7 @@ export function ShiftScheduleTab({
                     <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-400 to-purple-500 flex items-center justify-center text-white text-[10px] font-black flex-shrink-0">{initials(u.name)}</span>
                     <div className="min-w-0">
                       <p className="text-[12px] font-black text-gray-800 truncate">{u.name}</p>
-                      <p className="text-[10px] text-gray-400 font-semibold truncate">
-                        Default: {sum.label}
-                      </p>
+                      <p className="text-[10px] text-gray-400 font-semibold truncate">Default: {sum.label}</p>
                       {sum.perHari && sum.wk && (
                         <div className="flex gap-0.5 mt-0.5">
                           {ALL_DAYS.map(dow => {
@@ -740,7 +754,7 @@ export function ShiftScheduleTab({
                     {ranges.map(s => (
                       <span key={s.id} className={`inline-flex items-center gap-1 text-[9px] font-black px-2 py-1 rounded-lg border ${s.shift === "PAGI" ? "bg-amber-50 text-amber-700 border-amber-200" : "bg-indigo-50 text-indigo-700 border-indigo-200"}`}>
                         {fmtDate(s.start_date)}–{fmtDate(s.end_date)} {s.shift}
-                        <button onClick={() => removeRange(s.id)} disabled={deleting === s.id} className="ml-0.5 text-red-400 hover:text-red-600 font-black" title="Hapus jadwal sementara">
+                        <button onClick={() => removeRange(s.id)} disabled={deleting === s.id} className="ml-0.5 text-red-400 hover:text-red-600 font-black" title="Batalkan jadwal sementara">
                           {deleting === s.id ? "…" : "×"}
                         </button>
                       </span>

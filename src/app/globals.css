@@ -567,7 +567,6 @@ html.dark .to-violet-100\/50, html.dark .to-purple-100\/50, html.dark .to-fuchsi
 html.dark .to-violet-200\/50, html.dark .to-purple-200\/50 { --tw-gradient-to: #3a2d55 var(--tw-gradient-to-position) !important; }
 html.dark .to-pink-100\/50, html.dark .to-rose-100\/70 { --tw-gradient-to: #3a1c2c var(--tw-gradient-to-position) !important; }
 html.dark .to-teal-100\/50, html.dark .to-cyan-100\/50 { --tw-gradient-to: #123d3b var(--tw-gradient-to-position) !important; }
-html.dark .to-indigo-100\/50 { --tw-gradient-to: #142e50 var(--tw-gradient-to-position) !important; }
 
 /* varian opacity lain (jaga-jaga, netral & warna) */
 html.dark .to-zinc-200\/30, html.dark .to-zinc-200\/40, html.dark .to-zinc-200\/60, html.dark .to-gray-200\/40 { --tw-gradient-to: #24344d var(--tw-gradient-to-position) !important; }
@@ -674,7 +673,7 @@ html.dark .bg-clip-text.text-transparent.from-\[\#1a1a2e\],
 html.dark .bg-clip-text.text-transparent.from-\[\#16213e\] {
   -webkit-text-fill-color: #f1f5f9 !important; color: #f1f5f9 !important;
 }
-html.dark .text-\[\#1a1a2e\], html.dark .text-\[\#16213e\] { color: #f1f5f9; }
+html.dark .text-\[\#16213e\] { color: #f1f5f9; }
 
 /* skala -300 netral (avatar bulat, divider tebal) terang → gelap */
 html.dark .bg-gray-300, html.dark .bg-slate-300,
@@ -868,7 +867,8 @@ html.dark .bg-gray-50\/80            { background-color: rgba(255,255,255,.035);
 html.dark .bg-gray-100\/80,
 html.dark .hover\:bg-gray-100\/80:hover { background-color: rgba(255,255,255,.055); }
 html.dark .bg-gray-200\/70,
-html.dark .bg-gray-200\/60           { background-color: rgba(255,255,255,.10); }
+html.dark .bg-gray-200\/60,
+html.dark .bg-gray-200\/50           { background-color: rgba(255,255,255,.10); }
 html.dark .border-gray-200\/60       { border-color: #1e293b; }
 
 /* ============================================================================
@@ -929,7 +929,6 @@ html.dark .hover\:bg-gray-50\/50:hover { background-color: rgba(255,255,255,.02)
    hover:from-amber-50) & skeleton loading (from-slate-200). Sisanya sudah
    ketutup. bg-blue-500/70 (bar skor) sengaja dibiarkan (aksen terang).
    ========================================================================== */
-html.dark .from-amber-50,
 html.dark .from-amber-50\/80,
 html.dark .hover\:from-amber-50:hover { --tw-gradient-from: #2b1b06 var(--tw-gradient-from-position) !important; }
 html.dark .from-slate-200,
@@ -3281,16 +3280,4 @@ html.dark .hover\:bg-slate-100\/70:hover { background-color: #202d42 !important;
 html.dark .\[\&_tbody_tr\:nth-child\(even\)\]\:bg-slate-50\/40 tbody tr:nth-child(even) {
   background-color: rgba(255,255,255,0.03) !important;
 }
-/* ============================================================
-   Halaman Lencana (LeaderboardCharts) — tint terang yang lolos
-   di dark: band podium, header tabel, stat chip, baris juara.
-   Aman kalau ada yang dobel (nilai sama, aturan terakhir menang).
-   ============================================================ */
-html.dark .bg-gray-50\/40              { background-color: rgba(255,255,255,0.02) !important; } /* band podium + wadah kartu mobile */
-html.dark .bg-gray-50\/80              { background-color: #131d2e !important; }                /* header tabel + stat chip */
-html.dark .hover\:bg-gray-50\/70:hover { background-color: #202d42 !important; }                /* hover baris tabel */
-
-/* Baris juara — highlight tetap ada, tapi versi gelap */
-html.dark .bg-amber-50                 { background-color: rgba(251,191,36,0.10) !important; }  /* rank 1 (emas) */
-html.dark .bg-orange-50\/60            { background-color: rgba(249,115,22,0.09) !important; }  /* rank 3 (bronze) */
-html.dark .bg-gray-50 { background-color: rgba(255,255,255,0.04) !important; }
+html.dark .via-red-50\/60 { --tw-gradient-via: #2d0e17 var(--tw-gradient-via-position) !important; --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-via), var(--tw-gradient-to) !important; }

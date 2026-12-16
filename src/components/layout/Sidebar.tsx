@@ -136,6 +136,14 @@ function isItemActive(href: string, pathname: string): boolean {
   if (href === "/dashboard/users/arsip") {
     return pathname === "/dashboard/users/arsip";
   }
+  // ⚠️ FIX: Daftar Hadir vs Daftar Hadir Ronda — exact-match guard.
+  // Tanpa ini, "/dashboard/daftar-hadir-ronda" ketangkep fallback startsWith
+  // di bawah → menu "Daftar Hadir" ikut nyala pas lagi di halaman Ronda.
+  // WAJIB di atas `return pathname.startsWith(href)` biar kebaca duluan.
+  if (href === "/dashboard/daftar-hadir") {
+    return pathname === "/dashboard/daftar-hadir";
+  }
+
   return pathname.startsWith(href);
 }
 
@@ -1615,6 +1623,9 @@ const SidebarContent = React.memo(function SidebarContent({
 }) {
   const initials = user?.name ? getInitials(user.name) : "?";
   const navRef = useRef<HTMLElement>(null);
+  // Flag penanda lagi restore scroll. Dipakai supaya tulisan scrollTop dari
+  // proses restore TIDAK ikut ke-save & meng-korup posisi di sessionStorage.
+  const restoringRef = useRef(false);
   const scrollKey = `sidebar_scroll_${onClose ? "m" : "d"}`;
 
   useEffect(() => {
@@ -1632,28 +1643,39 @@ const SidebarContent = React.memo(function SidebarContent({
     // belum final → scrollTop ke-clamp ke max yang masih kecil → sidebar loncat ke
     // atas. Solusi: pin scrollTop tiap frame (~400ms) sampai tinggi settle, tapi
     // berhenti kalau user scroll manual biar nggak "ngelawan" gerakan user.
+    restoringRef.current = true; // mulai restore → halangi save selama proses ini
     const deadline = performance.now() + 400;
     let raf = 0;
     let aborted = false;
-    const abort = () => { aborted = true; };
-    el.addEventListener("wheel", abort, { passive: true, once: true });
-    el.addEventListener("touchmove", abort, { passive: true, once: true });
+    const stop = () => { aborted = true; restoringRef.current = false; };
+    el.addEventListener("wheel", stop, { passive: true, once: true });
+    el.addEventListener("touchmove", stop, { passive: true, once: true });
 
     const pin = () => {
       if (aborted) return;
       el.scrollTop = target;
-      if (performance.now() < deadline) raf = requestAnimationFrame(pin);
+      if (performance.now() < deadline) {
+        raf = requestAnimationFrame(pin);
+      } else {
+        restoringRef.current = false; // selesai → save boleh jalan lagi
+      }
     };
     raf = requestAnimationFrame(pin);
 
     return () => {
       cancelAnimationFrame(raf);
-      el.removeEventListener("wheel", abort);
-      el.removeEventListener("touchmove", abort);
+      restoringRef.current = false;
+      el.removeEventListener("wheel", stop);
+      el.removeEventListener("touchmove", stop);
     };
   }, [loading, scrollKey]);
 
   const handleNavScroll = useCallback(() => {
+    // Lagi restore? Jangan simpan — ini scroll buatan program, bukan user.
+    // Tanpa guard ini, scrollTop hasil restore (yang bisa ke-clamp pas konten
+    // masih animasi) ikut ke-save → posisi di sessionStorage makin lama makin
+    // ngaco & ngedrift ke atas = "geser keatas".
+    if (restoringRef.current) return;
     const el = navRef.current;
     if (el) sessionStorage.setItem(scrollKey, String(el.scrollTop));
   }, [scrollKey]);
@@ -2064,6 +2086,7 @@ export default function Sidebar() {
   }, []);
 
   useEffect(() => {
+    console.log("[sidebar] MOUNT", new Date().toISOString()); // TES: hapus lagi nanti
     const cached = getCachedUser();
     if (cached) { setUser(cached); setLoading(false); }
     try {

@@ -122,7 +122,7 @@ async function getAccessoryDealModalByInvoices(
   for (const batch of chunkArray(invoiceNumbers, 150)) {
     const { data } = await supabase
       .from("transaction_items")
-          .select("invoice_number, item_type, accessory_id, unit_id, deal_price, selling_price, quantity, serial_number")
+      .select("invoice_number, item_type, accessory_id, unit_id, deal_price, selling_price, quantity, serial_number")
       .in("invoice_number", batch);
     for (const it of (data ?? []) as any[]) {
       const isAccessoryItem = it.item_type === "accessory" || (Boolean(it.accessory_id) && !it.unit_id);
@@ -366,7 +366,7 @@ export async function getTransactionSyncDraftsByInvoices(
       const sn = serialNumberMap.get(id);
       if (sn) sns.push(sn);
     }
-  const snText = sns.length > 0 ? sns.join(", ") : (t.serial_number as string) || "—";
+    const snText = sns.length > 0 ? sns.join(", ") : (t.serial_number as string) || "—";
     // (baru) SN aksesoris ikut ditampilin di keterangan (dari transaction_items.serial_number).
     const accSns = accMap.get(t.invoice_number as string)?.sns ?? [];
     const accSuffix = accSns.length > 0 ? ` · Aksesoris: ${accSns.join(", ")}` : "";
@@ -695,7 +695,7 @@ export async function syncJournalAfterPartialCancel(
   const entryPeriod = primaryEntry.period as string;
   const sameMonth = entryPeriod === todayPeriod;
 
-   // 5a. SAMA BULAN → JANGAN auto-sync. HANYA kirim notif.
+  // 5a. SAMA BULAN → JANGAN auto-sync. HANYA kirim notif.
   // Rayhan mau baca dulu apa yang berubah sebelum sync — jadi entry di Jurnal Umum
   // tetap tampil nominal LAMA dengan badge "Nominal Berubah" (via existing
   // sync_available mechanism di /api/akutansi/jurnal). Rayhan klik entry →
@@ -889,7 +889,7 @@ export async function syncJournalAfterEditTransaction(
   const entryPeriod = primaryEntry.period as string;
   const sameMonth = entryPeriod === todayPeriod;
 
-   // 4a. SAMA BULAN → JANGAN auto-sync. HANYA kirim notif.
+  // 4a. SAMA BULAN → JANGAN auto-sync. HANYA kirim notif.
   // Rayhan mau baca dulu apa yang berubah sebelum sync — jadi entry di Jurnal Umum
   // tetap tampil nominal LAMA dengan badge "Nominal Berubah" (via existing
   // sync_available mechanism). Rayhan klik entry → popover "Sinkronkan Sekarang" →
@@ -2416,7 +2416,7 @@ async function buildCashflowDrafts(
 
   const groups = await groupCashflowRows(supabase, validRows);
 
-    for (const group of groups) {
+  for (const group of groups) {
     const primary = group[group.length - 1];
     const merged = cashflowGroupLines(group, customMap); // ⬅️ UPDATE: pass customMap
     const totalNominal = group.reduce((s, r) => s + Math.round(Number(r.nominal ?? 0)), 0);
@@ -3030,7 +3030,7 @@ export async function buildDraftsForPeriod(
 ): Promise<JournalDraft[]> {
   const { startISO, endISO, startDate, endDateExclusive } = periodRange(period);
 
-    const [tx, accrual, pay, svc, cf, reversal, kebutuhan, kebutuhanReversal, sparepart, itemReturn, itemReturnReversal, salary] = await Promise.all([
+  const [tx, accrual, pay, svc, cf, reversal, kebutuhan, kebutuhanReversal, sparepart, itemReturn, itemReturnReversal, salary] = await Promise.all([
     buildTransactionDrafts(supabase, startISO, endISO),
     buildTransactionAccrualDrafts(supabase, startISO, endISO),
     buildTransactionPaymentDrafts(supabase, startISO, endISO),

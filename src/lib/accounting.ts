@@ -85,7 +85,7 @@ export const ACCOUNTS: Account[] = [
   { code: "380", name: "Laba April 2026", type: "MODAL", normal: "KREDIT" },
   { code: "390", name: "Laba Mei 2026", type: "MODAL", normal: "KREDIT" },
 
- // ── Pemasukan ──
+  // ── Pemasukan ──
   { code: AKUN.PENJUALAN_LAPTOP, name: "Penjualan Laptop", type: "PEMASUKAN", normal: "KREDIT" },
   { code: AKUN.PENJUALAN_AKSESORIS, name: "Penjualan Aksesoris", type: "PEMASUKAN", normal: "KREDIT" },
   { code: AKUN.PEMASUKAN_LAIN, name: "Pendapatan Lain-lain", type: "PEMASUKAN", normal: "KREDIT" },
