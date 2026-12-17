@@ -44,8 +44,13 @@ export default function DateRangeCalendarPicker({ from, to, onChange }: DateRang
   const [open, setOpen] = useState(false);
   const [pendingStart, setPendingStart] = useState<string | null>(null);
   const [hoverDate, setHoverDate] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const [dragAnchor, setDragAnchor] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-
+  // Nilai live gesture buat listener window (pointerup) — ref biar nggak kena stale closure.
+  const g = useRef<{ anchor: string | null; hover: string | null; moved: boolean; type: string }>({
+    anchor: null, hover: null, moved: false, type: "mouse",
+  });
   const now = new Date();
   const initial = from ? parseISOYearMonth(from) : { year: now.getFullYear(), month: now.getMonth() };
   const [viewYear, setViewYear] = useState(initial.year);
@@ -81,29 +86,79 @@ export default function DateRangeCalendarPicker({ from, to, onChange }: DateRang
     else setViewMonth((m) => m + 1);
   };
 
-  // Klik pertama = set tanggal awal. Klik kedua = set tanggal akhir,
-  // langsung apply ke parent (onChange), lalu popover ditutup otomatis.
-  const handleDayClick = (dateStr: string) => {
-    if (pendingStart === null) {
-      setPendingStart(dateStr);
-      return;
-    }
-    let f = pendingStart;
-    let t = dateStr;
-    if (t < f) { const tmp = f; f = t; t = tmp; } // auto-swap kalau klik kedua < klik pertama
+  // Commit range final ke parent, lalu tutup popover.
+  const commitRange = (a: string, b: string) => {
+    let f = a, t = b;
+    if (t < f) { const tmp = f; f = t; t = tmp; } // auto-swap kalau drag mundur (7 → 2)
     onChange(f, t);
     setPendingStart(null);
+    setHoverDate(null);
     setOpen(false);
+  };
+
+  // Mulai gesture: tekan (mouse) / sentuh (HP) di satu tanggal = anchor.
+  // Listener window dibikin per-gesture ({ once: true }) -> closure selalu fresh,
+  // aman dari stale state tanpa perlu useEffect yang re-bind tiap geser.
+  const handleDayPointerDown = (dateStr: string, e: React.PointerEvent) => {
+    e.preventDefault(); // cegah text-selection (mouse) & scroll nyangkut (HP)
+    setIsDragging(true);
+    setDragAnchor(dateStr);
+    setHoverDate(dateStr);
+    g.current = { anchor: dateStr, hover: dateStr, moved: false, type: e.pointerType };
+
+    const pendingAtStart = pendingStart; // nilai pending saat gesture mulai (mode dua-tap HP)
+    const onUp = () => {
+      setIsDragging(false);
+      setDragAnchor(null);
+      const { anchor, hover, moved, type } = g.current;
+      g.current = { anchor: null, hover: null, moved: false, type: "mouse" }; // reset
+      if (!anchor) return;
+      const isTouch = type === "touch";
+      if (!isTouch || moved) {
+        // Mouse: selalu commit (klik tunggal = 1 hari). HP: commit kalau digeser.
+        commitRange(anchor, hover ?? anchor);
+      } else if (pendingAtStart === null) {
+        // HP tap pertama (tanpa geser) → tandai awal, tunggu tap kedua.
+        setPendingStart(anchor);
+        setHoverDate(null);
+      } else {
+        // HP tap kedua → commit dari tap awal sampai tap ini.
+        commitRange(pendingAtStart, anchor);
+      }
+    };
+    window.addEventListener("pointerup", onUp, { once: true });
+  };
+
+  // Geser: resolve tanggal di bawah kursor/jari pakai elementFromPoint, karena di HP
+  // pointer "ter-capture" ke anchor (event tetap nempel di sel awal walau jari pindah).
+  const handleGridPointerMove = (e: React.PointerEvent) => {
+    if (g.current.anchor === null) return; // nggak ada gesture aktif → abaikan
+    const el = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
+    const d = el?.closest<HTMLElement>("[data-date]")?.dataset.date;
+    if (!d || d === g.current.hover) return;
+    g.current.hover = d;
+    g.current.moved = true;
+    setHoverDate(d);
   };
 
   const todayISO = toISO(now.getFullYear(), now.getMonth(), now.getDate());
 
-  // preview: kalau lagi milih (pendingStart ada), tampilkan preview sampai hoverDate.
-  // kalau belum milih apa-apa, tampilkan range yang sudah tersimpan (from/to).
-  const previewFrom = pendingStart ?? (from || null);
-  const previewTo = pendingStart
-    ? (hoverDate && hoverDate > pendingStart ? hoverDate : hoverDate && hoverDate < pendingStart ? hoverDate : pendingStart)
-    : (to || null);
+  // Preview highlight (live): saat drag → anchor..hover; saat nunggu tap kedua (HP)
+  // → anchor..hover; selain itu → range tersimpan (from/to). Dinormalisasi min/max.
+  let previewFrom: string | null;
+  let previewTo: string | null;
+  if (isDragging && dragAnchor) {
+    const end = hoverDate ?? dragAnchor;
+    previewFrom = dragAnchor < end ? dragAnchor : end;
+    previewTo = dragAnchor < end ? end : dragAnchor;
+  } else if (pendingStart) {
+    const end = hoverDate ?? pendingStart;
+    previewFrom = pendingStart < end ? pendingStart : end;
+    previewTo = pendingStart < end ? end : pendingStart;
+  } else {
+    previewFrom = from || null;
+    previewTo = to || null;
+  }
 
   const matrix = getMonthMatrix(viewYear, viewMonth);
 
@@ -151,7 +206,7 @@ export default function DateRangeCalendarPicker({ from, to, onChange }: DateRang
             ))}
           </div>
 
-          <div className="grid grid-cols-7 gap-y-1">
+          <div className="grid grid-cols-7 gap-y-1" onPointerMove={handleGridPointerMove}>
             {matrix.map((day, idx) => {
               if (day === null) return <div key={idx} className="h-9" />;
               const dateStr = toISO(viewYear, viewMonth, day);
@@ -170,10 +225,10 @@ export default function DateRangeCalendarPicker({ from, to, onChange }: DateRang
                 <div key={idx} className={wrapperClass}>
                   <button
                     type="button"
-                    onClick={() => handleDayClick(dateStr)}
-                    onMouseEnter={() => setHoverDate(dateStr)}
-                    onMouseLeave={() => setHoverDate(null)}
-                    className={`flex-1 flex items-center justify-center text-xs font-semibold rounded-full transition
+                    data-date={dateStr}
+                    onPointerDown={(e) => handleDayPointerDown(dateStr, e)}
+                    style={{ touchAction: "none" }}
+                    className={`flex-1 flex items-center justify-center text-xs font-semibold rounded-full transition select-none
                       ${isStart || isEnd ? "bg-gray-900 text-white" : "text-gray-700 hover:bg-gray-100"}
                       ${isToday && !isStart && !isEnd ? "ring-1 ring-inset ring-gray-900/30" : ""}
                     `}

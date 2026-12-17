@@ -757,7 +757,7 @@ export const ROUTE_PERMISSIONS: Record<string, UserRole[]> = {
   "/dashboard/reports": [...FULL_ACCESS, "ACCOUNTING", "PURCHASING"],
   "/dashboard/users": ALL_ROLES.filter(r => !r.startsWith("PKL")),
   "/dashboard/attendance": [...ALL_ROLES],
-  "/dashboard/daftar-hadir": [...ALL_ROLES],
+  "/dashboard/daftar-hadir": ALL_ROLES.filter((r) => !isPKLRole(r)),
   "/dashboard/attendance/overtime": [...ALL_ROLES],
   "/api/attendance/today": [...ALL_ROLES],
 

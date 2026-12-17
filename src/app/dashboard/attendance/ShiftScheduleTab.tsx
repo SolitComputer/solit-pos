@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";  
 import { pickSchedule, SHIFT_DEFAULTS, type ShiftScheduleRow } from "@/lib/shiftSchedule";
 import { AlertTriangle, Calendar, Check, Clock, Sunrise, Sunset } from "lucide-react";
 
@@ -157,6 +157,12 @@ export function ShiftScheduleTab({
   const [savingRange, setSavingRange] = useState(false);
   const [range, setRange] = useState<{ start: string | null; end: string | null }>({ start: null, end: null });
   const [excluded, setExcluded] = useState<Set<string>>(new Set()); // tanggal di dalam rentang yang dibatalin
+  // Drag-select ala Excel: tekan tanggal awal → geser → lepas = rentang kebentuk.
+  // `drag` buat preview highlight (re-render); `dragRef` buat listener window (nilai live).
+  const [drag, setDrag] = useState<{ anchor: string | null; hover: string | null }>({ anchor: null, hover: null });
+  const dragRef = useRef<{ anchor: string | null; hover: string | null; moved: boolean; type: string }>({
+    anchor: null, hover: null, moved: false, type: "mouse",
+  });
   const [rangeShift, setRangeShift] = useState<"PAGI" | "SORE">("PAGI");
   const [rangeCustom, setRangeCustom] = useState(false);
   const [rangeHours, setRangeHours] = useState<HM>(previewHM("PAGI"));
@@ -191,6 +197,12 @@ export function ShiftScheduleTab({
     const end = range.end ?? range.start;
     return dk >= range.start && dk <= end;
   };
+
+  // Rentang preview saat lagi di-drag (dinormalisasi min/max).
+  const dragActive = drag.anchor !== null;
+  const dragEnd = drag.hover ?? drag.anchor;
+  const dragFrom = dragActive ? (drag.anchor! < dragEnd! ? drag.anchor! : dragEnd!) : null;
+  const dragTo = dragActive ? (drag.anchor! < dragEnd! ? dragEnd! : drag.anchor!) : null;
 
   // Tanggal efektif = dalam rentang − yang dibatalin − yang udah ada jadwal
   const effectiveDates = useMemo(() => {
@@ -361,6 +373,50 @@ export function ShiftScheduleTab({
   };
 
   const resetRange = () => { setRange({ start: null, end: null }); setExcluded(new Set()); };
+
+  // ── Drag-select (Excel-style) ────────────────────────────────────────────────
+  // Tekan 1 tanggal = anchor. Geser = extend preview (pakai elementFromPoint biar
+  // jalan di HP, karena pointer ter-capture ke sel awal). Lepas:
+  //   - kalau digeser (moved) → bikin rentang baru anchor..titik lepas.
+  //   - kalau cuma tap (nggak geser) → jatuh ke clickDay lama (dua-tap / batalin 1 hari).
+  // Listener window per-gesture ({ once: true }) → closure selalu fresh.
+  const handleDayPointerDown = (d: number, pointerType: string) => {
+    const dk = dateKey(d);
+    if (bookedDates.has(dk)) {
+      setError(`Tanggal ${fmtDate(dk)} udah ada jadwal — hapus dulu di daftar "Jadwal Aktif" baru bisa dipilih.`);
+      return;
+    }
+    dragRef.current = { anchor: dk, hover: dk, moved: false, type: pointerType };
+    setDrag({ anchor: dk, hover: dk });
+
+    const onUp = () => {
+      const { anchor, hover, moved } = dragRef.current;
+      dragRef.current = { anchor: null, hover: null, moved: false, type: "mouse" };
+      setDrag({ anchor: null, hover: null });
+      if (!anchor) return;
+      if (moved) {
+        const end = hover ?? anchor;
+        const start = anchor < end ? anchor : end;
+        const finish = anchor < end ? end : anchor;
+        setError("");
+        setRange({ start, end: finish });
+        setExcluded(new Set()); // drag selalu bikin seleksi baru
+      } else {
+        clickDay(d); // tap murni → perilaku lama
+      }
+    };
+    window.addEventListener("pointerup", onUp, { once: true });
+  };
+
+  const handleGridPointerMove = (clientX: number, clientY: number) => {
+    if (dragRef.current.anchor === null) return;
+    const el = document.elementFromPoint(clientX, clientY) as HTMLElement | null;
+    const d = el?.closest<HTMLElement>("[data-date]")?.dataset.date;
+    if (!d || d === dragRef.current.hover) return;
+    dragRef.current.hover = d;
+    dragRef.current.moved = true;
+    setDrag(prev => ({ anchor: prev.anchor, hover: d }));
+  };
 
   const pickRangeShift = (s: "PAGI" | "SORE") => { setRangeShift(s); setRangeHours(previewHM(s)); setRangeCustom(false); };
   const setRangeHour = (k: keyof HM, v: string) => { setRangeHours(h => ({ ...h, [k]: v })); setRangeCustom(true); };
@@ -640,13 +696,13 @@ export function ShiftScheduleTab({
               </span>
               <button onClick={resetRange} className="text-[10px] font-black text-gray-400 hover:text-red-500">Reset</button>
             </div>
-          ) : <span className="text-[10px] text-gray-400 font-semibold">Klik tanggal awal, lalu akhir</span>}
+          ) : <span className="text-[10px] text-gray-400 font-semibold">Tekan & geser tanggal, atau klik awal lalu akhir</span>}
         </div>
 
         <div className="grid grid-cols-7 mb-1.5">
           {DAY_NAMES.map(d => <div key={d} className="text-center text-[9px] font-black uppercase py-1 text-gray-400 tracking-wider">{d}</div>)}
         </div>
-        <div className="grid grid-cols-7 gap-1">
+        <div className="grid grid-cols-7 gap-1" onPointerMove={(e) => handleGridPointerMove(e.clientX, e.clientY)}>
           {Array.from({ length: firstDow }).map((_, i) => <div key={`e-${i}`} />)}
           {Array.from({ length: dim }, (_, i) => i + 1).map(d => {
             const dk = dateKey(d);
@@ -654,15 +710,21 @@ export function ShiftScheduleTab({
             const isEdge = dk === range.start || dk === range.end;
             const active = inRange(dk);
             const isExcluded = excluded.has(dk);
+            const inDrag = dragActive && !!dragFrom && !!dragTo && dk >= dragFrom && dk <= dragTo;
+            const isDragEdge = dragActive && (dk === dragFrom || dk === dragTo);
             let cls: string;
             if (isBooked) cls = "bg-amber-50 text-amber-500 border-amber-200 cursor-not-allowed";
+            else if (isDragEdge) cls = "bg-gradient-to-br from-violet-600 to-purple-700 text-white border-violet-600 shadow-md scale-[1.04]";
+            else if (inDrag) cls = "bg-violet-100 text-violet-700 border-violet-200";
             else if (active && isExcluded) cls = "bg-gray-50 text-gray-300 border-gray-200 line-through";
             else if (isEdge) cls = "bg-gradient-to-br from-violet-600 to-purple-700 text-white border-violet-600 shadow-md scale-[1.04]";
             else if (active) cls = "bg-violet-100 text-violet-700 border-violet-200";
             else cls = "bg-white text-gray-600 border-gray-200 hover:bg-violet-50 hover:border-violet-200";
             return (
-              <button key={d} type="button" onClick={() => clickDay(d)} title={fmtDateLong(dk)}
-                className={`relative h-11 rounded-xl text-[12px] font-black border transition-all ${cls}`}>
+              <button key={d} type="button" data-date={dk} title={fmtDateLong(dk)}
+                onPointerDown={(e) => { e.preventDefault(); handleDayPointerDown(d, e.pointerType); }}
+                style={{ touchAction: "none" }}
+                className={`relative h-11 rounded-xl text-[12px] font-black border transition-all select-none ${cls}`}>
                 {d}
                 {isBooked && <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-amber-400" />}
               </button>

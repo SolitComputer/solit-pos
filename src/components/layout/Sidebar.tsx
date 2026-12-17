@@ -1448,6 +1448,18 @@ function withDaftarHadirRonda(groups: MenuGroup[]): MenuGroup[] {
   });
 }
 
+// Daftar Hadir: sembunyikan HANYA dari PKL murni (semua role-nya berawalan PKL).
+// Daftar Hadir Ronda SENGAJA tetap muncul — fungsi ini dipanggil PALING LUAR,
+// SETELAH withDaftarHadirRonda menyuntik Ronda. Sinkron dgn gate middleware di
+// ROUTE_PERMISSIONS["/dashboard/daftar-hadir"] (lib/permissions.ts).
+function stripDaftarHadirForPkl(groups: MenuGroup[], userRoles: string[]): MenuGroup[] {
+  const isPurePkl = userRoles.length > 0 && !userRoles.some((r) => !isPKLRole(r));
+  if (!isPurePkl) return groups;
+  return groups
+    .map((g) => ({ ...g, items: g.items.filter((it) => it.href !== ITEM_DAFTAR_HADIR.href) }))
+    .filter((g) => g.items.length > 0);
+}
+
 // Kotak Surat: grup sendiri. "Kotak Surat" untuk semua karyawan (non-PKL),
 // "Kotak Surat (Admin)" hanya untuk FULL_ACCESS. Disuntik di level groups final
 // (pola identik withKendaraanGroup) supaya role dinamis pun kebagian. PKL murni
@@ -1956,7 +1968,7 @@ export function getMenuGroupsForRole(userRoles: string[]): MenuGroup[] {
     gs.map((g) => ({ ...g, items: g.items.filter((it) => it.href !== pklReportHref) }))
       .filter((g) => g.items.length > 0);
 
-  return withDaftarHadirRonda(
+  const withRonda = withDaftarHadirRonda(
     stripPkl(
       withPelanggaranInAbsensi(
         withMitraReseller(
@@ -1981,6 +1993,7 @@ export function getMenuGroupsForRole(userRoles: string[]): MenuGroup[] {
       ),
     ),
   );
+  return stripDaftarHadirForPkl(withRonda, userRoles);
 }
 
 export default function Sidebar() {
@@ -2310,12 +2323,12 @@ export default function Sidebar() {
     aiCeoEscalationCount, leadsChat.unreadCount, expiringContracts.count,
     partnerPending.count]);
   const isUserMgmtAdmin = userRoles.some((r) => ["ADMIN", "PROGRAMMER", "ASISTEN_CEO"].includes(r));
-   const displayGroups = useMemo<MenuGroup[]>(() => groups.map((g) => ({
+   const displayGroups = useMemo<MenuGroup[]>(() => stripDaftarHadirForPkl(groups, userRoles).map((g) => ({
     ...g,
     items: g.items.map((it) =>
       it.href === "/dashboard/users" && !isUserMgmtAdmin ? { ...it, name: "Akun" } : it
     ),
-  })), [groups, isUserMgmtAdmin]);
+  })), [groups, isUserMgmtAdmin, userRoles]);
 
   const searchTerm = searchQuery.trim().toLowerCase();
   const filteredGroups = useMemo<MenuGroup[]>(() => searchTerm
