@@ -31,7 +31,8 @@ export async function GET(request: Request) {
       return NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 });
     }
 
-    const scope = await getAttendanceScope(supabase, user);
+    const viewAll = new URL(request.url).searchParams.get("viewAll") === "1";
+    const scope = await getAttendanceScope(supabase, user, { viewAll });
 
     // ✅ FIX: Supabase/PostgREST default limit = 1000 baris/request.
     // Query lama tanpa .range() menyebabkan data terbaru (termasuk hari ini)

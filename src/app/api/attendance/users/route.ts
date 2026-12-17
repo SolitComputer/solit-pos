@@ -9,7 +9,8 @@ const supabase = createClient(
 );
 
 async function getHandler(req: NextRequest, ctx: any, user: AuthUser) {
-  const scope = await getAttendanceScope(supabase, user);
+  const viewAll = new URL(req.url).searchParams.get("viewAll") === "1";
+  const scope = await getAttendanceScope(supabase, user, { viewAll });
 
   // ADMIN / PROGRAMMER / ASISTEN_CEO → semua user aktif
   if (scope.all) {

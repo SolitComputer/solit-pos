@@ -18,38 +18,31 @@ export function isPKLRole(role: string): boolean {
 
 export async function getAttendanceScope(
   supabase: any,
-  user: { id: string; role: string; roles?: string[] }
+  user: { id: string; role: string; roles?: string[] },
+  opts: { viewAll?: boolean } = {}   // ← viewAll: KHUSUS Daftar Hadir (non-PKL lihat semua)
 ): Promise<AttendanceScope> {
-  // ✅ FIX: dulu cuma baca user.role (single/primary role) — user dengan
-  // banyak role (mis. Kepala Pengelola Barang + Kepala Teknisi + Kepala
-  // Penyedia Barang) cuma dicek dari role pertamanya, jadi bawahan dari
-  // role ke-2/ke-3 gak pernah kehitung. Sekarang gabungkan semua role dulu.
   const userRoles: string[] = Array.isArray(user.roles) && user.roles.length > 0
     ? user.roles
     : [user.role];
 
-  // ─── FULL ACCESS (ADMIN, PROGRAMMER, ASISTEN_CEO) ─────────────────────────
-  // Mereka bisa lihat SEMUA user termasuk PKL — filter PKL/non-PKL dilakukan di UI
+  // ─── FULL ACCESS (ADMIN, PROGRAMMER, ASISTEN_CEO): lihat semua di mana pun ─
   if (userRoles.some(r => isFullAccess(r))) {
     return { all: true, pklOnly: false, visibleIds: [], manageableIds: [] };
   }
 
-  // ─── PKL (semua varian): HANYA bisa lihat dirinya sendiri ────────────────
-  // Keputusan 2026-12-17: PKL boleh buka Daftar Hadir tapi cuma lihat data
-  // dirinya — bukan sesama PKL lagi.
+  // ─── PKL (semua varian): HANYA dirinya sendiri (Absensi & Daftar Hadir) ───
   if (userRoles.some(r => isPKLRole(r))) {
-    return {
-      all: false,
-      pklOnly: true,
-      visibleIds: [user.id],
-      manageableIds: [], // PKL tidak bisa manage siapapun
-    };
+    return { all: false, pklOnly: true, visibleIds: [user.id], manageableIds: [] };
   }
 
-  // ─── KEPALA DIVISI: dirinya + bawahannya ─────────────────────────────────
-  // ✅ FIX: gabungkan bawahan dari SEMUA role kepala yang dimiliki user,
-  // bukan cuma dari role pertama — biar kombinasi multi-role (mis. Kepala
-  // Pengelola Barang + Kepala Teknisi) dapat bawahan dari kedua divisi.
+  // ─── Halaman DAFTAR HADIR: non-PKL non-admin lihat SEMUA karyawan ─────────
+  // Aktif cuma kalau endpoint dipanggil ?viewAll=1 (dari DaftarHadirCalendar).
+  // Halaman Absensi TIDAK kirim flag ini → jatuh ke scope default di bawah.
+  if (opts.viewAll) {
+    return { all: true, pklOnly: false, visibleIds: [], manageableIds: [] };
+  }
+
+  // ─── DEFAULT (Absensi) · KEPALA DIVISI: dirinya + bawahannya ──────────────
   if (userRoles.some(r => isDivisionHead(r))) {
     const subordinateRoles = Array.from(
       new Set(userRoles.flatMap(r => getSubordinateRoles(r)))
@@ -71,14 +64,13 @@ export async function getAttendanceScope(
     }
 
     return {
-      all: true,              // ← non-PKL lihat SEMUA karyawan (khusus VIEW)
+      all: false,
       pklOnly: false,
       visibleIds: [...new Set([user.id, ...subIds])],
-      manageableIds: subIds,  // MANAGE tetap dibatasi ke bawahan saja
+      manageableIds: subIds,
     };
   }
 
-  // ─── USER BIASA (non-PKL): lihat SEMUA karyawan, kayak admin ────────────
-  // Keputusan 2026-12-17: semua role non-PKL lihat semua.
-  return { all: true, pklOnly: false, visibleIds: [], manageableIds: [] };
+  // ─── DEFAULT (Absensi) · USER BIASA: hanya dirinya sendiri ────────────────
+  return { all: false, pklOnly: false, visibleIds: [user.id], manageableIds: [] };
 }

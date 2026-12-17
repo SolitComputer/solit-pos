@@ -39,7 +39,8 @@ export async function GET(request: Request) {
       .lte("attendance_date", endDate)
       .order("attendance_date", { ascending: false });
 
-    const scope = await getAttendanceScope(supabase, user);
+    const viewAll = searchParams.get("viewAll") === "1";
+    const scope = await getAttendanceScope(supabase, user, { viewAll });
     if (!scope.all) {
       q = q.in("user_id", scope.visibleIds);
     }

@@ -154,17 +154,19 @@ export default function DaftarHadirCalendar() {
   const load = useCallback(async (silent = false) => {
     if (silent) setRefreshing(true); else setLoading(true);
     try {
+      // ✅ viewAll=1 → minta scope "semua karyawan" (khusus halaman Daftar Hadir).
+      // PKL tetap kekunci ke dirinya di server. Halaman Absensi TIDAK kirim flag ini.
       const [attR, manR, usrR, doR, dofR, dwR, moR, cfgR, schedR, weekR] = await Promise.all([
-        fetch("/api/attendance", { cache: "no-store" }),
-        fetch(`/api/attendance/manual?year=${calYear}&month=${calMonth + 1}`, { cache: "no-store" }),
-        fetch("/api/attendance/users", { cache: "no-store" }),
-        fetch("/api/attendance/day-off", { cache: "no-store" }),
-        fetch("/api/attendance/date-off", { cache: "no-store" }),
-        fetch("/api/attendance/date-work", { cache: "no-store" }),
-        fetch(`/api/attendance/monthly-off?year=${calYear}&month=${calMonth + 1}`, { cache: "no-store" }),
-        fetch("/api/attendance/shift-config", { cache: "no-store" }),
-        fetch(`/api/attendance/shift-schedule?year=${calYear}&month=${calMonth + 1}`, { cache: "no-store" }),
-        fetch("/api/attendance/weekly-schedule", { cache: "no-store" }),
+        fetch("/api/attendance?viewAll=1", { cache: "no-store" }),
+        fetch(`/api/attendance/manual?year=${calYear}&month=${calMonth + 1}&viewAll=1`, { cache: "no-store" }),
+        fetch("/api/attendance/users?viewAll=1", { cache: "no-store" }),
+        fetch("/api/attendance/day-off?viewAll=1", { cache: "no-store" }),
+        fetch("/api/attendance/date-off?viewAll=1", { cache: "no-store" }),
+        fetch("/api/attendance/date-work?viewAll=1", { cache: "no-store" }),
+        fetch(`/api/attendance/monthly-off?year=${calYear}&month=${calMonth + 1}&viewAll=1`, { cache: "no-store" }),
+        fetch("/api/attendance/shift-config?viewAll=1", { cache: "no-store" }),
+        fetch(`/api/attendance/shift-schedule?year=${calYear}&month=${calMonth + 1}&viewAll=1`, { cache: "no-store" }),
+        fetch("/api/attendance/weekly-schedule?viewAll=1", { cache: "no-store" }),
       ]);
 
       const attJson = await attR.json();
