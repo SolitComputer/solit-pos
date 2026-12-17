@@ -12,6 +12,7 @@ import TambahTokoModal from "./TambahTokoModal";
 import TambahPlatformModal from "./TambahPlatformModal";
 import TambahAkunModal from "./TambahAkunModal";
 import KelolaPlatform from "./KelolaPlatform";
+import InlineDateRange from "@/components/common/InlineDateRange";
 
 interface AwarenessRow {
   id: string;
@@ -51,6 +52,19 @@ function fmtTanggalShort(dateStr: string): string {
   return new Date(y, m - 1, d).toLocaleDateString("id-ID", {
     day: "2-digit", month: "2-digit", year: "2-digit",
   });
+}
+
+// Label periode — format sama dengan Laporan Barang ("1 Des 2026 — 17 Des 2026").
+function fmtTanggalLong(dateStr: string): string {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString("id-ID", {
+    day: "numeric", month: "short", year: "numeric",
+  });
+}
+
+function getPeriodLabel(from: string, to: string): string {
+  if (!from && !to) return "Semua Waktu";
+  return `${from ? fmtTanggalLong(from) : "..."} — ${to ? fmtTanggalLong(to) : "..."}`;
 }
 
 function fmtDateTime(iso: string): string {
@@ -104,6 +118,11 @@ export default function AwarenessReport() {
   const weekStart = getWeekStart();
   const monthStart = today.slice(0, 8) + "01";
 
+  // Filter tanggal untuk tabel riwayat — sama seperti Laporan Barang.
+  // Default: awal bulan ini s/d hari ini. Klik "Semua" di kalender = tanpa batas.
+  const [customFrom, setCustomFrom] = useState(() => todayWibDate().slice(0, 8) + "01");
+  const [customTo, setCustomTo] = useState(() => todayWibDate());
+
   const [rows, setRows] = useState<AwarenessRow[]>([]);
   const [summary, setSummary] = useState<JangkauanSummary>({ totalJangkauan: 0, totalReports: 0 });
   const [loading, setLoading] = useState(true);
@@ -154,7 +173,12 @@ export default function AwarenessReport() {
     try {
       setLoading(true);
       setError("");
-      const res = await fetch("/api/marketing-awareness", { cache: "no-store" });
+      // from/to kosong tidak dikirim → API anggap sisi itu tidak dibatasi
+      // (kosong dua-duanya = semua waktu), sama seperti Laporan Barang.
+      const params = new URLSearchParams();
+      if (customFrom) params.set("from", customFrom);
+      if (customTo) params.set("to", customTo);
+      const res = await fetch(`/api/marketing-awareness?${params.toString()}`, { cache: "no-store" });
       const json = await res.json();
       if (!res.ok || !json.success) throw new Error(json.message || "Gagal memuat laporan");
       setRows(json.data as AwarenessRow[]);
@@ -164,7 +188,7 @@ export default function AwarenessReport() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [customFrom, customTo]);
 
   const fetchDeletedHistory = useCallback(async () => {
     try {
@@ -194,6 +218,12 @@ export default function AwarenessReport() {
     fetchData();
     fetchSummaries();
   }, [fetchData, fetchSummaries]);
+
+  // Sama seperti handleDateRangeChange di Laporan Barang.
+  const handleDateRangeChange = (from: string, to: string) => {
+    setCustomFrom(from);
+    setCustomTo(to);
+  };
 
   const deleteRow = async (id: string) => {
     if (!window.confirm("Hapus laporan ini?")) return;
@@ -251,8 +281,11 @@ export default function AwarenessReport() {
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-violet-700 bg-violet-50 border border-violet-100 px-2.5 py-1 rounded-full">
                   <Calendar className="w-3 h-3" />
-                  Semua Data Awareness
+                  {getPeriodLabel(customFrom, customTo)}
                 </span>
+                {customFrom && !customTo && (
+                  <span className="text-[11px] text-gray-400">Klik tanggal akhir di kalender untuk menutup rentang</span>
+                )}
                 <button
                   onClick={refreshAll}
                   className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-gray-500 bg-white border border-gray-200 px-2.5 py-1 rounded-full hover:bg-gray-50"
@@ -264,6 +297,7 @@ export default function AwarenessReport() {
                 </span>
               </div>
               <div className="flex items-center gap-2 shrink-0">
+                <InlineDateRange from={customFrom} to={customTo} onChange={handleDateRangeChange} />
                 <button
                   onClick={() => setShowFormModal(true)}
                   className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-full text-sm font-semibold bg-gradient-to-br from-violet-600 to-fuchsia-500 text-white shadow-sm hover:opacity-95"
@@ -309,7 +343,7 @@ export default function AwarenessReport() {
           <div className="bg-white rounded-2xl border border-gray-100 shadow-sm ring-1 ring-gray-50 overflow-hidden">
             <div className="px-4 sm:px-5 py-3.5 border-b border-gray-100">
               <h2 className="text-sm font-bold text-gray-900">Riwayat Laporan Awareness</h2>
-              <p className="text-[11px] text-gray-500 mt-0.5">Total jangkauan dari semua platform — semua data</p>
+              <p className="text-[11px] text-gray-500 mt-0.5">Total jangkauan dari semua platform — {getPeriodLabel(customFrom, customTo)}</p>
             </div>
 
             {error && (

@@ -2323,7 +2323,7 @@ export default function Sidebar() {
     aiCeoEscalationCount, leadsChat.unreadCount, expiringContracts.count,
     partnerPending.count]);
   const isUserMgmtAdmin = userRoles.some((r) => ["ADMIN", "PROGRAMMER", "ASISTEN_CEO"].includes(r));
-   const displayGroups = useMemo<MenuGroup[]>(() => stripDaftarHadirForPkl(groups, userRoles).map((g) => ({
+   const displayGroups = useMemo<MenuGroup[]>(() => groups.map((g) => ({
     ...g,
     items: g.items.map((it) =>
       it.href === "/dashboard/users" && !isUserMgmtAdmin ? { ...it, name: "Akun" } : it

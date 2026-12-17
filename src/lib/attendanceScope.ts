@@ -34,28 +34,14 @@ export async function getAttendanceScope(
     return { all: true, pklOnly: false, visibleIds: [], manageableIds: [] };
   }
 
-  // ─── PKL (semua varian): hanya bisa lihat sesama PKL ─────────────────────
+  // ─── PKL (semua varian): HANYA bisa lihat dirinya sendiri ────────────────
+  // Keputusan 2026-12-17: PKL boleh buka Daftar Hadir tapi cuma lihat data
+  // dirinya — bukan sesama PKL lagi.
   if (userRoles.some(r => isPKLRole(r))) {
-    const { data, error } = await supabase
-      .from("users")
-      .select("id")
-      .or("role.eq.PKL,role.like.PKL_%,role.like.PKL-%")
-      .eq("is_active", true);
-
-    if (error) {
-      console.error("[getAttendanceScope] gagal ambil sesama PKL:", error.message);
-      // Fallback: dirinya saja
-      return { all: false, pklOnly: true, visibleIds: [user.id], manageableIds: [] };
-    }
-
-    const pklIds = (data ?? []).map((u: any) => u.id);
-    // Pastikan user sendiri selalu masuk
-    const finalIds = [...new Set([user.id, ...pklIds])];
-
     return {
       all: false,
       pklOnly: true,
-      visibleIds: finalIds,
+      visibleIds: [user.id],
       manageableIds: [], // PKL tidak bisa manage siapapun
     };
   }
@@ -85,13 +71,14 @@ export async function getAttendanceScope(
     }
 
     return {
-      all: false,
+      all: true,              // ← non-PKL lihat SEMUA karyawan (khusus VIEW)
       pklOnly: false,
       visibleIds: [...new Set([user.id, ...subIds])],
-      manageableIds: subIds,
+      manageableIds: subIds,  // MANAGE tetap dibatasi ke bawahan saja
     };
   }
 
-  // ─── USER BIASA: hanya dirinya saja ─────────────────────────────────────
-  return { all: false, pklOnly: false, visibleIds: [user.id], manageableIds: [] };
+  // ─── USER BIASA (non-PKL): lihat SEMUA karyawan, kayak admin ────────────
+  // Keputusan 2026-12-17: semua role non-PKL lihat semua.
+  return { all: true, pklOnly: false, visibleIds: [], manageableIds: [] };
 }
