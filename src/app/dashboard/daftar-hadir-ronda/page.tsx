@@ -29,6 +29,12 @@ const methodStyle = (m: string | null): string =>
   m === "FACE" ? "bg-blue-50 text-blue-600 border-blue-200"
   : m === "BIOMETRIC" ? "bg-purple-50 text-purple-600 border-purple-200"
   : m === "MANUAL_ADMIN" ? "bg-gray-100 text-gray-500 border-gray-200" : "";
+// ✅ Status default absen manual MASUK — samain logikanya sama jalur otomatis (rondaVerification baris 92):
+// lewat "batas tepat" (startMs) = TELAT, pas/sebelum batas = TEPAT.
+// startMs di-anchor ke ronda_date, sama persis kaya rondaWindowFor() di lib/rondaSchedule.ts baris 68.
+const defaultRondaStatus = (ronda_date: string, scheduled: string): "TEPAT" | "TELAT" =>
+  Date.now() > Date.parse(`${ronda_date}T${scheduled}:00+07:00`) ? "TELAT" : "TEPAT";
+
 // Tab filter hari ronda (getDay: 0=Min … 6=Sab); -1 = Semua
 const DAY_TABS: { v: number; label: string }[] = [
   { v: -1, label: "Semua" }, { v: 1, label: "Sen" }, { v: 2, label: "Sel" }, { v: 3, label: "Rab" },
@@ -118,7 +124,7 @@ export default function DaftarHadirRondaPage() {
       });
       const d = await r.json();
       if (!d.success) { setManualError(d.message || "Gagal menyimpan"); return; }
-      setManualTarget(null); setManualStatus("TEPAT");
+setManualTarget(null); setManualStatus("TEPAT");
       fetchRecords();
     } catch {
       setManualError("Gagal menyimpan absen manual");
@@ -304,7 +310,7 @@ export default function DaftarHadirRondaPage() {
                           {canManage && (!r.in_at || !r.out_at) && (
                             <div className="flex items-center gap-1.5 mt-2 pl-10">
                               {!r.in_at && (
-                                <button onClick={() => { setManualTarget(r); setManualType("MASUK"); setManualStatus("TEPAT"); setManualError(""); }}
+                                <button onClick={() => { setManualTarget(r); setManualType("MASUK"); setManualStatus(defaultRondaStatus(r.ronda_date, r.scheduled)); setManualError(""); }}
                                   className="text-[10px] font-black px-2.5 py-1 rounded-full border border-emerald-200 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 transition">
                                   + Masuk
                                 </button>
