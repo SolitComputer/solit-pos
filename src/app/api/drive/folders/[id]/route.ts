@@ -2,7 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withAuth, AuthUser } from "@/lib/auth";
 import { supabaseAdmin } from "@/services/supabaseAdmin";
-import { DRIVE_BUCKET } from "@/lib/drive";
+import { canAdminDrive, DRIVE_BUCKET } from "@/lib/drive";
 import { getRoles, resolveFolderAccess, collectSubtree, addUsedBytes } from "@/lib/driveServer";
 
 export const runtime = "nodejs";
@@ -19,10 +19,12 @@ async function patchHandler(req: NextRequest, ctx: any, user: AuthUser) {
 
   if (typeof body.name === "string" && body.name.trim()) patch.name = body.name.trim();
 
-  // Set public ↔ PIN SALING EKSKLUSIF
+  // Set public ↔ PIN SALING EKSKLUSIF — HANYA owner/admin (editor jangan bisa ubah)
   if (typeof body.isPublic === "boolean") {
+    const isOwnerOrAdmin = acc.folder.owner_id === user.id || canAdminDrive(roles);
+    if (!isOwnerOrAdmin) return NextResponse.json({ success: false, message: "Hanya pemilik yang bisa ubah status publik" }, { status: 403 });
     patch.is_public = body.isPublic;
-    if (body.isPublic) patch.pin_hash = null; // public mematikan PIN
+    if (body.isPublic) patch.pin_hash = null;
   }
 
   // Pindah folder — validasi target milik owner yg sama & bukan ke anak sendiri (anti-cycle)

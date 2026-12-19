@@ -85,16 +85,20 @@ async function postHandler(req: NextRequest, _ctx: any, user: AuthUser) {
   const parentId: string | null = body?.parentId ?? null;
   if (!name) return NextResponse.json({ success: false, message: "Nama folder wajib diisi" }, { status: 400 });
 
-  // Buat folder HANYA di drive sendiri. Kalau punya parent, validasi parent milik user.
+  // Root (tanpa parent) = drive sendiri. Punya parent = boleh kalau punya izin EDIT
+  // di folder induk (owner / admin / share edit). Folder baru IKUT pemilik drive
+  // induk, bukan si pembuat — biar rantai akses & kuota tetap konsisten.
+  let ownerId = user.id;
   if (parentId) {
-    const { data: parent } = await supabaseAdmin.from("drive_folders")
-      .select("owner_id, deleted_at").eq("id", parentId).maybeSingle();
-    if (!parent || parent.deleted_at) return NextResponse.json({ success: false, message: "Folder induk tidak ada" }, { status: 404 });
-    if (parent.owner_id !== user.id) return NextResponse.json({ success: false, message: "Tidak boleh buat folder di drive orang lain" }, { status: 403 });
+    const roles = getRoles(user);
+    const acc = await resolveFolderAccess(parentId, user.id, roles);
+    if (!acc.folder) return NextResponse.json({ success: false, message: "Folder induk tidak ada" }, { status: 404 });
+    if (!acc.canEdit) return NextResponse.json({ success: false, message: "Tidak punya izin buat folder di sini" }, { status: 403 });
+    ownerId = acc.folder.owner_id;
   }
 
   const { data, error } = await supabaseAdmin.from("drive_folders")
-    .insert({ owner_id: user.id, parent_id: parentId, name, created_by: user.id })
+    .insert({ owner_id: ownerId, parent_id: parentId, name, created_by: user.id })
     .select("id, name, parent_id").single();
 
   if (error) {

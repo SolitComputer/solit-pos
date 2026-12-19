@@ -35,10 +35,12 @@ export default function DriveClient() {
 
   const [quota, setQuota] = useState<{ max: number; used: number; percent: number } | null>(null);
   const [adminUsers, setAdminUsers] = useState<AdminUser[]>([]);
-
+  const [sharedFolders, setSharedFolders] = useState<{ id: string; owner_id: string; owner_name: string; name: string; permission: string }[]>([]);
+  const [sharedFiles, setSharedFiles] = useState<{ id: string; owner_id: string; owner_name: string; name: string; mime_type: string | null; size_bytes: number; permission: string }[]>([]);
   const [uploading, setUploading] = useState<{ done: number; total: number } | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [homeSearch, setHomeSearch] = useState("");
+  const [homeTab, setHomeTab] = useState<"drive" | "shared">("drive");
 
   // ── Drive Divisi ──
   const [divisions, setDivisions] = useState<DriveDivision[]>([]);
@@ -140,9 +142,17 @@ export default function DriveClient() {
     } catch { /* abaikan */ }
   }, []);
 
+    const loadShared = useCallback(async () => {
+    try {
+      const r = await fetch("/api/drive/shares/mine", { cache: "no-store" });
+      const j = await r.json();
+      if (j.success) { setSharedFolders(j.folders ?? []); setSharedFiles(j.files ?? []); }
+    } catch { /* abaikan */ }
+  }, []);
+
   useEffect(() => { if (entered && viewOwnerId) { loadList(); loadQuota(); } }, [entered, viewOwnerId, currentFolderId, loadList, loadQuota]);
   useEffect(() => { if (isAdmin) loadAdminUsers(); }, [isAdmin, loadAdminUsers]);
-
+    useEffect(() => { if (me) loadShared(); }, [me, loadShared]);
   // ── Divisi: daftar kartu + isi folder ──
   const loadDivisions = useCallback(async () => {
     try {
@@ -181,6 +191,13 @@ export default function DriveClient() {
 
   // ── Navigasi beranda <-> drive ─────────────────────────────────────────────
   const enterDrive = (ownerId: string) => { setViewOwnerId(ownerId); setCurrentFolderId(null); setEntered(true); };
+    const openShared = (ownerId: string, folderId: string) => { setViewOwnerId(ownerId); setCurrentFolderId(folderId); setEntered(true); };
+  const openSharedFile = async (id: string) => {
+    const r = await fetch(`/api/drive/files/${id}`, { cache: "no-store" });
+    const j = await r.json();
+    if (j.success && j.url) window.open(j.url, "_blank");
+    else toast.error(j.message ?? "Gagal membuka file");
+  };
   const goHome = () => {
     setEntered(false); setCurrentFolderId(null); setViewOwnerId("");
     setFolders([]); setFiles([]); setBreadcrumb([]); setLocked(null); setQuota(null);
@@ -802,7 +819,15 @@ export default function DriveClient() {
                 </div>
               </div>
 
-              {isAdmin && (
+              {/* Tab: Drive vs Dibagikan kepada saya */}
+              <div className="flex gap-1.5 bg-slate-100/80 p-1 rounded-xl w-fit">
+                <button onClick={() => setHomeTab("drive")} className={`px-4 py-2 text-sm font-semibold rounded-lg transition-all ${homeTab === "drive" ? "bg-white text-indigo-700 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}>Drive</button>
+                <button onClick={() => setHomeTab("shared")} className={`px-4 py-2 text-sm font-semibold rounded-lg transition-all ${homeTab === "shared" ? "bg-white text-emerald-700 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}>
+                  Dibagikan kepada saya{sharedFolders.length + sharedFiles.length > 0 ? ` (${sharedFolders.length + sharedFiles.length})` : ""}
+                </button>
+              </div>
+
+              {homeTab === "drive" && isAdmin && (
                 <div className="relative max-w-md">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
                     <circle cx="11" cy="11" r="7" /><path d="M21 21l-4.3-4.3" />
@@ -816,7 +841,7 @@ export default function DriveClient() {
                 </div>
               )}
 
-              {selfCard && (
+              {homeTab === "drive" && selfCard && (
                 <div>
                   <div className="flex items-center gap-2.5 mb-3">
                     <span className="w-1 h-5 bg-gradient-to-b from-indigo-500 to-violet-500 rounded-full" />
@@ -828,7 +853,47 @@ export default function DriveClient() {
                 </div>
               )}
 
-              {isAdmin && (
+              {homeTab === "shared" && (
+                <div>
+                  <div className="flex items-center gap-2.5 mb-3">
+                    <span className="w-1 h-5 bg-gradient-to-b from-emerald-500 to-teal-500 rounded-full" />
+                    <p className="text-sm font-bold text-slate-800">Dibagikan kepada saya</p>
+                  </div>
+                  {sharedFolders.length === 0 && sharedFiles.length === 0 ? (
+                    <div className="rounded-2xl border border-dashed border-slate-200 bg-white/60 p-8 text-center">
+                      <p className="text-sm font-medium text-slate-500">Belum ada yang dibagikan ke kamu.</p>
+                      <p className="text-xs text-slate-400 mt-1">Folder atau file yang dibagikan rekan ke kamu bakal muncul di sini.</p>
+                    </div>
+                  ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {sharedFolders.map((s) => (
+                      <button key={`sf-${s.id}`} onClick={() => openShared(s.owner_id, s.id)}
+                        className="group flex items-center gap-3.5 bg-white border border-slate-200/80 rounded-2xl p-4 hover:border-emerald-300 hover:shadow-md hover:shadow-emerald-500/10 transition-all duration-200 text-left">
+                        <span className="w-11 h-11 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-500 flex items-center justify-center flex-shrink-0 shadow-sm shadow-emerald-500/30 group-hover:scale-105 transition-transform duration-200">
+                          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-sm font-semibold text-slate-800 truncate group-hover:text-emerald-700 transition-colors">{s.name}</span>
+                          <span className="block text-[11px] text-slate-400 mt-0.5">dari {s.owner_name} · {s.permission === "edit" ? "Bisa edit" : "Bisa lihat"}</span>
+                        </span>
+                      </button>
+                    ))}
+                    {sharedFiles.map((s) => (
+                      <button key={`sx-${s.id}`} onClick={() => openSharedFile(s.id)}
+                        className="group flex items-center gap-3.5 bg-white border border-slate-200/80 rounded-2xl p-4 hover:border-emerald-300 hover:shadow-md hover:shadow-emerald-500/10 transition-all duration-200 text-left">
+                        <span className="w-11 h-11 rounded-xl bg-slate-50 flex items-center justify-center flex-shrink-0"><FileIcon mime={s.mime_type} /></span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-sm font-semibold text-slate-800 truncate">{s.name}</span>
+                          <span className="block text-[11px] text-slate-400 mt-0.5">dari {s.owner_name} · {formatBytes(Number(s.size_bytes))}</span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                  )}
+                </div>
+              )}
+
+              {homeTab === "drive" && isAdmin && (
                 <div>
                   <div className="flex items-center gap-2.5 mb-3">
                     <span className="w-1 h-5 bg-gradient-to-b from-indigo-500 to-violet-500 rounded-full" />
@@ -846,7 +911,7 @@ export default function DriveClient() {
                 </div>
               )}
 
-              {divisions.length > 0 && (
+              {homeTab === "drive" && divisions.length > 0 && (
                 <div>
                   <div className="flex items-center gap-2.5 mb-3">
                     <span className="w-1 h-5 bg-gradient-to-b from-violet-500 to-purple-500 rounded-full" />
@@ -880,7 +945,7 @@ export default function DriveClient() {
                 </div>
                 )}
 
-              {!selfCard && !isAdmin && divisions.length === 0 && (
+              {homeTab === "drive" && !selfCard && !isAdmin && divisions.length === 0 && (
                 <div className="rounded-2xl border border-dashed border-slate-200 bg-white/60 p-8 text-center">
                   <p className="text-sm font-medium text-slate-500">Belum ada Drive Divisi yang bisa kamu akses.</p>
                   <p className="text-xs text-slate-400 mt-1">Minta Kepala Marketing memberi akses lewat tombol &quot;Atur Akses&quot;.</p>
@@ -900,7 +965,7 @@ export default function DriveClient() {
                     {isOwnDrive ? "Drive Saya" : `Drive ${ownerName}`}
                   </h1>
                 </div>
-                {isOwnDrive && (
+                {(isOwnDrive || canEdit) && (
                   <div className="flex gap-2">
                     <button onClick={createFolder} className="px-3 py-2 text-sm font-medium bg-white border border-slate-200 text-slate-700 rounded-lg hover:bg-slate-50 transition whitespace-nowrap">+ Folder</button>
                     <button onClick={onPickFiles} className="px-4 py-2 text-sm font-semibold bg-gradient-to-r from-indigo-600 to-violet-600 text-white rounded-lg hover:from-indigo-700 hover:to-violet-700 transition-all shadow-sm shadow-indigo-500/25 whitespace-nowrap">Upload</button>
