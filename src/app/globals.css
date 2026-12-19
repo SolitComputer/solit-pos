@@ -3281,3 +3281,7 @@ html.dark .\[\&_tbody_tr\:nth-child\(even\)\]\:bg-slate-50\/40 tbody tr:nth-chil
   background-color: rgba(255,255,255,0.03) !important;
 }
 html.dark .via-red-50\/60 { --tw-gradient-via: #2d0e17 var(--tw-gradient-via-position) !important; --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-via), var(--tw-gradient-to) !important; }
+/* Hover baris tabel Riwayat Laporan Awareness (hover:bg-violet-50/40) → gelap, bukan putih */
+html.dark .hover\:bg-violet-50\/40:hover { background-color: rgba(139,92,246,0.12) !important; }
+/* Opsi dropdown yang di-hover (Toko/Platform/Akun/Merk di Tambah Laporan Awareness) → gelap, bukan putih */
+html.dark .hover\:bg-violet-50:hover { background-color: rgba(139,92,246,0.14) !important; }
