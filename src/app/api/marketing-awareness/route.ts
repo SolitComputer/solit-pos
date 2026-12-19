@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/services/supabaseAdmin";
 import { withAuth, AuthUser } from "@/lib/auth";
 import { hasAnyRole, SALES_REPORT_AUDIT_ROLES } from "@/lib/permissions";
+import { fetchAllRows } from "@/lib/supabase-paginate";
 
 export const dynamic = "force-dynamic";
 
@@ -27,42 +28,50 @@ async function getHandler(req: NextRequest, _ctx: any, user: AuthUser) {
     const to = searchParams.get("to");
     const showDeleted = searchParams.get("deleted") === "true";
 
-    let query = supabaseAdmin
-      .from("marketing_awareness_reports")
-      .select(`
-        id,
-        jangkauan,
-        foto_bukti_url,
-        tanggal,
+    // Ambil SEMUA baris lewat pagination. Tanpa ini, Supabase memotong di 1000
+    // baris → total jangkauan & jumlah laporan jadi salah (lihat bug "Bulan Ini").
+    const { data, error } = await fetchAllRows<any>((rangeFrom, rangeTo) => {
+      let query = supabaseAdmin
+        .from("marketing_awareness_reports")
+        .select(`
+          id,
+          jangkauan,
+          foto_bukti_url,
+          tanggal,
           merk,
-        source,
-        created_by,
-        created_at,
-        edited_by_name,
-        edited_at,
-        edit_reason,
-        deleted_at,
-        deleted_by_name,
-        account:account_id (
-          id, name,
-          platform:brand_platform_id ( id, name,
-            brand:brand_id ( id, name )
+          source,
+          created_by,
+          created_at,
+          edited_by_name,
+          edited_at,
+          edit_reason,
+          deleted_at,
+          deleted_by_name,
+          account:account_id (
+            id, name,
+            platform:brand_platform_id ( id, name,
+              brand:brand_id ( id, name )
+            )
           )
-        )
-      `);
+        `);
 
-    if (showDeleted) {
-      query = query.not("deleted_at", "is", null);
-    } else {
-      query = query.is("deleted_at", null);
-    }
+      if (showDeleted) {
+        query = query.not("deleted_at", "is", null);
+      } else {
+        query = query.is("deleted_at", null);
+      }
 
-    if (from) query = query.gte("tanggal", from);
-    if (to) query = query.lte("tanggal", to);
+      if (from) query = query.gte("tanggal", from);
+      if (to) query = query.lte("tanggal", to);
 
-    const { data, error } = await query
-      .order("tanggal", { ascending: false })
-      .order("created_at", { ascending: false });
+      // .order("id") = tiebreaker wajib supaya urutan antar-halaman deterministik
+      // (baris hasil bulk merk_entries punya tanggal+created_at identik).
+      return query
+        .order("tanggal", { ascending: false })
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(rangeFrom, rangeTo);
+    });
 
     if (error) throw new Error(error.message);
 
