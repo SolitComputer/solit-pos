@@ -15,6 +15,15 @@ import { FUND_APPROVER_IDS, getActiveFundExecutorIds } from "@/lib/fundConfig";
 // bawah) cuma lihat pengajuan milik mereka sendiri.
 const FUND_REQUEST_FULL_VIEW_ROLES = ["ADMIN", "ACCOUNTING", "PURCHASING"];
 
+// Nama bucket Supabase Storage yang dipakai Solit Chat (Mira) buat upload
+// foto bukti reimburse. Harus SAMA PERSIS dengan konstanta CHAT_BUCKET di
+// repo chat (pos.solit.id dan chat berbagi satu Supabase).
+const CHAT_BUCKET = "chat-uploads";
+
+// Umur signed URL untuk thumbnail bukti foto (detik). Batasnya lumayan panjang
+// biar user bisa scroll-bolak-balik tabel tanpa ke-expire di tengah jalan.
+const BUKTI_URL_TTL_SECONDS = 3600;
+
 function db() {
     return createClient(
         process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -57,12 +66,45 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ success: false, message: error.message }, { status: 500 });
     }
 
+    // Batch signed URL untuk foto bukti reimburse (diisi oleh Mira di chat app).
+    // Path-nya cuma di-sign kalau memang ADA di baris fund_requests — tidak pernah
+    // menerima path dari client. Baris yang path-nya null atau kosong tetap jalan,
+    // cuma bukti_url-nya null.
+    type FundRow = Record<string, unknown> & { id: string; bukti_foto_path?: string | null };
+    const rows: FundRow[] = (data ?? []) as FundRow[];
+    const pathsToSign: string[] = Array.from(
+        new Set(
+            rows
+                .map((r) => (typeof r.bukti_foto_path === "string" ? r.bukti_foto_path.trim() : ""))
+                .filter((p): p is string => !!p)
+        )
+    );
+
+    const pathToUrl = new Map<string, string>();
+    if (pathsToSign.length > 0) {
+        const { data: signed, error: signErr } = await supabase
+            .storage.from(CHAT_BUCKET)
+            .createSignedUrls(pathsToSign, BUKTI_URL_TTL_SECONDS);
+        if (!signErr && Array.isArray(signed)) {
+            for (const s of signed) {
+                if (s?.path && s?.signedUrl) pathToUrl.set(s.path, s.signedUrl);
+            }
+        }
+        // Kalau sign gagal (bucket salah nama, policy, dsb) → biarin bukti_url null,
+        // halaman tetap jalan, baris lain tidak terpengaruh.
+    }
+
+    const dataWithBukti = rows.map((r) => ({
+        ...r,
+        bukti_url: r.bukti_foto_path ? (pathToUrl.get(r.bukti_foto_path) ?? null) : null,
+    }));
+
     // executorIds = akun yang dicentang di panel Akses Eksekusi (is_active=true)
     const executorIds = await getActiveFundExecutorIds(supabase);
 
     return NextResponse.json({
         success: true,
-        data,
+        data: dataWithBukti,
         meta: {
             approverIds: FUND_APPROVER_IDS,
             executorIds,

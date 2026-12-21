@@ -55,6 +55,12 @@ interface FundRequest {
   note_kembalian: string | null;
   note_kembalian_by: string | null;
   note_kembalian_at: string | null;
+  // ⬅️ BARU: foto bukti reimburse yang diisi dari Solit Chat (Mira). path-nya
+  // disimpan di kolom bukti_foto_path, URL signed-nya diisi server-side jadi
+  // bukti_url (expired 1 jam). Dua-duanya optional — nullable kalau pengajuan
+  // ini tidak menyertakan foto bukti.
+  bukti_foto_path: string | null;
+  bukti_url: string | null;
 }
 
 interface Meta {
@@ -932,12 +938,14 @@ function RealisasiModal({
  *  plus info tanggal+jam disetujui / dieksekusi / direalisasi
  * ════════════════════════════════════════════════════════════════════════════ */
 function DetailModal({
-  fundRequest, onClose, canEditMetode, onEditMetode,
+  fundRequest, onClose, canEditMetode, onEditMetode, onViewBukti,
 }: {
   fundRequest: FundRequest;
   onClose: () => void;
   canEditMetode?: boolean;
   onEditMetode?: () => void;
+  // ⬅️ BARU: callback buka lightbox foto bukti dari dalam modal detail
+  onViewBukti?: (url: string) => void;
 }) {
   useEffect(() => {
     const h = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -965,6 +973,25 @@ function DetailModal({
             <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Kebutuhan</p>
             <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-wrap">{fundRequest.purpose}</p>
           </div>
+          {/* ⬅️ BARU: Foto Bukti (dari Mira di chat app) — tampil versi lebih besar */}
+          {fundRequest.bukti_url && (
+            <div>
+              <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Foto Bukti</p>
+              <button
+                type="button"
+                onClick={() => onViewBukti?.(fundRequest.bukti_url!)}
+                title="Klik untuk lihat versi full"
+                className={`block w-full rounded-2xl overflow-hidden border border-slate-200 bg-slate-50 hover:border-indigo-300 hover:shadow-md transition-all ${FOCUS_RING}`}
+              >
+                <img
+                  src={fundRequest.bukti_url}
+                  alt="Foto bukti pengajuan"
+                  className="w-full max-h-72 object-contain bg-slate-100"
+                  loading="lazy"
+                />
+              </button>
+            </div>
+          )}
           <div className="grid grid-cols-3 gap-3">
             <div>
               <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Nominal</p>
@@ -1465,6 +1492,49 @@ function ExecuteAccessModal({ onClose, onSaved }: { onClose: () => void; onSaved
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
+ *  BUKTI LIGHTBOX — tampilkan foto bukti pengajuan versi full. Minim, fokus
+ *  cuma di gambarnya; klik luar / tombol X / ESC untuk tutup. Foto sendiri
+ *  di-serve lewat signed URL yang dibuat di API (expired 1 jam).
+ * ════════════════════════════════════════════════════════════════════════════ */
+function BuktiLightbox({ url, onClose }: { url: string; onClose: () => void }) {
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, [onClose]);
+
+  return (
+    <div className="fixed inset-0 z-[80] flex items-center justify-center p-4" onClick={onClose}>
+      <div className="absolute inset-0 bg-slate-900/80 backdrop-blur-sm" />
+      <div className="relative max-w-4xl w-full max-h-[90vh] flex flex-col items-center" onClick={(e) => e.stopPropagation()}>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Tutup foto bukti"
+          className={`absolute -top-2 -right-2 sm:top-2 sm:right-2 w-9 h-9 rounded-full bg-white text-slate-700 hover:bg-slate-100 flex items-center justify-center shadow-lg z-10 ${FOCUS_RING}`}
+        >
+          <X className="w-4 h-4" />
+        </button>
+        <img
+          src={url}
+          alt="Foto bukti pengajuan dana"
+          className="max-w-full max-h-[85vh] rounded-2xl shadow-2xl object-contain bg-slate-100"
+        />
+        <a
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={`mt-3 inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/90 text-slate-700 text-xs font-bold hover:bg-white transition ${FOCUS_RING}`}
+        >
+          <ImageIcon className="w-3.5 h-3.5" />
+          Buka di tab baru
+        </a>
+      </div>
+    </div>
+  );
+}
+
+/* ════════════════════════════════════════════════════════════════════════════
  *  NOTE KEMBALIAN MODAL — isi/edit catatan kembalian pengajuan dana.
  *  Hanya untuk user yang ada di whitelist (lib/fundConfig.ts).
  * ════════════════════════════════════════════════════════════════════════════ */
@@ -1567,6 +1637,8 @@ export default function PengajuanDanaPage() {
   const [cancelTarget, setCancelTarget] = useState<FundRequest | null>(null);
   // ⬅️ BARU: target modal edit Note Kembalian
   const [noteKembalianTarget, setNoteKembalianTarget] = useState<FundRequest | null>(null);
+  // ⬅️ BARU: URL foto bukti yang sedang dilihat full-size (lightbox). null = tutup.
+  const [buktiViewerUrl, setBuktiViewerUrl] = useState<string | null>(null);
   const [showExecuteAccessModal, setShowExecuteAccessModal] = useState(false);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -1636,6 +1708,9 @@ export default function PengajuanDanaPage() {
           note_kembalian: typeof r.note_kembalian === "string" ? r.note_kembalian : null,
           note_kembalian_by: r.note_kembalian_by ?? null,
           note_kembalian_at: r.note_kembalian_at ?? null,
+          // ⬅️ BARU: foto bukti dari Mira (chat) — path mentah & signed URL
+          bukti_foto_path: typeof r.bukti_foto_path === "string" ? r.bukti_foto_path : null,
+          bukti_url: typeof r.bukti_url === "string" ? r.bukti_url : null,
         }));
         setData(safeRows);
         if (json.meta) setMeta(json.meta);
@@ -2091,12 +2166,14 @@ export default function PengajuanDanaPage() {
           ) : (
             <>
             <div className="hidden md:block overflow-x-auto -mx-1 rounded-2xl border border-slate-100">
-              <table className="w-full text-sm min-w-[1260px]">
+              <table className="w-full text-sm min-w-[1340px]">
                 <thead className="sticky top-0 z-10 bg-white">
                   <tr className="border-b border-slate-100">
                     <th className="text-left px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider w-10">No</th>
                     <th className="text-left px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Pengajuan</th>
                     <th className="text-left px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Kebutuhan</th>
+                    {/* ⬅️ BARU: kolom foto bukti reimburse dari Mira (chat app) */}
+                    <th className="text-center px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider w-16">Bukti</th>
                     <th className="text-right px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Nominal</th>
                     <th className="text-center px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Metode</th>
                     <th className="text-center px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Cabang</th>
@@ -2137,6 +2214,27 @@ export default function PengajuanDanaPage() {
                           >
                             <p className="text-slate-600 text-sm line-clamp-3 leading-relaxed">{row.purpose}</p>
                           </button>
+                        </td>
+
+                        {/* ⬅️ BARU: cell foto bukti — thumbnail kalau ada, "—" kalau null */}
+                        <td className="px-4 py-4 text-center">
+                          {row.bukti_url ? (
+                            <button
+                              type="button"
+                              onClick={() => setBuktiViewerUrl(row.bukti_url)}
+                              title="Lihat foto bukti"
+                              className={`inline-block w-11 h-11 rounded-xl overflow-hidden border border-slate-200 bg-slate-50 hover:border-indigo-300 hover:shadow-md transition-all hover:scale-105 active:scale-95 ${FOCUS_RING}`}
+                            >
+                              <img
+                                src={row.bukti_url}
+                                alt="Foto bukti"
+                                className="w-full h-full object-cover"
+                                loading="lazy"
+                              />
+                            </button>
+                          ) : (
+                            <span className="text-slate-300 text-xs">—</span>
+                          )}
                         </td>
 
                         <td className="px-4 py-4 text-right">
@@ -2395,6 +2493,21 @@ export default function PengajuanDanaPage() {
                       <p className="text-slate-600 text-sm line-clamp-2 leading-relaxed">{row.purpose}</p>
                     </button>
 
+                    {/* ⬅️ BARU: foto bukti di kartu mobile — thumbnail yang bisa diklik */}
+                    {row.bukti_url && (
+                      <button
+                        type="button"
+                        onClick={() => setBuktiViewerUrl(row.bukti_url)}
+                        title="Lihat foto bukti"
+                        className={`inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-1.5 pr-3 hover:border-indigo-300 hover:bg-white transition ${FOCUS_RING}`}
+                      >
+                        <span className="w-12 h-12 rounded-lg overflow-hidden bg-slate-100 shrink-0">
+                          <img src={row.bukti_url} alt="Foto bukti" className="w-full h-full object-cover" loading="lazy" />
+                        </span>
+                        <span className="text-[11px] font-semibold text-slate-600">Foto bukti</span>
+                      </button>
+                    )}
+
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
                       <span className="font-extrabold text-slate-900 tabular-nums text-sm">{formatRupiah(row.amount)}</span>
                       <div className="flex items-center gap-1.5">
@@ -2604,6 +2717,7 @@ export default function PengajuanDanaPage() {
             setEditMetodeTarget(detailTarget);
             setDetailTarget(null);
           }}
+          onViewBukti={(url) => setBuktiViewerUrl(url)}
         />
       )}
 
@@ -2614,6 +2728,11 @@ export default function PengajuanDanaPage() {
           onClose={() => setNoteKembalianTarget(null)}
           onSaved={fetchData}
         />
+      )}
+
+      {/* ⬅️ BARU: lightbox foto bukti pengajuan */}
+      {buktiViewerUrl && (
+        <BuktiLightbox url={buktiViewerUrl} onClose={() => setBuktiViewerUrl(null)} />
       )}
     </DashboardLayout>
   );
