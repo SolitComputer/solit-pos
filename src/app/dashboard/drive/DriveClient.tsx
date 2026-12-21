@@ -42,6 +42,13 @@ export default function DriveClient() {
   const [homeSearch, setHomeSearch] = useState("");
   const [homeTab, setHomeTab] = useState<"drive" | "shared">("drive");
 
+  // ── Toolbar Drive pribadi (ala Google Drive): filter jenis / urutkan / tampilan ──
+  const [driveViewMode, setDriveViewMode] = useState<"grid" | "list">("grid");
+  const [typeFilter, setTypeFilter] = useState<string>("");            // "" | folder | image | video | doc | sheet | pdf | other
+  const [sortBy, setSortBy] = useState<"name" | "date" | "size">("name");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+  const [typeMenuOpen, setTypeMenuOpen] = useState(false);
+
   // ── Drive Divisi ──
   const [divisions, setDivisions] = useState<DriveDivision[]>([]);
   const [divView, setDivView] = useState<{ id: string; name: string; canEdit: boolean; canManage: boolean } | null>(null);
@@ -188,6 +195,41 @@ export default function DriveClient() {
 
   const nearFull = quota && quota.max > 0 && quota.used / quota.max >= 0.9;
   const isMarketingDiv = !!divView && /marketing/i.test(divView.name);
+
+  // ── Filter "Jenis" + urutkan isi Drive pribadi (ala Google Drive) ──
+  const TYPE_OPTIONS: { id: string; label: string }[] = [
+    { id: "folder", label: "Folder" },
+    { id: "doc", label: "Dokumen" },
+    { id: "sheet", label: "Spreadsheet" },
+    { id: "image", label: "Gambar" },
+    { id: "video", label: "Video" },
+    { id: "pdf", label: "PDF" },
+    { id: "other", label: "Lainnya" },
+  ];
+  const fileMatchesType = (mime: string | null) => {
+    const m = (mime ?? "").toLowerCase();
+    switch (typeFilter) {
+      case "image": return m.startsWith("image/");
+      case "video": return m.startsWith("video/");
+      case "pdf": return m === "application/pdf";
+      case "doc": return m.includes("word") || m.includes("document") || m.startsWith("text/") || m === "application/msword";
+      case "sheet": return m.includes("sheet") || m.includes("excel") || m.includes("csv");
+      case "other": return !(m.startsWith("image/") || m.startsWith("video/") || m === "application/pdf" || m.includes("word") || m.includes("document") || m.startsWith("text/") || m.includes("sheet") || m.includes("excel") || m.includes("csv"));
+      default: return true; // "" (Semua)
+    }
+  };
+  const { visFolders, visFiles } = useMemo(() => {
+    const dir = sortDir === "asc" ? 1 : -1;
+    const cmp = (a: any, b: any) => {
+      if (sortBy === "size") return (Number(a.size_bytes || 0) - Number(b.size_bytes || 0)) * dir;
+      if (sortBy === "date") return (new Date(a.created_at || 0).getTime() - new Date(b.created_at || 0).getTime()) * dir;
+      return (a.name || "").localeCompare(b.name || "", "id", { numeric: true }) * dir;
+    };
+    const vf = (typeFilter && typeFilter !== "folder") ? [] : [...folders].sort(cmp);
+    const vx = (typeFilter === "folder") ? [] : [...files].filter((f) => fileMatchesType(f.mime_type)).sort(cmp);
+    return { visFolders: vf, visFiles: vx };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [folders, files, typeFilter, sortBy, sortDir]);
 
   // ── Navigasi beranda <-> drive ─────────────────────────────────────────────
   const enterDrive = (ownerId: string) => { setViewOwnerId(ownerId); setCurrentFolderId(null); setEntered(true); };
@@ -973,7 +1015,7 @@ export default function DriveClient() {
                 )}
               </div>
 
-              {/* Storage bar */}
+                            {/* Storage bar */}
               {quota && (
                 <div className="bg-gradient-to-r from-white to-indigo-50/40 rounded-2xl p-4 shadow-sm border border-slate-200/80">
                   <div className="flex items-center justify-between mb-2">
@@ -999,6 +1041,55 @@ export default function DriveClient() {
                       ⚠️ Penyimpanan hampir penuh ({quota.percent}% terpakai). Hapus file lama atau minta admin menambah kuota.
                     </p>
                   )}
+                </div>
+              )}
+
+              {/* Toolbar: filter jenis + urutkan + tampilan (ala Google Drive) */}
+              {!loading && !locked && (folders.length > 0 || files.length > 0) && (
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <div className="relative">
+                      <button onClick={() => setTypeMenuOpen((v) => !v)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-sm font-medium transition ${typeFilter ? "bg-indigo-50 border-indigo-200 text-indigo-700" : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"}`}>
+                        {typeFilter ? (TYPE_OPTIONS.find((t) => t.id === typeFilter)?.label ?? "Jenis") : "Jenis"}
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9l6 6 6-6" /></svg>
+                      </button>
+                      {typeMenuOpen && (
+                        <>
+                          <div className="fixed inset-0 z-10" onClick={() => setTypeMenuOpen(false)} />
+                          <div className="absolute left-0 top-full mt-1 z-20 w-44 bg-white rounded-xl shadow-lg border border-slate-100 py-1 overflow-hidden">
+                            {TYPE_OPTIONS.map((t) => (
+                              <button key={t.id} onClick={() => { setTypeFilter(t.id); setTypeMenuOpen(false); }}
+                                className={`w-full text-left px-3 py-2 text-sm hover:bg-indigo-50 ${typeFilter === t.id ? "text-indigo-700 font-semibold bg-indigo-50/50" : "text-slate-700"}`}>
+                                {t.label}
+                              </button>
+                            ))}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                    <select value={sortBy} onChange={(e) => setSortBy(e.target.value as "name" | "date" | "size")}
+                      className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-sm text-slate-700 outline-none hover:bg-slate-50 cursor-pointer">
+                      <option value="name">Nama</option>
+                      <option value="date">Tanggal</option>
+                      <option value="size">Ukuran</option>
+                    </select>
+                    <button onClick={() => setSortDir((d) => (d === "asc" ? "desc" : "asc"))} title={sortDir === "asc" ? "Urutan naik" : "Urutan turun"}
+                      className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={sortDir === "asc" ? "" : "rotate-180"}><path d="M12 19V5M5 12l7-7 7 7" /></svg>
+                    </button>
+                    {typeFilter && (
+                      <button onClick={() => setTypeFilter("")} className="px-2 py-1 text-xs font-semibold text-indigo-600 hover:underline">Hapus filter</button>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1 bg-slate-100/80 p-1 rounded-lg flex-shrink-0">
+                    <button onClick={() => setDriveViewMode("list")} title="Tampilan daftar" aria-label="Tampilan daftar" className={`p-1.5 rounded-md transition ${driveViewMode === "list" ? "bg-white text-indigo-700 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}>
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="8" y1="6" x2="21" y2="6" /><line x1="8" y1="12" x2="21" y2="12" /><line x1="8" y1="18" x2="21" y2="18" /><line x1="3" y1="6" x2="3.01" y2="6" /><line x1="3" y1="12" x2="3.01" y2="12" /><line x1="3" y1="18" x2="3.01" y2="18" /></svg>
+                    </button>
+                    <button onClick={() => setDriveViewMode("grid")} title="Tampilan grid" aria-label="Tampilan grid" className={`p-1.5 rounded-md transition ${driveViewMode === "grid" ? "bg-white text-indigo-700 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}>
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /></svg>
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -1028,7 +1119,7 @@ export default function DriveClient() {
                 </div>
               )}
 
-              {/* Grid */}
+              {/* Grid / List */}
               <div className="bg-white rounded-2xl shadow-sm border border-slate-200/80 min-h-[240px]">
                 {loading ? (
                   <div className="p-10 text-center text-sm text-slate-500">Memuat…</div>
@@ -1052,20 +1143,23 @@ export default function DriveClient() {
                     <p className="text-sm text-slate-700 font-semibold">Folder ini masih kosong</p>
                     {isOwnDrive && <p className="text-xs text-slate-400 mt-1.5">Upload file atau buat folder baru untuk mulai mengelola dokumen.</p>}
                   </div>
-                ) : (
-                  <div className="p-3 sm:p-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3">
-                    {folders.map((f) => (
-                      <div key={f.id} className="relative group border border-slate-200/70 rounded-xl p-3 hover:border-indigo-300 hover:bg-gradient-to-br hover:from-indigo-50/50 hover:to-white hover:shadow-md hover:shadow-indigo-500/5 transition-all duration-200">
-                        <button onClick={() => openFolder(f)} className="w-full flex items-center gap-2.5 text-left">
-                          <span className="w-10 h-10 rounded-lg bg-gradient-to-br from-indigo-50 to-indigo-100/80 flex items-center justify-center flex-shrink-0 group-hover:scale-105 transition-transform duration-200">
-                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#6366f1" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
+                ) : visFolders.length === 0 && visFiles.length === 0 ? (
+                  <div className="p-10 sm:p-14 text-center">
+                    <p className="text-sm text-slate-600 font-semibold">Tidak ada item yang cocok dengan filter.</p>
+                    <button onClick={() => setTypeFilter("")} className="mt-2 text-xs font-semibold text-indigo-600 hover:underline">Hapus filter</button>
+                  </div>
+                ) : driveViewMode === "list" ? (
+                  <div className="divide-y divide-slate-100">
+                    {visFolders.map((f) => (
+                      <div key={f.id} className="relative group flex items-center gap-3 px-3 sm:px-4 py-2.5 hover:bg-slate-50/70 transition-colors">
+                        <button onClick={() => openFolder(f)} className="flex items-center gap-3 flex-1 min-w-0 text-left">
+                          <span className="w-9 h-9 rounded-lg bg-gradient-to-br from-indigo-50 to-indigo-100/80 flex items-center justify-center flex-shrink-0">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#6366f1" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
                           </span>
-                          <span className="min-w-0 flex-1">
-                            <span className="block text-sm font-semibold text-slate-800 truncate">{f.name}</span>
-                            <span className="flex items-center gap-1 mt-0.5">
-                              {f.is_public && <span className="text-[9px] uppercase font-bold text-emerald-600 bg-emerald-50 px-1 rounded">Publik</span>}
-                              {f.has_pin && <span className="text-[9px] uppercase font-bold text-amber-600 bg-amber-50 px-1 rounded">PIN</span>}
-                            </span>
+                          <span className="min-w-0 flex-1 flex items-center gap-2">
+                            <span className="text-sm font-medium text-slate-800 truncate">{f.name}</span>
+                            {f.is_public && <span className="text-[9px] uppercase font-bold text-emerald-600 bg-emerald-50 px-1 rounded flex-shrink-0">Publik</span>}
+                            {f.has_pin && <span className="text-[9px] uppercase font-bold text-amber-600 bg-amber-50 px-1 rounded flex-shrink-0">PIN</span>}
                           </span>
                         </button>
                         <ItemMenu
@@ -1087,16 +1181,12 @@ export default function DriveClient() {
                         />
                       </div>
                     ))}
-                    {files.map((f) => (
-                      <div key={f.id} className="relative group border border-slate-200/70 rounded-xl p-3 hover:border-indigo-300 hover:bg-gradient-to-br hover:from-indigo-50/50 hover:to-white hover:shadow-md hover:shadow-indigo-500/5 transition-all duration-200">
-                        <button onClick={() => openFile(f)} className="w-full flex items-center gap-2.5 text-left">
-                          <span className="w-10 h-10 rounded-lg bg-slate-50 flex items-center justify-center flex-shrink-0 group-hover:scale-105 transition-transform duration-200">
-                            <FileIcon mime={f.mime_type} />
-                          </span>
-                          <span className="min-w-0 flex-1">
-                            <span className="block text-sm font-medium text-slate-800 truncate">{f.name}</span>
-                            <span className="block text-[11px] text-slate-400 mt-0.5">{formatBytes(Number(f.size_bytes))}</span>
-                          </span>
+                    {visFiles.map((f) => (
+                      <div key={f.id} className="relative group flex items-center gap-3 px-3 sm:px-4 py-2.5 hover:bg-slate-50/70 transition-colors">
+                        <button onClick={() => openFile(f)} className="flex items-center gap-3 flex-1 min-w-0 text-left">
+                          <span className="w-9 h-9 rounded-lg bg-slate-50 flex items-center justify-center flex-shrink-0"><FileIcon mime={f.mime_type} /></span>
+                          <span className="text-sm font-medium text-slate-800 truncate flex-1 min-w-0">{f.name}</span>
+                          <span className="text-[11px] text-slate-400 flex-shrink-0 hidden sm:block">{formatBytes(Number(f.size_bytes))}</span>
                         </button>
                         <ItemMenu
                           open={openMenuId === `x-${f.id}`}
@@ -1114,13 +1204,95 @@ export default function DriveClient() {
                       </div>
                     ))}
                   </div>
+                ) : (
+                  <div className="p-3 sm:p-4 space-y-5">
+                    {visFolders.length > 0 && (
+                      <section>
+                        <div className="flex items-center gap-2.5 mb-3">
+                          <span className="w-1 h-5 bg-gradient-to-b from-indigo-500 to-violet-500 rounded-full" />
+                          <p className="text-sm font-bold text-slate-800">Folder</p>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3">
+                          {visFolders.map((f) => (
+                            <div key={f.id} className="relative group border border-slate-200/70 rounded-xl p-3 hover:border-indigo-300 hover:bg-gradient-to-br hover:from-indigo-50/50 hover:to-white hover:shadow-md hover:shadow-indigo-500/5 transition-all duration-200">
+                              <button onClick={() => openFolder(f)} className="w-full flex items-center gap-2.5 text-left">
+                                <span className="w-10 h-10 rounded-lg bg-gradient-to-br from-indigo-50 to-indigo-100/80 flex items-center justify-center flex-shrink-0 group-hover:scale-105 transition-transform duration-200">
+                                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#6366f1" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
+                                </span>
+                                <span className="min-w-0 flex-1">
+                                  <span className="block text-sm font-semibold text-slate-800 truncate">{f.name}</span>
+                                  <span className="flex items-center gap-1 mt-0.5">
+                                    {f.is_public && <span className="text-[9px] uppercase font-bold text-emerald-600 bg-emerald-50 px-1 rounded">Publik</span>}
+                                    {f.has_pin && <span className="text-[9px] uppercase font-bold text-amber-600 bg-amber-50 px-1 rounded">PIN</span>}
+                                  </span>
+                                </span>
+                              </button>
+                              <ItemMenu
+                                open={openMenuId === `f-${f.id}`}
+                                onToggle={() => setOpenMenuId(openMenuId === `f-${f.id}` ? null : `f-${f.id}`)}
+                                items={[
+                                  { label: "Buka", onClick: () => openFolder(f) },
+                                  ...(canEdit ? [{ label: "Ganti nama", onClick: () => renameItem("folder", f.id, f.name) }] : []),
+                                  ...(canManage ? [
+                                    { label: f.is_public ? "Jadikan Privat" : "Jadikan Publik", onClick: () => togglePublic(f) },
+                                    f.has_pin
+                                      ? { label: "Lepas PIN", onClick: () => removePin(f) }
+                                      : { label: "Kunci dengan PIN", onClick: () => setPinModal({ folderId: f.id, mode: "set", name: f.name }) },
+                                    { label: "Bagikan", onClick: () => setShareItem({ type: "folder", id: f.id, name: f.name }) },
+                                    { label: "Salin link", onClick: () => copyLink("folder", f.id) },
+                                  ] : []),
+                                  ...(canEdit ? [{ label: "Hapus", danger: true, onClick: () => deleteItem("folder", f.id, f.name) }] : []),
+                                ]}
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      </section>
+                    )}
+
+                    {visFiles.length > 0 && (
+                      <section>
+                        <div className="flex items-center gap-2.5 mb-3">
+                          <span className="w-1 h-5 bg-gradient-to-b from-indigo-500 to-violet-500 rounded-full" />
+                          <p className="text-sm font-bold text-slate-800">File</p>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-3">
+                          {visFiles.map((f) => (
+                            <div key={f.id} className="relative group bg-white border border-slate-200/70 rounded-xl hover:border-indigo-300 hover:shadow-md hover:shadow-indigo-500/10 transition-all duration-200">
+                              <div className="flex items-center gap-2 px-2.5 py-2 pr-9 border-b border-slate-100">
+                                <span className="flex-shrink-0"><FileIcon mime={f.mime_type} size={16} /></span>
+                                <span className="min-w-0 flex-1">
+                                  <span className="block text-sm font-medium text-slate-800 truncate">{f.name}</span>
+                                  <span className="block text-[11px] text-slate-400">{formatBytes(Number(f.size_bytes))}</span>
+                                </span>
+                              </div>
+                              <button onClick={() => openFile(f)} title={f.name} className="relative block w-full aspect-[4/3] bg-slate-50 overflow-hidden rounded-b-xl">
+                                <FileThumb file={f} />
+                              </button>
+                              <ItemMenu
+                                open={openMenuId === `x-${f.id}`}
+                                onToggle={() => setOpenMenuId(openMenuId === `x-${f.id}` ? null : `x-${f.id}`)}
+                                items={[
+                                  { label: "Buka / Unduh", onClick: () => openFile(f) },
+                                  ...(canEdit ? [{ label: "Ganti nama", onClick: () => renameItem("file", f.id, f.name) }] : []),
+                                  ...(canManage ? [
+                                    { label: "Bagikan", onClick: () => setShareItem({ type: "file", id: f.id, name: f.name }) },
+                                    { label: "Salin link", onClick: () => copyLink("file", f.id) },
+                                  ] : []),
+                                  ...(canEdit ? [{ label: "Hapus", danger: true, onClick: () => deleteItem("file", f.id, f.name) }] : []),
+                                ]}
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      </section>
+                    )}
+                  </div>
                 )}
               </div>
             </>
           )}
         </div>
-
-        {/* MODALS */}
         {prompt && <PromptModal {...prompt} onClose={() => setPrompt(null)} />}
         {pinModal && <PinModal {...pinModal} onClose={() => setPinModal(null)} onDone={() => { setPinModal(null); loadList(); }} />}
         {shareItem && <ShareModal item={shareItem} onClose={() => setShareItem(null)} />}
@@ -1138,12 +1310,60 @@ export default function DriveClient() {
 }
 
 // ── Ikon file sederhana per MIME ──────────────────────────────────────────────
-function FileIcon({ mime }: { mime: string | null }) {
+function FileIcon({ mime, size = 20 }: { mime: string | null; size?: number }) {
   const color = mime?.startsWith("image/") ? "#10b981" : mime?.startsWith("video/") ? "#8b5cf6" : mime === "application/pdf" ? "#ef4444" : "#64748b";
   return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
       <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6" />
     </svg>
+  );
+}
+// ── Thumbnail preview file (gambar tampil preview asli, lazy-load) ─────────────
+function FileThumb({ file }: { file: DriveFile }) {
+  const isImage = (file.mime_type ?? "").startsWith("image/");
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [visible, setVisible] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  // Lazy: cuma fetch kalau kartunya mendekati layar (hemat request API)
+  useEffect(() => {
+    if (!isImage || visible) return;
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === "undefined") { setVisible(true); return; }
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) { setVisible(true); io.disconnect(); }
+    }, { rootMargin: "300px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [isImage, visible]);
+
+  // Ambil signed URL via endpoint yang SUDAH ada (/api/drive/files/:id)
+  useEffect(() => {
+    if (!isImage || !visible || url || failed) return;
+    let alive = true;
+    (async () => {
+      try {
+        const r = await fetch(`/api/drive/files/${file.id}`, { cache: "no-store" });
+        const j = await r.json();
+        if (!alive) return;
+        if (j.success && j.url) setUrl(j.url); else setFailed(true);
+      } catch { if (alive) setFailed(true); }
+    })();
+    return () => { alive = false; };
+  }, [isImage, visible, url, failed, file.id]);
+
+  return (
+    <div ref={ref} className="absolute inset-0 flex items-center justify-center">
+      {isImage && url && !failed ? (
+        <img src={url} alt={file.name} onError={() => setFailed(true)}
+          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+      ) : isImage && !failed ? (
+        <div className="w-6 h-6 border-2 border-slate-300 border-t-transparent rounded-full animate-spin" />
+      ) : (
+        <FileIcon mime={file.mime_type} size={44} />
+      )}
+    </div>
   );
 }
 
