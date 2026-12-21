@@ -19,6 +19,7 @@ interface AwarenessRow {
   jangkauan: number;
   foto_bukti_url: string | null;
   tanggal: string;
+  tanggal_selesai?: string | null;
   merk?: string | null;
   source?: string | null;
   created_by_name?: string | null;
@@ -52,6 +53,12 @@ function fmtTanggalShort(dateStr: string): string {
   return new Date(y, m - 1, d).toLocaleDateString("id-ID", {
     day: "2-digit", month: "2-digit", year: "2-digit",
   });
+}
+
+// Tampilkan rentang kalau tanggal_selesai ada & beda dari tanggal mulai.
+function fmtTanggalCell(from: string, to?: string | null): string {
+  if (to && to !== from) return `${fmtTanggalShort(from)} – ${fmtTanggalShort(to)}`;
+  return fmtTanggalShort(from);
 }
 
 // Label periode — format sama dengan Laporan Barang ("1 Des 2026 — 17 Des 2026").
@@ -386,7 +393,7 @@ export default function AwarenessReport() {
                             <span className="inline-flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full bg-violet-50 text-violet-600 border border-violet-100">
                               {row.account?.platform?.name ?? "—"}
                             </span>
-                            <span className="text-[10px] font-mono text-gray-400">{fmtTanggalShort(row.tanggal)}</span>
+                            <span className="text-[10px] font-mono text-gray-400">{fmtTanggalCell(row.tanggal, row.tanggal_selesai)}</span>
                           </div>
                         </div>
                         <div className="flex items-center justify-between gap-3">
@@ -476,7 +483,7 @@ export default function AwarenessReport() {
                               <span className="text-[11px] font-semibold text-gray-400">{idx + 1}</span>
                             </td>
                             <td className="px-3.5 py-3 whitespace-nowrap">
-                              <span className="text-[11px] font-semibold text-gray-600">{fmtTanggalShort(row.tanggal)}</span>
+                              <span className="text-[11px] font-semibold text-gray-600">{fmtTanggalCell(row.tanggal, row.tanggal_selesai)}</span>
                             </td>
                             <td className="px-3.5 py-3 whitespace-nowrap">
                               <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-50 text-violet-600 border border-violet-100">
