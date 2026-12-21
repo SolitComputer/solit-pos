@@ -38,6 +38,7 @@ async function getHandler(req: NextRequest, _ctx: any, user: AuthUser) {
           jangkauan,
           foto_bukti_url,
           tanggal,
+          tanggal_selesai,
           merk,
           source,
           created_by,
@@ -123,6 +124,9 @@ async function postHandler(req: NextRequest, _ctx: any, user: AuthUser) {
     const body = await req.json();
     const account_id = String(body.account_id ?? "").trim();
        const tanggal = String(body.tanggal ?? "").trim();
+    const tanggal_selesai = body.tanggal_selesai
+      ? String(body.tanggal_selesai).trim()
+      : null;
 
     // Support both single url (legacy) and array of urls
     let foto_bukti_url: string | null = null;
@@ -143,6 +147,20 @@ async function postHandler(req: NextRequest, _ctx: any, user: AuthUser) {
         { success: false, message: "Tanggal tidak valid (format YYYY-MM-DD)" },
         { status: 400 }
       );
+    }
+    if (tanggal_selesai) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggal_selesai)) {
+        return NextResponse.json(
+          { success: false, message: "Tanggal akhir tidak valid (format YYYY-MM-DD)" },
+          { status: 400 }
+        );
+      }
+      if (tanggal_selesai < tanggal) {
+        return NextResponse.json(
+          { success: false, message: "Tanggal akhir tidak boleh sebelum tanggal mulai" },
+          { status: 400 }
+        );
+      }
     }
       // Req 5: jangkauan per-merk → 1 baris per merk. Fallback: single (tanpa merk / legacy / auto-Drive).
     type Row = { merk: string | null; jangkauan: number };
@@ -181,6 +199,7 @@ async function postHandler(req: NextRequest, _ctx: any, user: AuthUser) {
       jangkauan: r.jangkauan,
       foto_bukti_url,
       tanggal,
+      tanggal_selesai,
       merk: r.merk,
       created_by: user.id,
     }));

@@ -209,6 +209,8 @@ export default function AwarenessFormModal({
   const [accountId, setAccountId] = useState("");
   const [jangkauan, setJangkauan] = useState(0);
   const [tanggal, setTanggal] = useState(getYesterday());
+  const [dateMode, setDateMode] = useState<"single" | "range">("single");
+  const [tanggalSelesai, setTanggalSelesai] = useState("");
    const [merks, setMerks] = useState<string[]>([]);
    const [merkList, setMerkList] = useState<string[]>([]);
   const [merkJangkauan, setMerkJangkauan] = useState<Record<string, number>>({});
@@ -309,6 +311,10 @@ export default function AwarenessFormModal({
     if (!accountId) return setError("Pilih toko, platform, dan akun dulu");
     if (jangkauan < 0) return setError("Jangkauan harus >= 0");
     if (fotoFiles.length === 0) return setError("Minimal 1 foto bukti wajib diupload");
+    if (dateMode === "range") {
+      if (!tanggalSelesai) return setError("Pilih tanggal akhir, atau ganti ke mode 1 tanggal");
+      if (tanggalSelesai < tanggal) return setError("Tanggal akhir tidak boleh sebelum tanggal mulai");
+    }
 
     try {
       setLoading(true);
@@ -326,6 +332,7 @@ export default function AwarenessFormModal({
         account_id: accountId,
         foto_bukti_urls: urls,
         tanggal,
+        tanggal_selesai: dateMode === "range" ? tanggalSelesai : null,
       };
       if (merks.length > 0) {
         // 1 baris per merk + jangkauan masing-masing
@@ -423,13 +430,62 @@ export default function AwarenessFormModal({
 
           <div>
             <label className="block text-xs font-semibold text-gray-700 mb-1.5">Tanggal</label>
-            <input
-              type="date"
-              value={tanggal}
-              onChange={(e) => setTanggal(e.target.value)}
-              className="w-full h-10 px-3 text-sm bg-gray-50 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-violet-500/20 focus:bg-white"
-            />
-            <p className="mt-1 text-[11px] text-gray-400">Default: kemarin — bisa diubah sesuai kebutuhan</p>
+
+            {/* Toggle: 1 Tanggal / Rentang Tanggal */}
+            <div className="inline-flex p-0.5 bg-gray-100 rounded-xl mb-2">
+              <button
+                type="button"
+                onClick={() => setDateMode("single")}
+                className={`px-3 h-8 text-xs font-semibold rounded-lg transition-colors ${dateMode === "single" ? "bg-white text-violet-700 shadow-sm" : "text-gray-500 hover:text-gray-700"}`}
+              >
+                1 Tanggal
+              </button>
+              <button
+                type="button"
+                onClick={() => setDateMode("range")}
+                className={`px-3 h-8 text-xs font-semibold rounded-lg transition-colors ${dateMode === "range" ? "bg-white text-violet-700 shadow-sm" : "text-gray-500 hover:text-gray-700"}`}
+              >
+                Rentang Tanggal
+              </button>
+            </div>
+
+            {dateMode === "single" ? (
+              <input
+                type="date"
+                value={tanggal}
+                onChange={(e) => setTanggal(e.target.value)}
+                className="w-full h-10 px-3 text-sm bg-gray-50 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-violet-500/20 focus:bg-white"
+              />
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <span className="block text-[10px] text-gray-400 mb-1">Dari tanggal</span>
+                  <input
+                    type="date"
+                    value={tanggal}
+                    max={tanggalSelesai || undefined}
+                    onChange={(e) => setTanggal(e.target.value)}
+                    className="w-full h-10 px-3 text-sm bg-gray-50 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-violet-500/20 focus:bg-white"
+                  />
+                </div>
+                <div>
+                  <span className="block text-[10px] text-gray-400 mb-1">Sampai tanggal</span>
+                  <input
+                    type="date"
+                    value={tanggalSelesai}
+                    min={tanggal || undefined}
+                    onChange={(e) => setTanggalSelesai(e.target.value)}
+                    className="w-full h-10 px-3 text-sm bg-gray-50 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-violet-500/20 focus:bg-white"
+                  />
+                </div>
+              </div>
+            )}
+
+            <p className="mt-1 text-[11px] text-gray-400">
+              {dateMode === "single"
+                ? "Default: kemarin — bisa diubah sesuai kebutuhan"
+                : "Tetap tersimpan sebagai 1 data dengan periode tanggal (mis. 7–8 Des)"}
+            </p>
           </div>
 
           <div>
