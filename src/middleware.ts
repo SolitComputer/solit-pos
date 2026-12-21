@@ -355,6 +355,29 @@ export async function middleware(request: NextRequest) {
 
   // ── Public routes ──────────────────────────────────────────────────────────
   if (PUBLIC_ROUTES.includes(pathname)) {
+    // ✅ FIX redirect-loop (dashboard → login?reason=session_expired → face-verify → ...):
+    // Saat user dilempar ke /login karena sesinya baru di-expire (auto-logout
+    // 03:00) atau di-force-logout, cookie `token` basi kadang MASIH kebawa di
+    // request ini (stale / ke-cache service worker). Tanpa guard ini, blok
+    // auto-forward di bawah menganggap user "masih login" lalu melempar balik ke
+    // /face-verify → /dashboard → auto-logout lagi → MUTER. Jadi: kalau ada
+    // ?reason logout, PAKSA tampilkan form login + hapus ulang token basinya.
+    const hasLogoutReason =
+      url.searchParams.get("reason") === "session_expired" ||
+      url.searchParams.get("reason") === "force_logout";
+    if (pathname === "/login" && hasLogoutReason) {
+      const res = forward();
+      for (const name of SESSION_COOKIES) {
+        res.cookies.set(name, "", {
+          httpOnly: true,
+          secure: process.env.NODE_ENV === "production",
+          sameSite: "lax",
+          path: "/",
+          maxAge: 0,
+        });
+      }
+      return res;
+    }
     if (token && pathname === "/login") {
       const user = await verifyToken(token);
       if (user) {
