@@ -55,6 +55,7 @@ const canAdminReturn = hasAnyRole(userRoles, ITEM_LOAN_ADMIN_RETURN_ROLES);
     const [snOpen, setSnOpen] = useState(false);
     const [cart, setCart] = useState<SnResult[]>([]);
     const [notes, setNotes] = useState("");
+    const notesFilled = notes.trim().length > 0;
     const [category, setCategory] = useState<"KEBUTUHAN" | "PESANAN">("KEBUTUHAN");
     const [submitting, setSubmitting] = useState(false);
     const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -216,6 +217,7 @@ const canAdminReturn = hasAnyRole(userRoles, ITEM_LOAN_ADMIN_RETURN_ROLES);
 
     const submit = async () => {
         if (cart.length === 0) { toast.error("Pilih barang & SN dulu"); return; }
+        if (!notesFilled) { toast.error("Keterangan wajib diisi"); return; }
         setSubmitting(true);
         try {
             const batchId = crypto.randomUUID();
@@ -526,13 +528,18 @@ const canAdminReturn = hasAnyRole(userRoles, ITEM_LOAN_ADMIN_RETURN_ROLES);
                             </div>
                         </div>
                         <div>
-                            <label className="block text-[11px] font-semibold text-zinc-500 uppercase tracking-widest mb-1.5">Keterangan</label>
-                            <textarea rows={2} value={notes} onChange={e => setNotes(e.target.value)}
-                                placeholder="Tujuan pinjam, estimasi dikembalikan, dll"
-                                className="w-full border border-zinc-200 rounded-xl px-3 py-2.5 text-sm bg-zinc-50 focus:outline-none focus:ring-2 focus:ring-zinc-900/10 resize-none" />
+                            <label htmlFor="loan-notes" className="block text-[11px] font-semibold text-zinc-500 uppercase tracking-widest mb-1.5">
+                                Keterangan <span className="text-rose-500">*</span>
+                            </label>
+                            <textarea id="loan-notes" required rows={2} value={notes} onChange={e => setNotes(e.target.value)}
+                                placeholder="Wajib diisi: tujuan pinjam, estimasi dikembalikan, dll"
+                                className={`w-full border rounded-xl px-3 py-2.5 text-sm bg-zinc-50 focus:outline-none focus:ring-2 focus:ring-zinc-900/10 resize-none ${cart.length > 0 && !notesFilled ? "border-rose-300" : "border-zinc-200"}`} />
+                            {cart.length > 0 && !notesFilled && (
+                                <p className="mt-1 text-[11px] text-rose-500">Isi keterangan dulu untuk mengajukan pinjaman</p>
+                            )}
                         </div>
                         <div className="flex justify-end">
-                            <button onClick={submit} disabled={submitting || cart.length === 0}
+                            <button onClick={submit} disabled={submitting || cart.length === 0 || !notesFilled}
                                 className="h-10 px-5 rounded-xl text-sm font-semibold text-white bg-gradient-to-r from-zinc-800 to-zinc-900 hover:from-zinc-900 hover:to-black transition disabled:opacity-50 flex items-center gap-2">
                                 {submitting && <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />}
                                 Ajukan Pinjaman{cart.length > 0 ? ` (${cart.length})` : ""}

@@ -71,6 +71,9 @@ async function postHandler(req: NextRequest, _ctx: unknown, user: AuthUser) {
     }
     if (!item_name) return NextResponse.json({ success: false, message: "Nama barang kosong" }, { status: 400 });
 
+    const cleanNotes = typeof notes === "string" ? notes.trim() : "";
+    if (!cleanNotes) return NextResponse.json({ success: false, message: "Keterangan wajib diisi" }, { status: 400 });
+
     if (unit_id) {
       const { data: existing } = await supabaseAdmin
         .from("item_loans")
@@ -100,7 +103,7 @@ async function postHandler(req: NextRequest, _ctx: unknown, user: AuthUser) {
         batch_id: batch_id || null,
         borrower_id: user.id,
         borrower_name: user.name,
-        notes: notes || null,
+        notes: cleanNotes,
         category: category === "PESANAN" ? "PESANAN" : "KEBUTUHAN",
         status: "PENDING",
       })
