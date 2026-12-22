@@ -137,7 +137,7 @@ async function reopenMsjGroups(groupIds: string[]) {
 // LANGSUNG dari serial_number di transaction_items, lalu status pending apa pun
 // (termasuk KELUAR) dikembalikan ke BELUM_SIAP. Unit MSJ (msj_group_id terisi)
 // dilewati — sudah diurus restoreMsjAccessoryUnits().
-const ACCESSORY_PENDING_STATUSES = ["PACKING", "RESERVED", "HELD", "PENDING", "KELUAR", "SOLD", "TERJUAL"] as const;
+const ACCESSORY_PENDING_STATUSES = ["PACKING", "RESERVED", "HELD", "PENDING", "KELUAR", "SOLD", "TERJUAL", "BELUM_SIAP"] as const;
 
 async function restoreStuckAccessoryUnits(invoice: string) {
   const { data: accItems } = await supabase
