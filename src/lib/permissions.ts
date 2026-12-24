@@ -519,6 +519,8 @@ export const CC_REPORT_ROLES: UserRole[] = [
 ];
 export const CC_REPORT_MANAGE_ROLES: UserRole[] = [
   ...FULL_ACCESS, "ACCOUNTING", "KEPALA_MARKETING",
+  // ⬅️ 2026-12-24: KEPALA_CC & KONTEN boleh "Batalkan Konten" di CCReportModal
+  "KEPALA_CC", "KONTEN",
 ];
 
 // ── Hapus Laporan CC (tombol ikon tong sampah) ───────────────────────────────

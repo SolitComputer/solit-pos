@@ -8,7 +8,7 @@ import {
   CC_STATUS_META, CC_BRANDS, BRAND_META, BRAND_TABS, DEFAULT_BRAND,
   CC_CONTENT_TYPES, DEFAULT_CONTENT_TYPE,
   computeStatus, fmtDateTime,
-} from "@/lib/ccReports";import { hasAnyRole, CC_REPORT_MANAGE_ROLES, CC_REPORT_DELETE_ROLES } from "@/lib/permissions";
+} from "@/lib/ccReports"; import { hasAnyRole, CC_REPORT_MANAGE_ROLES, CC_REPORT_DELETE_ROLES } from "@/lib/permissions";
 import type { UserRole } from "@/lib/auth";
 import CCReportModal from "@/components/cc/CCReportModal";
 import MerkSelect from "@/components/cc/MerkSelect";
@@ -144,7 +144,7 @@ export default function CCLaporanPage() {
       const res = await fetch("/api/cc-reports", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-               body: JSON.stringify({ title: t, brands: newBrands, content_type: newType, posting_merk: newMerk || null }),
+        body: JSON.stringify({ title: t, brands: newBrands, content_type: newType, posting_merk: newMerk || null }),
       });
       const json = await res.json();
       if (json.success) {
@@ -252,7 +252,7 @@ export default function CCLaporanPage() {
                 <label className="text-[11px] font-bold uppercase tracking-widest text-gray-400">
                   Merk Laptop
                 </label>
-                             <div className="mt-2">
+                <div className="mt-2">
                   <MerkSelect
                     value={newMerk}
                     options={merkOptions}
@@ -398,7 +398,7 @@ export default function CCLaporanPage() {
                               })}
                             </span>
                           </td>
-                                                  <td className="px-4 py-3.5">
+                          <td className="px-4 py-3.5">
                             {r.content_type?.trim()
                               ? <span className="inline-block rounded-md bg-gray-100 px-2 py-0.5 text-[11px] font-bold text-gray-600 ring-1 ring-gray-200">{r.content_type}</span>
                               : <span className="text-gray-300">—</span>}
@@ -585,9 +585,8 @@ function BrandMultiSelect({
                 className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm transition hover:bg-gray-50"
               >
                 <span
-                  className={`flex h-4 w-4 flex-shrink-0 items-center justify-center rounded border transition ${
-                    checked ? "border-gray-900 bg-gray-900 text-white" : "border-gray-300 bg-white"
-                  }`}
+                  className={`flex h-4 w-4 flex-shrink-0 items-center justify-center rounded border transition ${checked ? "border-gray-900 bg-gray-900 text-white" : "border-gray-300 bg-white"
+                    }`}
                 >
                   {checked && (
                     <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round">

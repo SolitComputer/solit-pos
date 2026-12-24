@@ -16,6 +16,7 @@ const storage = createClient(
 type Me = { id: string; name: string; roles: string[] };
 type Crumb = { id: string; name: string };
 type AdminUser = { id: string; name: string; role: string; max_bytes: number; used_bytes: number; percent: number };
+type DetailTarget = { scope: "item"; type: "folder" | "file"; folder?: DriveFolder; file?: DriveFile } | { scope: "folder" };
 
 export default function DriveClient() {
   const sp = useSearchParams();
@@ -85,6 +86,7 @@ export default function DriveClient() {
   const [prompt, setPrompt] = useState<{ title: string; label: string; value: string; onSubmit: (v: string) => void } | null>(null);
   const [pinModal, setPinModal] = useState<{ folderId: string; mode: "set" | "verify"; name: string } | null>(null);
   const [shareItem, setShareItem] = useState<{ type: "folder" | "file"; id: string; name: string } | null>(null);
+  const [detail, setDetail] = useState<DetailTarget | null>(null);
   const [quotaModal, setQuotaModal] = useState<{ userId: string; name: string; currentGb: number } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -1081,6 +1083,10 @@ export default function DriveClient() {
                     {typeFilter && (
                       <button onClick={() => setTypeFilter("")} className="px-2 py-1 text-xs font-semibold text-indigo-600 hover:underline">Hapus filter</button>
                     )}
+                    <button onClick={() => setDetail({ scope: "folder" })} title="Aktivitas & detail folder" className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50 transition">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4M12 8h.01" /></svg>
+                      Aktivitas
+                    </button>
                   </div>
                   <div className="flex items-center gap-1 bg-slate-100/80 p-1 rounded-lg flex-shrink-0">
                     <button onClick={() => setDriveViewMode("list")} title="Tampilan daftar" aria-label="Tampilan daftar" className={`p-1.5 rounded-md transition ${driveViewMode === "list" ? "bg-white text-indigo-700 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}>
@@ -1232,6 +1238,7 @@ export default function DriveClient() {
                                 onToggle={() => setOpenMenuId(openMenuId === `f-${f.id}` ? null : `f-${f.id}`)}
                                 items={[
                                   { label: "Buka", onClick: () => openFolder(f) },
+                                  { label: "Detail", onClick: () => setDetail({ scope: "item", type: "folder", folder: f }) },
                                   ...(canEdit ? [{ label: "Ganti nama", onClick: () => renameItem("folder", f.id, f.name) }] : []),
                                   ...(canManage ? [
                                     { label: f.is_public ? "Jadikan Privat" : "Jadikan Publik", onClick: () => togglePublic(f) },
@@ -1274,6 +1281,7 @@ export default function DriveClient() {
                                 onToggle={() => setOpenMenuId(openMenuId === `x-${f.id}` ? null : `x-${f.id}`)}
                                 items={[
                                   { label: "Buka / Unduh", onClick: () => openFile(f) },
+                                  { label: "Detail", onClick: () => setDetail({ scope: "item", type: "file", file: f }) },
                                   ...(canEdit ? [{ label: "Ganti nama", onClick: () => renameItem("file", f.id, f.name) }] : []),
                                   ...(canManage ? [
                                     { label: "Bagikan", onClick: () => setShareItem({ type: "file", id: f.id, name: f.name }) },
@@ -1296,6 +1304,19 @@ export default function DriveClient() {
         {prompt && <PromptModal {...prompt} onClose={() => setPrompt(null)} />}
         {pinModal && <PinModal {...pinModal} onClose={() => setPinModal(null)} onDone={() => { setPinModal(null); loadList(); }} />}
         {shareItem && <ShareModal item={shareItem} onClose={() => setShareItem(null)} />}
+        {detail && (
+          <DrivePanel
+            target={detail}
+            ownerName={ownerName}
+            isOwnDrive={isOwnDrive}
+            breadcrumb={breadcrumb}
+            folders={folders}
+            files={files}
+            canManage={canManage}
+            onClose={() => setDetail(null)}
+            onManageAccess={(type, id, name) => { setDetail(null); setShareItem({ type, id, name }); }}
+          />
+        )}
         {quotaModal && <QuotaModal {...quotaModal} onClose={() => setQuotaModal(null)} onSaved={() => { setQuotaModal(null); loadQuota(); loadAdminUsers(); }} />}
         {infoModal && <InfoYoutubeModal {...infoModal} onClose={() => setInfoModal(null)} />}
         {accessDiv && <DivisionAccessModal division={accessDiv} onClose={() => setAccessDiv(null)} />}
@@ -1367,7 +1388,161 @@ function FileThumb({ file }: { file: DriveFile }) {
   );
 }
 
-// ── Tabel folder divisi (Tanggal / Nama Folder / Info / Status approval) ──────
+// ── Format tanggal + jam (buat Detail & Aktivitas) ─────────────────────────────
+function fmtDateTime(iso: string | null | undefined): string {
+  if (!iso) return "-";
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return "-";
+  const bln = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+  return `${d.getDate()} ${bln[d.getMonth()]} ${d.getFullYear()}, ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+function driveTypeLabel(mime: string | null | undefined, isFolder: boolean): string {
+  if (isFolder) return "Folder";
+  const m = (mime ?? "").toLowerCase();
+  if (m.startsWith("image/")) return "Gambar";
+  if (m.startsWith("video/")) return "Video";
+  if (m === "application/pdf") return "PDF";
+  if (m.includes("word") || m.includes("document")) return "Dokumen";
+  if (m.includes("sheet") || m.includes("excel") || m.includes("csv")) return "Spreadsheet";
+  if (m.startsWith("text/")) return "Teks";
+  return "File";
+}
+
+// ── Panel Detail + Aktivitas (ala Google Drive) ────────────────────────────────
+function DrivePanel({ target, ownerName, isOwnDrive, breadcrumb, folders, files, canManage, onClose, onManageAccess }: {
+  target: DetailTarget;
+  ownerName: string;
+  isOwnDrive: boolean;
+  breadcrumb: Crumb[];
+  folders: DriveFolder[];
+  files: DriveFile[];
+  canManage: boolean;
+  onClose: () => void;
+  onManageAccess: (type: "folder" | "file", id: string, name: string) => void;
+}) {
+  const [tab, setTab] = useState<"detail" | "aktivitas">("detail");
+
+  const isFolderScope = target.scope === "folder";
+  const folder = target.scope === "item" ? target.folder : undefined;
+  const file = target.scope === "item" ? target.file : undefined;
+
+  const lokasi = [isOwnDrive ? "Drive Saya" : ownerName, ...breadcrumb.map((c) => c.name)].join(" › ");
+  const title = isFolderScope
+    ? (breadcrumb.length ? breadcrumb[breadcrumb.length - 1].name : (isOwnDrive ? "Drive Saya" : ownerName))
+    : (folder?.name ?? file?.name ?? "-");
+
+  // Aktivitas (derived dari data yang ada)
+  const activity: { icon: "up" | "new" | "edit"; text: string; when: string }[] = [];
+  if (isFolderScope) {
+    const items = [
+      ...folders.map((f) => ({ name: f.name, created: f.created_at, kind: "folder" as const })),
+      ...files.map((f) => ({ name: f.name, created: f.created_at, kind: "file" as const })),
+    ].sort((a, b) => new Date(b.created || 0).getTime() - new Date(a.created || 0).getTime());
+    for (const it of items) {
+      activity.push({
+        icon: it.kind === "folder" ? "new" : "up",
+        text: it.kind === "folder" ? `Folder "${it.name}" dibuat` : `"${it.name}" diupload`,
+        when: fmtDateTime(it.created),
+      });
+    }
+  } else if (folder) {
+    activity.push({ icon: "new", text: `Folder dibuat oleh ${ownerName}`, when: fmtDateTime(folder.created_at) });
+    if (folder.updated_at && folder.updated_at !== folder.created_at)
+      activity.push({ icon: "edit", text: "Terakhir diubah", when: fmtDateTime(folder.updated_at) });
+  } else if (file) {
+    activity.push({ icon: "up", text: `Diupload oleh ${ownerName}`, when: fmtDateTime(file.created_at) });
+    if (file.updated_at && file.updated_at !== file.created_at)
+      activity.push({ icon: "edit", text: "Terakhir diubah", when: fmtDateTime(file.updated_at) });
+  }
+
+  const Row = ({ k, v }: { k: string; v: React.ReactNode }) => (
+    <div className="flex items-start justify-between gap-3 py-2 border-b border-slate-100 last:border-0">
+      <span className="text-xs text-slate-400 flex-shrink-0">{k}</span>
+      <span className="text-xs font-medium text-slate-700 text-right break-words min-w-0">{v}</span>
+    </div>
+  );
+
+  return (
+    <>
+      <div className="fixed inset-0 bg-slate-900/20 z-40" onClick={onClose} />
+      <div className="fixed right-0 top-0 h-full w-full sm:w-96 bg-white z-50 shadow-2xl flex flex-col">
+        <div className="flex items-center gap-3 px-4 py-3 border-b border-slate-100">
+          <span className="w-9 h-9 rounded-lg bg-gradient-to-br from-indigo-50 to-indigo-100/80 flex items-center justify-center flex-shrink-0">
+            {isFolderScope || folder ? (
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#6366f1" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
+            ) : <FileIcon mime={file?.mime_type ?? null} size={18} />}
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-bold text-slate-800 truncate">{title}</p>
+            <p className="text-[11px] text-slate-400">{isFolderScope ? "Aktivitas folder" : driveTypeLabel(file?.mime_type, !!folder)}</p>
+          </div>
+          <button onClick={onClose} className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 flex-shrink-0">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6L6 18M6 6l12 12" /></svg>
+          </button>
+        </div>
+
+        <div className="flex gap-1 px-4 pt-3">
+          <button onClick={() => setTab("detail")} className={`px-3 py-1.5 text-sm font-semibold rounded-lg transition ${tab === "detail" ? "bg-indigo-50 text-indigo-700" : "text-slate-500 hover:text-slate-700"}`}>Detail</button>
+          <button onClick={() => setTab("aktivitas")} className={`px-3 py-1.5 text-sm font-semibold rounded-lg transition ${tab === "aktivitas" ? "bg-indigo-50 text-indigo-700" : "text-slate-500 hover:text-slate-700"}`}>Aktivitas</button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto px-4 py-3">
+          {tab === "detail" ? (
+            <div className="space-y-1">
+              {!isFolderScope ? (
+                <>
+                  <Row k="Jenis" v={driveTypeLabel(file?.mime_type, !!folder)} />
+                  {file && <Row k="Ukuran" v={formatBytes(Number(file.size_bytes))} />}
+                  {folder && <Row k="Status" v={<span className="inline-flex gap-1"><span>{folder.is_public ? "Publik" : "Privat"}</span>{folder.has_pin && <span className="text-amber-600">· PIN</span>}</span>} />}
+                  <Row k="Lokasi" v={lokasi} />
+                  <Row k="Pemilik" v={ownerName} />
+                  <Row k="Dibuat" v={fmtDateTime(folder?.created_at ?? file?.created_at)} />
+                  <Row k="Terakhir diubah" v={fmtDateTime(folder?.updated_at ?? file?.updated_at)} />
+                  {canManage && (
+                    <button onClick={() => onManageAccess(folder ? "folder" : "file", (folder?.id ?? file?.id)!, (folder?.name ?? file?.name)!)}
+                      className="mt-3 w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-sm font-semibold bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" /></svg>
+                      Kelola akses
+                    </button>
+                  )}
+                </>
+              ) : (
+                <>
+                  <Row k="Lokasi" v={lokasi} />
+                  <Row k="Pemilik" v={ownerName} />
+                  <Row k="Isi" v={`${folders.length} folder · ${files.length} file`} />
+                </>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {activity.length === 0 ? (
+                <p className="text-sm text-slate-400 text-center py-8">Belum ada aktivitas.</p>
+              ) : activity.map((a, i) => (
+                <div key={i} className="flex items-start gap-2.5">
+                  <span className={`w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 ${a.icon === "up" ? "bg-emerald-50 text-emerald-600" : a.icon === "new" ? "bg-indigo-50 text-indigo-600" : "bg-amber-50 text-amber-600"}`}>
+                    {a.icon === "up" ? (
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
+                    ) : a.icon === "new" ? (
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14M5 12h14" /></svg>
+                    ) : (
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>
+                    )}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm text-slate-700 break-words">{a.text}</p>
+                    <p className="text-[11px] text-slate-400 mt-0.5">{a.when}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
 // ── Tabel folder/file divisi (Tanggal / Nama / Info / Status) ──────────────────
 function fmtTanggal(iso: string | null | undefined): string {
   if (!iso) return "-";
