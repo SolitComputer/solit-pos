@@ -149,7 +149,7 @@ export default function DriveClient() {
     } catch { /* abaikan */ }
   }, []);
 
-    const loadShared = useCallback(async () => {
+  const loadShared = useCallback(async () => {
     try {
       const r = await fetch("/api/drive/shares/mine", { cache: "no-store" });
       const j = await r.json();
@@ -159,7 +159,7 @@ export default function DriveClient() {
 
   useEffect(() => { if (entered && viewOwnerId) { loadList(); loadQuota(); } }, [entered, viewOwnerId, currentFolderId, loadList, loadQuota]);
   useEffect(() => { if (isAdmin) loadAdminUsers(); }, [isAdmin, loadAdminUsers]);
-    useEffect(() => { if (me) loadShared(); }, [me, loadShared]);
+  useEffect(() => { if (me) loadShared(); }, [me, loadShared]);
   // ── Divisi: daftar kartu + isi folder ──
   const loadDivisions = useCallback(async () => {
     try {
@@ -233,7 +233,7 @@ export default function DriveClient() {
 
   // ── Navigasi beranda <-> drive ─────────────────────────────────────────────
   const enterDrive = (ownerId: string) => { setViewOwnerId(ownerId); setCurrentFolderId(null); setEntered(true); };
-    const openShared = (ownerId: string, folderId: string) => { setViewOwnerId(ownerId); setCurrentFolderId(folderId); setEntered(true); };
+  const openShared = (ownerId: string, folderId: string) => { setViewOwnerId(ownerId); setCurrentFolderId(folderId); setEntered(true); };
   const openSharedFile = async (id: string) => {
     const r = await fetch(`/api/drive/files/${id}`, { cache: "no-store" });
     const j = await r.json();
@@ -785,7 +785,7 @@ export default function DriveClient() {
                   </div>
                 )}
                 <input ref={divFileRef} type="file" multiple hidden onChange={(e) => doDivUpload(e.target.files)} />
-                <input ref={divCamRef} type="file" accept="image/*,video/*" capture="environment" hidden onChange={(e) => doDivUpload(e.target.files)} />
+                <input ref={divCamRef} type="file" accept="image/*,video/*" hidden onChange={(e) => doDivUpload(e.target.files)} />
 
                 <div className="flex items-center gap-1 text-sm flex-wrap bg-slate-50/80 rounded-xl px-3 py-2.5 border border-slate-100">
                   <button onClick={goHomeFromDiv} className="px-2 py-1 rounded-lg text-slate-600 hover:bg-white hover:shadow-sm font-medium transition-all">Beranda</button>
@@ -907,30 +907,30 @@ export default function DriveClient() {
                       <p className="text-xs text-slate-400 mt-1">Folder atau file yang dibagikan rekan ke kamu bakal muncul di sini.</p>
                     </div>
                   ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                    {sharedFolders.map((s) => (
-                      <button key={`sf-${s.id}`} onClick={() => openShared(s.owner_id, s.id)}
-                        className="group flex items-center gap-3.5 bg-white border border-slate-200/80 rounded-2xl p-4 hover:border-emerald-300 hover:shadow-md hover:shadow-emerald-500/10 transition-all duration-200 text-left">
-                        <span className="w-11 h-11 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-500 flex items-center justify-center flex-shrink-0 shadow-sm shadow-emerald-500/30 group-hover:scale-105 transition-transform duration-200">
-                          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-sm font-semibold text-slate-800 truncate group-hover:text-emerald-700 transition-colors">{s.name}</span>
-                          <span className="block text-[11px] text-slate-400 mt-0.5">dari {s.owner_name} · {s.permission === "edit" ? "Bisa edit" : "Bisa lihat"}</span>
-                        </span>
-                      </button>
-                    ))}
-                    {sharedFiles.map((s) => (
-                      <button key={`sx-${s.id}`} onClick={() => openSharedFile(s.id)}
-                        className="group flex items-center gap-3.5 bg-white border border-slate-200/80 rounded-2xl p-4 hover:border-emerald-300 hover:shadow-md hover:shadow-emerald-500/10 transition-all duration-200 text-left">
-                        <span className="w-11 h-11 rounded-xl bg-slate-50 flex items-center justify-center flex-shrink-0"><FileIcon mime={s.mime_type} /></span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-sm font-semibold text-slate-800 truncate">{s.name}</span>
-                          <span className="block text-[11px] text-slate-400 mt-0.5">dari {s.owner_name} · {formatBytes(Number(s.size_bytes))}</span>
-                        </span>
-                      </button>
-                    ))}
-                  </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      {sharedFolders.map((s) => (
+                        <button key={`sf-${s.id}`} onClick={() => openShared(s.owner_id, s.id)}
+                          className="group flex items-center gap-3.5 bg-white border border-slate-200/80 rounded-2xl p-4 hover:border-emerald-300 hover:shadow-md hover:shadow-emerald-500/10 transition-all duration-200 text-left">
+                          <span className="w-11 h-11 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-500 flex items-center justify-center flex-shrink-0 shadow-sm shadow-emerald-500/30 group-hover:scale-105 transition-transform duration-200">
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-sm font-semibold text-slate-800 truncate group-hover:text-emerald-700 transition-colors">{s.name}</span>
+                            <span className="block text-[11px] text-slate-400 mt-0.5">dari {s.owner_name} · {s.permission === "edit" ? "Bisa edit" : "Bisa lihat"}</span>
+                          </span>
+                        </button>
+                      ))}
+                      {sharedFiles.map((s) => (
+                        <button key={`sx-${s.id}`} onClick={() => openSharedFile(s.id)}
+                          className="group flex items-center gap-3.5 bg-white border border-slate-200/80 rounded-2xl p-4 hover:border-emerald-300 hover:shadow-md hover:shadow-emerald-500/10 transition-all duration-200 text-left">
+                          <span className="w-11 h-11 rounded-xl bg-slate-50 flex items-center justify-center flex-shrink-0"><FileIcon mime={s.mime_type} /></span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-sm font-semibold text-slate-800 truncate">{s.name}</span>
+                            <span className="block text-[11px] text-slate-400 mt-0.5">dari {s.owner_name} · {formatBytes(Number(s.size_bytes))}</span>
+                          </span>
+                        </button>
+                      ))}
+                    </div>
                   )}
                 </div>
               )}
@@ -985,7 +985,7 @@ export default function DriveClient() {
                     ))}
                   </div>
                 </div>
-                )}
+              )}
 
               {homeTab === "drive" && !selfCard && !isAdmin && divisions.length === 0 && (
                 <div className="rounded-2xl border border-dashed border-slate-200 bg-white/60 p-8 text-center">
@@ -1015,7 +1015,7 @@ export default function DriveClient() {
                 )}
               </div>
 
-                            {/* Storage bar */}
+              {/* Storage bar */}
               {quota && (
                 <div className="bg-gradient-to-r from-white to-indigo-50/40 rounded-2xl p-4 shadow-sm border border-slate-200/80">
                   <div className="flex items-center justify-between mb-2">
