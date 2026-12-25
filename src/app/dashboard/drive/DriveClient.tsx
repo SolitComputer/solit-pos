@@ -2491,7 +2491,7 @@ function FilePreviewModal({ name, url, mime, onDownload, onClose }: {
           <img src={url} alt={name} onClick={stop} onError={() => setFailed(true)}
             className="max-w-full max-h-full object-contain rounded-lg select-none" />
         ) : isVideo ? (
-          <video src={url} controls autoPlay playsInline onClick={stop} onError={() => setFailed(true)}
+                  <video src={url} controls autoPlay playsInline preload="metadata" onClick={stop} onError={(e) => { console.error("[Drive] video gagal diputar:", e.currentTarget.error?.code, e.currentTarget.error?.message, url); setFailed(true); }}
             className="max-w-full max-h-full rounded-lg bg-black" />
         ) : (
           <iframe src={url} title={name} className="w-full h-full max-w-5xl bg-white rounded-lg" />
