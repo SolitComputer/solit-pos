@@ -49,21 +49,32 @@ export async function GET(request: NextRequest) {
     const canViewAll = roles.some((r) => FUND_REQUEST_FULL_VIEW_ROLES.includes(r));
 
     const supabase = db();
-    let query = supabase
-        .from("fund_requests")
-        .select("*")
-        .order("created_at", { ascending: false });
 
-    // Role di luar Admin/Accounting/Purchasing cuma boleh lihat pengajuan
-    // yang mereka buat sendiri.
-    if (!canViewAll) {
-        query = query.eq("requester_id", userId);
-    }
+    // PostgREST (Supabase) membatasi 1 request maks 1000 baris. Tanpa paging,
+    // hasilnya terpotong diam-diam di 1000 dan total di UI nyangkut.
+    const PAGE_SIZE = 1000;
+    const data: Record<string, unknown>[] = [];
+    for (let from = 0; ; from += PAGE_SIZE) {
+        let query = supabase
+            .from("fund_requests")
+            .select("*")
+            .order("created_at", { ascending: false })
+            // tie-breaker supaya urutan stabil antar halaman (tidak ada baris ke-skip/dobel)
+            .order("id", { ascending: false })
+            .range(from, from + PAGE_SIZE - 1);
 
-    const { data, error } = await query;
+        // Role di luar Admin/Accounting/Purchasing cuma boleh lihat pengajuan
+        // yang mereka buat sendiri.
+        if (!canViewAll) {
+            query = query.eq("requester_id", userId);
+        }
 
-    if (error) {
-        return NextResponse.json({ success: false, message: error.message }, { status: 500 });
+        const { data: page, error } = await query;
+        if (error) {
+            return NextResponse.json({ success: false, message: error.message }, { status: 500 });
+        }
+        data.push(...(page ?? []));
+        if (!page || page.length < PAGE_SIZE) break;
     }
 
     // Batch signed URL untuk foto bukti reimburse (diisi oleh Mira di chat app).

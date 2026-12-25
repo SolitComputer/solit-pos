@@ -476,7 +476,7 @@ function ModalShell({ onClose, headerColor, title, subtitle, children, footer, w
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
             <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose} />
             <div className={`relative bg-white w-full ${wide ? "sm:max-w-3xl" : "sm:max-w-2xl"} rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col max-h-[92dvh] overflow-hidden animate-scaleIn`}>
-                <div className={`${headerColor} px-6 py-5 flex items-start justify-between flex-shrink-0`}>
+                <div className={`${headerColor} px-4 sm:px-6 py-4 sm:py-5 flex items-start justify-between flex-shrink-0`}>
                     <div>
                         <p className="font-bold text-white text-base tracking-tight">{title}</p>
                         {subtitle && <p className="text-xs text-white/70 mt-1">{subtitle}</p>}
@@ -486,7 +486,7 @@ function ModalShell({ onClose, headerColor, title, subtitle, children, footer, w
                     </button>
                 </div>
                 {children}
-                <div className="px-6 py-4 border-t border-gray-100 flex-shrink-0 bg-white/95">{footer}</div>
+                <div className="px-4 sm:px-6 py-3 sm:py-4 border-t border-gray-100 flex-shrink-0 bg-white/95 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pb-4">{footer}</div>
             </div>
         </div>
     );
@@ -6234,7 +6234,7 @@ export default function AttendanceDashboardPage() {
 
     return (
         <DashboardLayout>
-            <div className="max-w-7xl mx-auto px-4 py-8 space-y-6 animate-fadeIn">
+            <div className="max-w-7xl mx-auto px-3 sm:px-4 py-4 sm:py-8 space-y-4 sm:space-y-6 animate-fadeIn">
 
                 {/* ── Header ── */}
                 <div className="flex flex-wrap items-center justify-between gap-4">
@@ -6256,7 +6256,7 @@ export default function AttendanceDashboardPage() {
                             <CalendarDays className="w-5 h-5 text-white" />
                         </div>
                         <div>
-                            <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2 flex-wrap">
+                            <h1 className="text-xl sm:text-2xl font-bold tracking-tight flex items-center gap-2 flex-wrap">
                                 <span className="bg-gradient-to-r from-gray-800 to-gray-600 bg-clip-text text-transparent">{canManage ? "Laporan Absensi" : "Absensi Saya"}</span>
                                 <span className="text-gray-300">—</span>
                                 <span className="bg-gradient-to-r from-[#1a1a2e] to-[#16213e] bg-clip-text text-transparent">{MONTH_NAMES[calMonth]} {calYear}</span>
@@ -6264,7 +6264,7 @@ export default function AttendanceDashboardPage() {
                             <p className="text-xs text-gray-400 mt-1">{thisMonthDays} hari hadir · {thisMonthPresent} tepat waktu · {thisMonthLate} terlambat</p>
                         </div>
                     </div>
-                    <div className="flex items-center gap-2 flex-wrap">
+                    <div className="w-full sm:w-auto flex items-center gap-2 overflow-x-auto sm:overflow-visible sm:flex-wrap pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:shrink-0 [&>*]:whitespace-nowrap">
                         <button
                             onClick={() => router.push("/dashboard/attendance/leaderboard")}
                             className="flex items-center gap-1.5 text-xs font-bold text-violet-600 bg-violet-50 border border-violet-200 px-4 py-2 rounded-xl hover:bg-violet-100 transition-all active:scale-95"
@@ -6366,21 +6366,21 @@ export default function AttendanceDashboardPage() {
                     onResolved={(dk) => markOvertimeDateResolved(dk)}
                 />
                 {/* ── Stat Cards ── */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
                     {[
                         { label: "Hari Hadir", value: thisMonthDays, icon: <svg className="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>, gradient: "from-gray-50 to-gray-100", iconBg: "bg-gray-100" },
                         { label: "Tepat Waktu", value: thisMonthPresent, icon: <svg className="w-4 h-4 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" /></svg>, gradient: "from-emerald-50 to-green-100", iconBg: "bg-emerald-100" },
                         { label: "Terlambat", value: thisMonthLate, icon: <svg className="w-4 h-4 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>, gradient: "from-amber-50 to-yellow-100", iconBg: "bg-amber-100" },
                         { label: "Karyawan", value: uniqueUsers.length, icon: <svg className="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" /></svg>, gradient: "from-blue-50 to-indigo-100", iconBg: "bg-blue-100" },
                     ].map(c => (
-                        <div key={c.label} className={`relative overflow-hidden bg-gradient-to-br ${c.gradient} rounded-2xl ring-1 ring-black/5 shadow-sm hover:shadow-xl transition-all duration-300 p-5 hover:-translate-y-1`}>
+                        <div key={c.label} className={`relative overflow-hidden bg-gradient-to-br ${c.gradient} rounded-2xl ring-1 ring-black/5 shadow-sm hover:shadow-xl transition-all duration-300 p-4 sm:p-5 hover:-translate-y-1`}>
                             {/* lingkaran dekoratif samar di pojok kanan atas */}
                             <div className="pointer-events-none absolute -top-8 -right-8 w-24 h-24 rounded-full bg-white/30 blur-2xl" />
                             <div className="relative flex items-start justify-between mb-3">
                                 <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">{c.label}</p>
                                 <div className={`w-9 h-9 rounded-xl ${c.iconBg} flex items-center justify-center shadow-sm ring-1 ring-white/60`}>{c.icon}</div>
                             </div>
-                            <p className="relative text-3xl font-black tracking-tight text-gray-800">
+                            <p className="relative text-2xl sm:text-3xl font-black tracking-tight text-gray-800">
                                 {loading ? <span className="inline-block w-10 h-8 bg-white/50 rounded-lg animate-pulse" /> : c.value}
                             </p>
                             <p className="relative text-[10px] text-gray-400 font-medium mt-1">{MONTH_SHORT[calMonth]} {calYear}</p>
@@ -6389,7 +6389,7 @@ export default function AttendanceDashboardPage() {
                 </div>
 
                 {/* Tab bar — computed di luar JSX */}
-                <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-1.5 flex gap-1 flex-wrap">
+                <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-1.5 flex gap-1 overflow-x-auto sm:flex-wrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                     {(() => {
                         const tabs: { id: typeof activeTab; label: string }[] = [
                             { id: "calendar", label: "Kalender" },
@@ -6410,7 +6410,7 @@ export default function AttendanceDashboardPage() {
                         if (isAdmin) tabs.push({ id: "leave", label: "Cuti" });
                         return tabs.map(t => (
                             <button key={t.id} onClick={() => handleSetActiveTab(t.id)}
-                                className={`py-2.5 px-3 rounded-xl text-xs font-bold transition-all duration-200 flex-1 min-w-fit ${activeTab === t.id
+                                className={`py-2.5 px-3 rounded-xl text-xs font-bold whitespace-nowrap transition-all duration-200 shrink-0 sm:shrink sm:flex-1 min-w-fit ${activeTab === t.id
                                     ? "bg-gradient-to-r from-[#1a1a2e] to-[#16213e] text-white shadow-md shadow-[#1a1a2e]/25 scale-[1.03]"
                                     : "text-gray-500 hover:text-gray-700 hover:bg-gray-100/70"
                                     }`}>
@@ -6422,7 +6422,7 @@ export default function AttendanceDashboardPage() {
 
                 {/* ── Filter ── */}
                 {canManage && activeTab === "calendar" && (
-                    <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+                    <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 sm:p-5">
                         <div className="flex items-center justify-between flex-wrap gap-3 mb-3">
                             <p className="text-xs font-bold text-gray-400 uppercase tracking-wide">Filter Karyawan</p>
                             {isAdmin && (
@@ -6748,7 +6748,7 @@ export default function AttendanceDashboardPage() {
                                     </div>
                                 ) : (
                                     <div className="overflow-x-auto">
-                                        <table className="w-full text-sm">
+                                        <table className="w-full min-w-[640px] text-sm">
                                             <thead>
                                                 <tr className="border-b border-gray-100 bg-gray-50/50">
                                                     <th className="px-6 py-4 text-left text-[10px] font-black text-gray-400 uppercase tracking-widest">Karyawan</th>
@@ -7084,7 +7084,7 @@ export default function AttendanceDashboardPage() {
                             <div className="p-6 space-y-3">{Array(5).fill(0).map((_, i) => <div key={i} className="h-14 bg-gray-50 rounded-2xl animate-pulse" />)}</div>
                         ) : (
                             <div className="overflow-x-auto">
-                                <table className="w-full text-sm [&_th]:px-2 [&_td]:px-2 [&_.w-10]:w-8 [&_.h-10]:h-8">
+                                <table className="w-full min-w-[640px] text-sm [&_th]:px-2 [&_td]:px-2 [&_.w-10]:w-8 [&_.h-10]:h-8">
                                     <thead>
                                         <tr className="border-b border-gray-100 bg-gray-50/60">
                                             <th className="px-6 py-4 text-left text-[10px] font-black text-gray-400 uppercase tracking-widest w-8">#</th>

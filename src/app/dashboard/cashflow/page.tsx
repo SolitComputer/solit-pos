@@ -1179,7 +1179,7 @@ function ExpenseModal({ onClose, onSaved, customCategories = [] }: { onClose: ()
         setItems((prev) => prev.map((it, i) => (i === idx ? { ...it, ...patch } : it)));
     const [targetUserId, setTargetUserId] = useState(""); // ⬅️ BARU: karyawan pemilik Kasbon/Cicilan
     const [keterangan, setKeterangan] = useState("");
-    const [tanggal, setTanggal] = useState(new Date().toISOString().slice(0, 10));
+const [tanggal, setTanggal] = useState(() => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" }));
     const [bpf, setBpf] = useState<BranchPaymentValue>({ branch: "UTAMA", paymentMethod: "CASH", cashLocation: "UTAMA" });
     const [photoFile, setPhotoFile] = useState<File | null>(null);
     const [saving, setSaving] = useState(false);
