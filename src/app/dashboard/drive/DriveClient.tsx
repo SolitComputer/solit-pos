@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { createClient } from "@supabase/supabase-js";
-import * as tus from "tus-js-client";
+import { enqueueDriveUploads, driveUploads, useDriveUploads, type DriveUploadJob } from "@/lib/driveUploadManager";
 import { canAdminDrive, formatBytes, youtubeEmbedUrl, DRIVE_PIPELINE_STAGES, DRIVE_PIPELINE_CUSTOM_STAGES, type DriveFolder, type DriveFile, type DriveDivision, type DrivePipelineStage, type DrivePipelineOption, type DriveAwarenessAccount } from "@/lib/drive";
 import { isPKLRole } from "@/lib/permissions";
 import DashboardLayout from "@/components/layout/DashboardLayout";
@@ -13,44 +13,6 @@ const storage = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 );
-
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
-
-// Upload resumable (TUS) — potong file jadi chunk 6MB.
-// Tiap chunk < 100MB → lolos limit Cloudflare, + tahan putus koneksi.
-function uploadViaTus(
-  file: File,
-  bucketPath: string,
-  token: string,
-  onProgress?: (pct: number) => void
-): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const upload = new tus.Upload(file, {
-      endpoint: `${SUPABASE_URL}/storage/v1/upload/resumable`,
-      retryDelays: [0, 3000, 5000, 10000, 20000],
-      headers: {
-        authorization: `Bearer ${SUPABASE_ANON_KEY}`, // JWT valid utk lolos parser
-        apikey: SUPABASE_ANON_KEY,
-        "x-signature": token,                          // ini yg mengotorisasi path spesifik
-        "x-upsert": "true",
-      },
-      uploadDataDuringCreation: true,
-      removeFingerprintOnSuccess: true,
-      chunkSize: 6 * 1024 * 1024, // WAJIB 6MB (syarat Supabase) & < 100MB (aman Cloudflare)
-      metadata: {
-        bucketName: "drive",
-        objectName: bucketPath,
-        contentType: file.type || "application/octet-stream",
-        cacheControl: "3600",
-      },
-      onError: (err) => reject(err),
-      onProgress: (sent, total) => { if (onProgress && total > 0) onProgress(Math.round((sent / total) * 100)); },
-      onSuccess: () => resolve(),
-    });
-    upload.start();
-  });
-}
 
 // Picu download ke device (bukan buka tab baru).
 // URL harus signed URL dari API dengan ?download=1 (Content-Disposition: attachment).
@@ -88,7 +50,6 @@ export default function DriveClient() {
   const [adminUsers, setAdminUsers] = useState<AdminUser[]>([]);
   const [sharedFolders, setSharedFolders] = useState<{ id: string; owner_id: string; owner_name: string; name: string; permission: string }[]>([]);
   const [sharedFiles, setSharedFiles] = useState<{ id: string; owner_id: string; owner_name: string; name: string; mime_type: string | null; size_bytes: number; permission: string }[]>([]);
-  const [uploading, setUploading] = useState<{ done: number; total: number; pct?: number } | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [homeSearch, setHomeSearch] = useState("");
   const [homeTab, setHomeTab] = useState<"drive" | "shared">("drive");
@@ -113,7 +74,6 @@ export default function DriveClient() {
   const [divLoading, setDivLoading] = useState(false);
   const [infoModal, setInfoModal] = useState<{ title: string; url: string | null; note: string | null; canManage: boolean; onSave: (d: { url: string | null; note: string | null }) => Promise<void> } | null>(null);
   const [accessDiv, setAccessDiv] = useState<{ id: string; name: string } | null>(null);
-  const [divUploading, setDivUploading] = useState<{ done: number; total: number; pct?: number } | null>(null);
   const [divDragOver, setDivDragOver] = useState(false);
   const [noteModal, setNoteModal] = useState<{ mode: "create" | "edit"; id?: string; name: string; content: string; canEdit: boolean } | null>(null);
   const divFileRef = useRef<HTMLInputElement>(null);
@@ -139,6 +99,18 @@ export default function DriveClient() {
   const [detail, setDetail] = useState<DetailTarget | null>(null);
   const [quotaModal, setQuotaModal] = useState<{ userId: string; name: string; currentGb: number } | null>(null);
   const [preview, setPreview] = useState<{ name: string; url: string; mime: string | null; apiPath: string } | null>(null);
+
+  // Progress upload dari antrian global (tetap jalan walau pindah halaman)
+  const uploadJobs = useDriveUploads();
+  const summarizeUpload = (kind: DriveUploadJob["kind"]) => {
+    const list = uploadJobs.filter((j) => j.kind === kind);
+    if (!list.some((j) => j.status === "queued" || j.status === "uploading")) return null;
+    const done = list.filter((j) => j.status === "done" || j.status === "error").length;
+    const cur = list.find((j) => j.status === "uploading");
+    return { done, total: list.length, pct: cur?.pct ?? 0 };
+  };
+  const uploading = summarizeUpload("personal");
+  const divUploading = summarizeUpload("division");
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const isOwnDrive = !!me && viewOwnerId === me.id;
@@ -245,6 +217,8 @@ export default function DriveClient() {
 
   useEffect(() => { loadDivisions(); }, [loadDivisions]);
   useEffect(() => { if (divView) loadDivContents(); }, [divView, divFolderId, loadDivContents]);
+  // Antrian upload selesai (meski sempat pindah halaman) → refresh isi Drive yang sedang dibuka
+  useEffect(() => driveUploads.onIdle(() => { loadList(); loadQuota(); loadDivContents(); }), [loadList, loadQuota, loadDivContents]);
 
   const nearFull = quota && quota.max > 0 && quota.used / quota.max >= 0.9;
   const isMarketingDiv = !!divView && /marketing/i.test(divView.name);
@@ -387,37 +361,10 @@ export default function DriveClient() {
     else { toast.error(j.message ?? "Gagal"); throw new Error(j.message); }
   };
 
-  const doDivUpload = async (fileList: FileList | null) => {
+  const doDivUpload = (fileList: FileList | null) => {
     if (!divView || !fileList || fileList.length === 0) return;
-    const list = Array.from(fileList);
-    setDivUploading({ done: 0, total: list.length, pct: 0 });
-    let ok = 0;
-    for (const file of list) {
-      try {
-        const ur = await fetch(`/api/drive/divisions/${divView.id}/files/upload-url`, {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ folderId: divFolderId }),
-        });
-        const uj = await ur.json();
-        if (!uj.success) { toast.error(`${file.name}: ${uj.message ?? "gagal"}`); continue; }
-        try {
-          await uploadViaTus(file, uj.path, uj.token, (pct) => setDivUploading((p) => (p ? { ...p, pct } : p)));
-        } catch (e: any) { toast.error(`${file.name}: ${e?.message ?? "gagal upload"}`); continue; }
-        const cr = await fetch(`/api/drive/divisions/${divView.id}/files`, {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ fileId: uj.fileId, folderId: divFolderId, name: file.name, mimeType: file.type, size: file.size }),
-        });
-        const cj = await cr.json();
-        if (cj.success) ok++; else toast.error(`${file.name}: ${cj.message ?? "gagal"}`);
-      } catch (e: any) {
-        toast.error(`${file.name}: ${e?.message ?? "error"}`);
-      } finally {
-        setDivUploading((p) => (p ? { ...p, done: p.done + 1, pct: 0 } : p));
-      }
-    }
-    setDivUploading(null);
-    if (ok > 0) toast.success(`${ok} file terupload`);
-    reloadDiv();
+    // Titip ke antrian global → upload tetap jalan walau pindah halaman
+    enqueueDriveUploads(Array.from(fileList), { kind: "division", divisionId: divView.id, folderId: divFolderId });
     if (divFileRef.current) divFileRef.current.value = "";
     if (divCamRef.current) divCamRef.current.value = "";
   };
@@ -636,38 +583,10 @@ export default function DriveClient() {
 
   const onPickFiles = () => fileInputRef.current?.click();
 
-  const doUpload = async (fileList: FileList | null) => {
+  const doUpload = (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
-    const list = Array.from(fileList);
-    setUploading({ done: 0, total: list.length, pct: 0 });
-    let ok = 0;
-    for (let i = 0; i < list.length; i++) {
-      const file = list[i];
-      try {
-        const ur = await fetch("/api/drive/files/upload-url", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ folderId: currentFolderId, name: file.name, size: file.size, mimeType: file.type }),
-        });
-        const uj = await ur.json();
-        if (!uj.success) { toast.error(`${file.name}: ${uj.message ?? "gagal"}`); continue; }
-        try {
-          await uploadViaTus(file, uj.path, uj.token, (pct) => setUploading((p) => (p ? { ...p, pct } : p)));
-        } catch (e: any) { toast.error(`${file.name}: ${e?.message ?? "gagal upload"}`); continue; }
-        const cr = await fetch("/api/drive/files", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ fileId: uj.fileId, folderId: currentFolderId, name: file.name, mimeType: file.type }),
-        });
-        const cj = await cr.json();
-        if (cj.success) ok++; else toast.error(`${file.name}: ${cj.message ?? "gagal"}`);
-      } catch (e: any) {
-        toast.error(`${file.name}: ${e?.message ?? "error"}`);
-      } finally {
-        setUploading((p) => (p ? { ...p, done: p.done + 1, pct: 0 } : p));
-      }
-    }
-    setUploading(null);
-    if (ok > 0) toast.success(`${ok} file terupload`);
-    loadList(); loadQuota();
+    // Titip ke antrian global → upload tetap jalan walau pindah halaman
+    enqueueDriveUploads(Array.from(fileList), { kind: "personal", folderId: currentFolderId });
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
@@ -1247,8 +1166,8 @@ export default function DriveClient() {
                           open={openMenuId === `x-${f.id}`}
                           onToggle={() => setOpenMenuId(openMenuId === `x-${f.id}` ? null : `x-${f.id}`)}
                           items={[
-                           { label: "Buka", onClick: () => openFile(f) },
-{ label: "Unduh", onClick: () => downloadFile(f) },
+                            { label: "Buka", onClick: () => openFile(f) },
+                            { label: "Unduh", onClick: () => downloadFile(f) },
                             ...(canEdit ? [{ label: "Ganti nama", onClick: () => renameItem("file", f.id, f.name) }] : []),
                             ...(canManage ? [
                               { label: "Bagikan", onClick: () => setShareItem({ type: "file", id: f.id, name: f.name }) },
@@ -1330,7 +1249,8 @@ export default function DriveClient() {
                                 open={openMenuId === `x-${f.id}`}
                                 onToggle={() => setOpenMenuId(openMenuId === `x-${f.id}` ? null : `x-${f.id}`)}
                                 items={[
-                                  { label: "Buka / Unduh", onClick: () => openFile(f) },
+                                  { label: "Buka", onClick: () => openFile(f) },
+                                  { label: "Unduh", onClick: () => downloadFile(f) },
                                   { label: "Detail", onClick: () => setDetail({ scope: "item", type: "file", file: f }) },
                                   ...(canEdit ? [{ label: "Ganti nama", onClick: () => renameItem("file", f.id, f.name) }] : []),
                                   ...(canManage ? [

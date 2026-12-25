@@ -7,6 +7,7 @@ import "@/lib/patchPointerCapture";
 import NetworkStatus from "@/components/ui/NetworkStatus";
 import ServiceWorkerUpdater from "@/components/ui/ServiceWorkerUpdater";
 import { ThemeProvider } from "@/components/ThemeProvider";
+import UploadTray from "@/components/drive/UploadTray";
 
 // Font utama (UI/teks) — Poppins
 const poppins = Poppins({
@@ -78,6 +79,7 @@ export default function RootLayout({
           <NetworkStatus />
           <ServiceWorkerUpdater />
           {children}
+<UploadTray />
           <Toaster richColors />
         </ThemeProvider>
       </body>
