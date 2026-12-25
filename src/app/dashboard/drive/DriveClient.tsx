@@ -52,6 +52,17 @@ function uploadViaTus(
   });
 }
 
+// Picu download ke device (bukan buka tab baru).
+// URL harus signed URL dari API dengan ?download=1 (Content-Disposition: attachment).
+function triggerDownload(url: string) {
+  const a = document.createElement("a");
+  a.href = url;
+  a.rel = "noopener";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
 type Me = { id: string; name: string; roles: string[] };
 type Crumb = { id: string; name: string };
 type AdminUser = { id: string; name: string; role: string; max_bytes: number; used_bytes: number; percent: number };
@@ -127,6 +138,7 @@ export default function DriveClient() {
   const [shareItem, setShareItem] = useState<{ type: "folder" | "file"; id: string; name: string } | null>(null);
   const [detail, setDetail] = useState<DetailTarget | null>(null);
   const [quotaModal, setQuotaModal] = useState<{ userId: string; name: string; currentGb: number } | null>(null);
+  const [preview, setPreview] = useState<{ name: string; url: string; mime: string | null; apiPath: string } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const isOwnDrive = !!me && viewOwnerId === me.id;
@@ -275,12 +287,25 @@ export default function DriveClient() {
   // ── Navigasi beranda <-> drive ─────────────────────────────────────────────
   const enterDrive = (ownerId: string) => { setViewOwnerId(ownerId); setCurrentFolderId(null); setEntered(true); };
   const openShared = (ownerId: string, folderId: string) => { setViewOwnerId(ownerId); setCurrentFolderId(folderId); setEntered(true); };
-  const openSharedFile = async (id: string) => {
-    const r = await fetch(`/api/drive/files/${id}`, { cache: "no-store" });
+  // Unduh file ke device (link attachment dari API).
+  const downloadFrom = async (apiPath: string) => {
+    const r = await fetch(`${apiPath}?download=1`, { cache: "no-store" });
     const j = await r.json();
-    if (j.success && j.url) window.open(j.url, "_blank");
+    if (j.success && j.url) triggerDownload(j.url);
+    else toast.error(j.message ?? "Gagal mengunduh file");
+  };
+  // Buka file di popup dalam POS (foto/video/PDF). File lain → langsung unduh.
+  const openPreview = async (apiPath: string, name: string, mime: string | null) => {
+    const m = (mime ?? "").toLowerCase();
+    const canPreview = m.startsWith("image/") || m.startsWith("video/") || m === "application/pdf";
+    if (!canPreview) { await downloadFrom(apiPath); return; }
+    const r = await fetch(`${apiPath}?preview=1`, { cache: "no-store" });
+    const j = await r.json();
+    if (j.success && j.url) setPreview({ name, url: j.url, mime, apiPath });
     else toast.error(j.message ?? "Gagal membuka file");
   };
+  const openSharedFile = (s: { id: string; name: string; mime_type: string | null }) =>
+    openPreview(`/api/drive/files/${s.id}`, s.name, s.mime_type);
   const goHome = () => {
     setEntered(false); setCurrentFolderId(null); setViewOwnerId("");
     setFolders([]); setFiles([]); setBreadcrumb([]); setLocked(null); setQuota(null);
@@ -408,10 +433,7 @@ export default function DriveClient() {
       setNoteModal({ mode: "edit", id: f.id, name: f.name, content: f.content ?? "", canEdit: divView.canEdit });
       return;
     }
-    const r = await fetch(`/api/drive/divisions/${divView.id}/files/${f.id}`, { cache: "no-store" });
-    const j = await r.json();
-    if (j.success && j.url) window.open(j.url, "_blank");
-    else toast.error(j.message ?? "Gagal membuka file");
+    await openPreview(`/api/drive/divisions/${divView.id}/files/${f.id}`, f.name, f.mime_type);
   };
 
   // Unduh banyak foto sekaligus (khusus file gambar, bukan catatan)
@@ -420,19 +442,10 @@ export default function DriveClient() {
     let ok = 0;
     for (const f of filesToDl) {
       try {
-        const r = await fetch(`/api/drive/divisions/${divView.id}/files/${f.id}`, { cache: "no-store" });
+        const r = await fetch(`/api/drive/divisions/${divView.id}/files/${f.id}?download=1`, { cache: "no-store" });
         const j = await r.json();
         if (!j.success || !j.url) { toast.error(`${f.name}: gagal ambil link`); continue; }
-        try {
-          const blob = await (await fetch(j.url)).blob();
-          const objUrl = URL.createObjectURL(blob);
-          const a = document.createElement("a");
-          a.href = objUrl; a.download = f.name;
-          document.body.appendChild(a); a.click(); a.remove();
-          URL.revokeObjectURL(objUrl);
-        } catch {
-          window.open(j.url, "_blank"); // fallback kalau CORS blok blob
-        }
+        triggerDownload(j.url); // langsung ke device, tanpa tampung blob di memori
         ok++;
         await new Promise((res) => setTimeout(res, 400)); // jeda biar browser gak block multi-download
       } catch (e: any) {
@@ -659,12 +672,8 @@ export default function DriveClient() {
   };
 
   // ── Aksi item ──────────────────────────────────────────────────────────────
-  const openFile = async (f: DriveFile) => {
-    const r = await fetch(`/api/drive/files/${f.id}`, { cache: "no-store" });
-    const j = await r.json();
-    if (j.success && j.url) window.open(j.url, "_blank");
-    else toast.error(j.message ?? "Gagal membuka file");
-  };
+  const openFile = (f: DriveFile) => openPreview(`/api/drive/files/${f.id}`, f.name, f.mime_type);
+  const downloadFile = (f: DriveFile) => downloadFrom(`/api/drive/files/${f.id}`);
 
   const renameItem = (type: "folder" | "file", id: string, current: string) => setPrompt({
     title: "Ganti Nama", label: "Nama baru", value: current,
@@ -963,7 +972,7 @@ export default function DriveClient() {
                         </button>
                       ))}
                       {sharedFiles.map((s) => (
-                        <button key={`sx-${s.id}`} onClick={() => openSharedFile(s.id)}
+                        <button key={`sx-${s.id}`} onClick={() => openSharedFile(s)}
                           className="group flex items-center gap-3.5 bg-white border border-slate-200/80 rounded-2xl p-4 hover:border-emerald-300 hover:shadow-md hover:shadow-emerald-500/10 transition-all duration-200 text-left">
                           <span className="w-11 h-11 rounded-xl bg-slate-50 flex items-center justify-center flex-shrink-0"><FileIcon mime={s.mime_type} /></span>
                           <span className="min-w-0 flex-1">
@@ -1238,7 +1247,8 @@ export default function DriveClient() {
                           open={openMenuId === `x-${f.id}`}
                           onToggle={() => setOpenMenuId(openMenuId === `x-${f.id}` ? null : `x-${f.id}`)}
                           items={[
-                            { label: "Buka / Unduh", onClick: () => openFile(f) },
+                           { label: "Buka", onClick: () => openFile(f) },
+{ label: "Unduh", onClick: () => downloadFile(f) },
                             ...(canEdit ? [{ label: "Ganti nama", onClick: () => renameItem("file", f.id, f.name) }] : []),
                             ...(canManage ? [
                               { label: "Bagikan", onClick: () => setShareItem({ type: "file", id: f.id, name: f.name }) },
@@ -1365,6 +1375,7 @@ export default function DriveClient() {
         {folderCreateOpen && divView && <DivFolderCreateModal divisionId={divView.id} onClose={() => setFolderCreateOpen(false)} onSubmit={submitDivRootFolder} />}
         {groupsModalOpen && divView && <PostingGroupsModal divisionId={divView.id} groups={postingGroups} canManage={divView.canManage} onClose={() => setGroupsModalOpen(false)} onChanged={reloadDiv} />}
         {linkModal && divView && <LaptopLinkModal divisionId={divView.id} folderName={linkModal.name} current={linkModal.current} onClose={() => setLinkModal(null)} onSave={(v) => saveFolderLink(linkModal.folderId, v)} />}
+        {preview && <FilePreviewModal name={preview.name} url={preview.url} mime={preview.mime} onDownload={() => downloadFrom(preview.apiPath)} onClose={() => setPreview(null)} />}
       </div>
     </DashboardLayout>
   );
@@ -2513,6 +2524,60 @@ function DivisionTable({ folders, files, loading, canEdit, canManage, groups, fb
         </table>
       </div>
     </>
+  );
+}
+
+// ── Preview file di dalam POS (foto / video / PDF) — tanpa pindah ke tab Supabase ──
+function FilePreviewModal({ name, url, mime, onDownload, onClose }: {
+  name: string; url: string; mime: string | null; onDownload: () => void; onClose: () => void;
+}) {
+  const m = (mime ?? "").toLowerCase();
+  const isImage = m.startsWith("image/");
+  const isVideo = m.startsWith("video/");
+  const isPdf = m === "application/pdf";
+  const [failed, setFailed] = useState(false);
+
+  // Tutup pakai tombol Esc
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const stop = (e: React.MouseEvent) => e.stopPropagation();
+
+  return (
+    <div className="fixed inset-0 z-[60] bg-black/90 flex flex-col" onClick={onClose}>
+      {/* Header: nama file + Unduh + Tutup */}
+      <div onClick={stop} className="flex items-center gap-2 px-3 sm:px-5 pt-[calc(0.75rem+env(safe-area-inset-top))] pb-3 text-white">
+        <p className="flex-1 min-w-0 text-sm font-semibold truncate">{name}</p>
+        <button type="button" onClick={onDownload} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-sm font-medium transition">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+          Unduh
+        </button>
+        <button type="button" onClick={onClose} aria-label="Tutup" className="p-2 rounded-lg hover:bg-white/10 transition">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+        </button>
+      </div>
+
+      {/* Isi preview */}
+      <div className="flex-1 min-h-0 flex items-center justify-center px-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] sm:px-6 sm:pb-6">
+        {failed || !(isImage || isVideo || isPdf) ? (
+          <div onClick={stop} className="text-center text-white/80 text-sm space-y-3">
+            <p>File ini tidak bisa ditampilkan di browser.</p>
+            <button type="button" onClick={onDownload} className="px-4 py-2 rounded-lg bg-indigo-600 text-white font-semibold hover:bg-indigo-700">Unduh file</button>
+          </div>
+        ) : isImage ? (
+          <img src={url} alt={name} onClick={stop} onError={() => setFailed(true)}
+            className="max-w-full max-h-full object-contain rounded-lg select-none" />
+        ) : isVideo ? (
+          <video src={url} controls autoPlay playsInline onClick={stop} onError={() => setFailed(true)}
+            className="max-w-full max-h-full rounded-lg bg-black" />
+        ) : (
+          <iframe src={url} title={name} className="w-full h-full max-w-5xl bg-white rounded-lg" />
+        )}
+      </div>
+    </div>
   );
 }
 

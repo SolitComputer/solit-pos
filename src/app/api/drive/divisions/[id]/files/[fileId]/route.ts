@@ -27,7 +27,7 @@ async function loadFile(divisionId: string, fileId: string): Promise<FileRow | n
   return f;
 }
 
-async function getHandler(_req: NextRequest, ctx: any, user: AuthUser) {
+async function getHandler(req: NextRequest, ctx: any, user: AuthUser) {
   try {
     const params: any = await (ctx?.params ?? {});
     const divisionId = String(params?.id ?? "");
@@ -38,7 +38,13 @@ async function getHandler(_req: NextRequest, ctx: any, user: AuthUser) {
     if (!f) return NextResponse.json({ success: false, message: "File tidak ditemukan" }, { status: 404 });
     if (f.kind === "note" || !f.storage_path)
       return NextResponse.json({ success: false, message: "Ini catatan, bukan file" }, { status: 400 });
-    const { data, error } = await supabaseAdmin.storage.from(DRIVE_BUCKET).createSignedUrl(f.storage_path, 600);
+    // ?download=1 → header "attachment" → langsung masuk ke device
+    const wantDownload = req.nextUrl.searchParams.get("download") === "1";
+    // ?preview=1 → link berlaku 1 jam (video panjang)
+    const wantPreview = req.nextUrl.searchParams.get("preview") === "1";
+    const { data, error } = await supabaseAdmin.storage
+      .from(DRIVE_BUCKET)
+      .createSignedUrl(f.storage_path, wantPreview ? 3600 : 600, wantDownload ? { download: f.name } : undefined);
     if (error) throw new Error(error.message);
     return NextResponse.json({ success: true, url: data.signedUrl });
   } catch (e: any) {

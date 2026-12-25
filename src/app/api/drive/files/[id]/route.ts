@@ -34,7 +34,13 @@ async function getHandler(req: NextRequest, ctx: any, user: AuthUser) {
     }
   }
 
-  const { data, error } = await supabaseAdmin.storage.from(DRIVE_BUCKET).createSignedUrl(file.storage_path, 120);
+  // ?download=1 → Supabase kirim header "attachment" → browser langsung simpan ke device
+   const wantDownload = req.nextUrl.searchParams.get("download") === "1";
+  // ?preview=1 → link berlaku 1 jam, biar video panjang tetap bisa diputar & di-seek di popup
+  const wantPreview = req.nextUrl.searchParams.get("preview") === "1";
+  const { data, error } = await supabaseAdmin.storage
+    .from(DRIVE_BUCKET)
+    .createSignedUrl(file.storage_path, wantPreview ? 3600 : 120, wantDownload ? { download: file.name } : undefined);
   if (error) return NextResponse.json({ success: false, message: error.message }, { status: 500 });
   return NextResponse.json({ success: true, url: data.signedUrl, name: file.name, mimeType: file.mime_type });
 }
