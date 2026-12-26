@@ -9,28 +9,28 @@ const supabase = createClient(
   { auth: { persistSession: false } }
 );
 
-async function hasAccess(request: NextRequest): Promise<boolean> {
-  const rolesHeader = request.headers.get("x-user-roles") || "";
-  const singleRole = request.headers.get("x-user-role");
-  let roles = rolesHeader ? rolesHeader.split(",").filter(Boolean) : singleRole ? [singleRole] : [];
-
-  if (roles.length === 0) {
-    try {
-      const user = await getCurrentUser();
-      if (user) roles = Array.isArray(user.roles) && user.roles.length > 0 ? user.roles : [user.role];
-    } catch {
-      // ignore
-    }
-  }
-  return roles.some((r) => (FIXED_ASSET_ROLES as string[]).includes(r));
+// ✅ SECURITY: identitas user HARUS dari JWT terverifikasi (cookie `token`),
+// bukan dari header `x-user-*` yang bisa dipalsukan dari luar middleware.
+// Tanpa token valid → 401. Role gagal → 403.
+async function checkAccess(): Promise<{ ok: true } | { ok: false; status: 401 | 403 }> {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, status: 401 };
+  const roles = Array.isArray(user.roles) && user.roles.length > 0 ? user.roles : [user.role];
+  const allowed = roles.some((r) => (FIXED_ASSET_ROLES as string[]).includes(r));
+  if (!allowed) return { ok: false, status: 403 };
+  return { ok: true };
 }
 
 // GET: riwayat perubahan 1 entri (terbaru di atas)
-export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
 
-  if (!(await hasAccess(request))) {
-    return NextResponse.json({ success: false, message: "Forbidden" }, { status: 403 });
+  const auth = await checkAccess();
+  if (!auth.ok) {
+    return NextResponse.json(
+      { success: false, message: auth.status === 401 ? "Unauthorized" : "Forbidden" },
+      { status: auth.status }
+    );
   }
 
   const { data, error } = await supabase

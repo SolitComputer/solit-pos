@@ -16,38 +16,31 @@ function isValidType(t: string | null): t is EntryType {
   return !!t && (ALLOWED_TYPES as readonly string[]).includes(t);
 }
 
-async function getAuthContext(
-  request: NextRequest
-): Promise<{ hasAccess: boolean; userId: string | null; userName: string | null }> {
-  const rolesHeader = request.headers.get("x-user-roles") || "";
-  const singleRole = request.headers.get("x-user-role");
-  let roles = rolesHeader ? rolesHeader.split(",").filter(Boolean) : singleRole ? [singleRole] : [];
-  let userId = request.headers.get("x-user-id");
-  let userName = decodeURIComponent(request.headers.get("x-user-name") || "");
+type AuthResult =
+  | { ok: true; userId: string; userName: string; hasAccess: boolean }
+  | { ok: false; status: 401 | 403 };
 
-  if (roles.length === 0 || !userId) {
-    try {
-      const user = await getCurrentUser();
-      if (user) {
-        if (roles.length === 0) {
-          roles = Array.isArray(user.roles) && user.roles.length > 0 ? user.roles : [user.role];
-        }
-        if (!userId) userId = user.id;
-        if (!userName) userName = user.name;
-      }
-    } catch {
-      // ignore
-    }
-  }
+// ✅ SECURITY: identitas user HARUS dari JWT terverifikasi (cookie `token`),
+// bukan dari header `x-user-*` yang bisa dipalsukan dari luar middleware.
+// Tanpa token valid → 401. Role gagal → 403.
+async function getAuthContext(_request: NextRequest): Promise<AuthResult> {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, status: 401 };
 
-  const allowed = roles.some((r) => (FIXED_ASSET_ROLES as string[]).includes(r));
-  return { hasAccess: allowed, userId, userName };
+  const roles = Array.isArray(user.roles) && user.roles.length > 0 ? user.roles : [user.role];
+  const hasAccess = roles.some((r) => (FIXED_ASSET_ROLES as string[]).includes(r));
+  if (!hasAccess) return { ok: false, status: 403 };
+
+  return { ok: true, userId: user.id, userName: user.name, hasAccess: true };
 }
 
 export async function GET(request: NextRequest) {
   const auth = await getAuthContext(request);
-  if (!auth.hasAccess) {
-    return NextResponse.json({ success: false, message: "Forbidden" }, { status: 403 });
+  if (!auth.ok) {
+    return NextResponse.json(
+      { success: false, message: auth.status === 401 ? "Unauthorized" : "Forbidden" },
+      { status: auth.status }
+    );
   }
 
   const type = request.nextUrl.searchParams.get("type");
@@ -70,8 +63,11 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   const auth = await getAuthContext(request);
-  if (!auth.hasAccess) {
-    return NextResponse.json({ success: false, message: "Forbidden" }, { status: 403 });
+  if (!auth.ok) {
+    return NextResponse.json(
+      { success: false, message: auth.status === 401 ? "Unauthorized" : "Forbidden" },
+      { status: auth.status }
+    );
   }
 
   const body = await request.json().catch(() => null);

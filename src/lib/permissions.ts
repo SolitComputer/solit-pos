@@ -982,6 +982,7 @@ export const ROUTE_PERMISSIONS: Record<string, UserRole[]> = {
   "/api/pengajuan-dana/execute-access": [...FUND_REQUEST_VIEW_ROLES],
   "/dashboard/fixed-assets": [...FIXED_ASSET_ROLES],
   "/api/fixed-assets": [...FIXED_ASSET_ROLES],
+  "/api/financial-entries": [...FIXED_ASSET_ROLES],
   "/dashboard/fixed-assets/aset-matot": [...DEAD_ASSET_ROLES],
   "/api/dead-assets": [...DEAD_ASSET_ROLES],
   "/api/laptops/minus/decision": [...MINUS_REVIEW_ROLES],

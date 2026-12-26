@@ -818,6 +818,7 @@ export const config = {
     "/api/akutansi/:path*",
     "/dashboard/fixed-assets/:path*",
     "/api/fixed-assets/:path*",
+    "/api/financial-entries/:path*",
     "/api/dead-assets/:path*",
     "/dashboard/ai-ceo/:path*",
     "/api/ai-ceo/:path*",

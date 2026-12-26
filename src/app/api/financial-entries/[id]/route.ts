@@ -9,38 +9,33 @@ const supabase = createClient(
   { auth: { persistSession: false } }
 );
 
-async function getAuthContext(
-  request: NextRequest
-): Promise<{ hasAccess: boolean; userName: string | null }> {
-  const rolesHeader = request.headers.get("x-user-roles") || "";
-  const singleRole = request.headers.get("x-user-role");
-  let roles = rolesHeader ? rolesHeader.split(",").filter(Boolean) : singleRole ? [singleRole] : [];
-  let userName = decodeURIComponent(request.headers.get("x-user-name") || "");
+type AuthResult =
+  | { ok: true; userName: string; hasAccess: boolean }
+  | { ok: false; status: 401 | 403 };
 
-  if (roles.length === 0 || !userName) {
-    try {
-      const user = await getCurrentUser();
-      if (user) {
-        if (roles.length === 0) {
-          roles = Array.isArray(user.roles) && user.roles.length > 0 ? user.roles : [user.role];
-        }
-        if (!userName) userName = user.name;
-      }
-    } catch {
-      // ignore
-    }
-  }
+// ✅ SECURITY: identitas user HARUS dari JWT terverifikasi (cookie `token`),
+// bukan dari header `x-user-*` yang bisa dipalsukan dari luar middleware.
+// Tanpa token valid → 401. Role gagal → 403.
+async function getAuthContext(_request: NextRequest): Promise<AuthResult> {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, status: 401 };
 
-  const allowed = roles.some((r) => (FIXED_ASSET_ROLES as string[]).includes(r));
-  return { hasAccess: allowed, userName };
+  const roles = Array.isArray(user.roles) && user.roles.length > 0 ? user.roles : [user.role];
+  const hasAccess = roles.some((r) => (FIXED_ASSET_ROLES as string[]).includes(r));
+  if (!hasAccess) return { ok: false, status: 403 };
+
+  return { ok: true, userName: user.name, hasAccess: true };
 }
 
 export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const auth = await getAuthContext(request);
 
-  if (!auth.hasAccess) {
-    return NextResponse.json({ success: false, message: "Forbidden" }, { status: 403 });
+  if (!auth.ok) {
+    return NextResponse.json(
+      { success: false, message: auth.status === 401 ? "Unauthorized" : "Forbidden" },
+      { status: auth.status }
+    );
   }
 
   const body = await request.json().catch(() => null);
@@ -138,8 +133,11 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
   const { id } = await params;
   const auth = await getAuthContext(request);
 
-  if (!auth.hasAccess) {
-    return NextResponse.json({ success: false, message: "Forbidden" }, { status: 403 });
+  if (!auth.ok) {
+    return NextResponse.json(
+      { success: false, message: auth.status === 401 ? "Unauthorized" : "Forbidden" },
+      { status: auth.status }
+    );
   }
 
   // Hapus riwayat nominal dulu (aman walau sudah ada ON DELETE CASCADE)
