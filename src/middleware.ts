@@ -353,6 +353,19 @@ export async function middleware(request: NextRequest) {
     url.searchParams.delete("_cb");
     return NextResponse.redirect(url);
   }
+  // ── Drive sudah pindah ke Solit Drive (drive.solit.id) ─────────────────────
+  // Aktif HANYA kalau env DRIVE_URL diisi (di VPS). Halaman Drive lama + link
+  // share lama (/dashboard/drive/s/[token]) diarahkan ke alamat baru, query
+  // (?ownerId=&folderId=) ikut dibawa. 307 (sementara) supaya gampang di-rollback:
+  // hapus DRIVE_URL di env → restart → Drive POS jalan lagi seperti dulu.
+  // API /api/drive di POS SENGAJA tidak diredirect (tetap jalan selama transisi).
+  const DRIVE_URL = process.env.DRIVE_URL;
+  if (DRIVE_URL && (pathname === "/dashboard/drive" || pathname.startsWith("/dashboard/drive/"))) {
+    const target = new URL(pathname.replace(/^\/dashboard\/drive/, "") || "/", DRIVE_URL);
+    target.search = request.nextUrl.search;
+    return NextResponse.redirect(target, 307);
+  }
+
   const token = request.cookies.get("token")?.value;
 
   // ── Public routes ──────────────────────────────────────────────────────────
