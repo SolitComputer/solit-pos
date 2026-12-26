@@ -412,13 +412,17 @@ export async function POST(request: Request) {
             expires: cookieExpiry,
         };
 
-        // Set token — berlaku 7 hari
+        // Set token — berlaku 7 hari.
+        // COOKIE_DOMAIN (mis. ".solit.id") → cookie ikut ke semua subdomain
+        // (drive.solit.id, chat.solit.id) untuk SSO. Kosong (localhost) → host-only seperti dulu.
+        const cookieDomain = process.env.COOKIE_DOMAIN || undefined;
         response.cookies.set("token", token, {
             httpOnly: true,
             secure: process.env.NODE_ENV === "production",
             sameSite: "lax",
             path: "/",
             maxAge: 60 * 60 * 24 * 7,
+            ...(cookieDomain ? { domain: cookieDomain } : {}),
         });
 
         if (alreadyAttendedToday) {
@@ -428,6 +432,18 @@ export async function POST(request: Request) {
         }
         if (isTodayDayOff) {
             response.cookies.set("day_off_today", await signAttendanceCookie(user.id), cookieOpts);
+        }
+
+        // Hapus cookie "token" lama versi host-only (tanpa domain) supaya browser
+        // tidak menyimpan 2 cookie "token" sekaligus. Ditaruh PALING AKHIR & pakai
+        // header manual, karena response.cookies.set() menulis ulang semua header
+        // Set-Cookie (header manual yang ditambah sebelumnya bakal ketimpa).
+        if (cookieDomain) {
+            response.headers.append(
+                "Set-Cookie",
+                "token=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax" +
+                    (process.env.NODE_ENV === "production" ? "; Secure" : "")
+            );
         }
 
         return response;

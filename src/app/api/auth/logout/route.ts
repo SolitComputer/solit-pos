@@ -1,6 +1,6 @@
 // src/app/api/auth/logout/route.ts
 import { NextResponse } from "next/server";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, clearTokenCookie } from "@/lib/auth";
 import { createClient } from "@supabase/supabase-js";
 
 const supabase = createClient(
@@ -36,6 +36,7 @@ function clearAllCookies(response: NextResponse) {
 export async function POST() {
   const response = NextResponse.json({ success: true });
   clearAllCookies(response);
+  clearTokenCookie(response); // + hapus versi domain (.solit.id) — WAJIB paling akhir
   return response;
 }
 

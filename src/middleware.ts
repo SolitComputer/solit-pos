@@ -9,6 +9,7 @@ import {
   signAttendanceCookie,
   toAttendanceDateKey,   // ✅ NEW — cutoff hari absensi 04:00 WIB
   addDaysToDateStr,      // ✅ NEW
+  clearTokenCookie,      // ✅ SSO — hapus token versi host-only + domain (.solit.id)
 } from "@/lib/auth";
 import {
   expandRolesWithParents,
@@ -273,6 +274,7 @@ function clearSessionAndRedirect(url: URL): NextResponse {
       maxAge: 0,
     });
   }
+  clearTokenCookie(response); // WAJIB paling akhir (lihat komentar di lib/auth.ts)
   return response;
 }
 
@@ -376,6 +378,7 @@ export async function middleware(request: NextRequest) {
           maxAge: 0,
         });
       }
+      clearTokenCookie(res); // WAJIB paling akhir
       return res;
     }
     if (token && pathname === "/login") {
@@ -518,6 +521,7 @@ export async function middleware(request: NextRequest) {
           maxAge: 0,
         });
       }
+      clearTokenCookie(res); // WAJIB paling akhir
       return res;
     }
     const loginUrl = new URL("/login", request.url);
@@ -579,6 +583,7 @@ export async function middleware(request: NextRequest) {
                   maxAge: 0,
                 });
               }
+              clearTokenCookie(res); // WAJIB paling akhir
               return res;
             }
             const loginUrl = new URL("/login", request.url);

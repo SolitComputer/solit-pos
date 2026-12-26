@@ -480,6 +480,26 @@ export async function hasAttendedToday(
   );
 }
 
+// ── clearTokenCookie ──────────────────────────────────────────────────────────
+/**
+ * Hapus cookie "token" — versi host-only (pos.solit.id) DAN versi domain
+ * (COOKIE_DOMAIN, mis. ".solit.id" untuk SSO Drive/Chat). Browser menganggap
+ * keduanya cookie berbeda, jadi harus dihapus dua-duanya.
+ * WAJIB dipanggil SETELAH semua res.cookies.set()/delete() lain, karena
+ * res.cookies.* menulis ulang header Set-Cookie (header manual bisa ketimpa).
+ */
+export function clearTokenCookie(res: NextResponse): void {
+  res.cookies.delete("token");
+  const domain = process.env.COOKIE_DOMAIN;
+  if (domain) {
+    res.headers.append(
+      "Set-Cookie",
+      `token=; Path=/; Domain=${domain}; Max-Age=0; HttpOnly; SameSite=Lax` +
+        (process.env.NODE_ENV === "production" ? "; Secure" : "")
+    );
+  }
+}
+
 // ── withAuth ──────────────────────────────────────────────────────────────────
 type RouteHandler = (
   req: NextRequest,
@@ -503,7 +523,7 @@ export function withAuth(
         { success: false, message: "Token tidak valid" },
         { status: 401 }
       );
-      res.cookies.delete("token");
+      clearTokenCookie(res);
       return res;
     }
 
