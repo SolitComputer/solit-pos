@@ -156,8 +156,12 @@ export default function EarlyCheckoutPage() {
                           {r.status === "PENDING" ? "Menunggu" : r.status === "APPROVED" ? "Disetujui" : "Ditolak"}
                         </span>
                       </div>
-                      <p className="text-[11px] text-gray-400 mb-1.5">
+                      <p className="text-[11px] text-gray-400 mb-0.5">
                         {new Date(r.request_date + "T12:00:00").toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
+                      </p>
+                      <p className="text-[11px] text-gray-400 mb-1.5 flex items-center gap-1">
+                        <Clock className="w-3 h-3" />
+                        Diajukan {new Date(r.requested_at ?? r.created_at).toLocaleString("id-ID", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}
                       </p>
                       <p className="text-xs text-gray-700 bg-gray-50 border border-gray-100 rounded-xl px-3 py-2">{r.reason}</p>
                       {r.status === "REJECTED" && r.rejection_note && (
