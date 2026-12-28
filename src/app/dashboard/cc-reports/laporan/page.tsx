@@ -14,6 +14,7 @@ import CCReportModal from "@/components/cc/CCReportModal";
 import MerkSelect from "@/components/cc/MerkSelect";
 import DashboardLayout from "@/components/layout/DashboardLayout";
 import { getAuthUser } from "@/hooks/useAuthUser";
+import { exportCCReportsExcel } from "@/lib/ccReportsExport";
 
 type Filter = "ALL" | CCStatus;
 
@@ -54,6 +55,7 @@ export default function CCLaporanPage() {
   const [debouncedQ, setDebouncedQ] = useState("");
   const [filter, setFilter] = useState<Filter>("ALL");
   const [brand, setBrand] = useState<BrandFilter>("ALL");
+  const [exporting, setExporting] = useState(false);
 
   // ── Debounce pencarian: hindari 1 request per ketikan ──────────────────────
   useEffect(() => {
@@ -180,6 +182,24 @@ export default function CCLaporanPage() {
       alert("Terjadi kesalahan jaringan saat menghapus laporan");
     } finally {
       setDeletingId(null);
+    }
+  };
+
+  // Export Excel — ikut tab BRAND yang aktif (Semua = semua konten, SOLIT = hanya SOLIT, dst)
+  const handleExport = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const brandLabel = BRAND_TABS.find((b) => b.key === brand)?.label ?? "Semua";
+      const count = await exportCCReportsExcel(
+        { brand: brand === "ALL" ? null : brand },
+        brandLabel
+      );
+      if (count === 0) alert(`Tidak ada konten untuk brand ${brandLabel}.`);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Gagal export Excel");
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -320,6 +340,19 @@ export default function CCLaporanPage() {
               placeholder="Cari judul konten…"
               className="ml-auto w-full rounded-xl border border-gray-200 px-4 py-2 text-sm outline-none transition focus:ring-4 focus:ring-gray-900/5 sm:w-64"
             />
+            <button
+              type="button"
+              onClick={handleExport}
+              disabled={exporting}
+              className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-bold text-white transition hover:bg-emerald-700 disabled:opacity-50 sm:w-auto"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+              </svg>
+              {exporting ? "Menyiapkan…" : "Export Excel"}
+            </button>
           </div>
 
           {/* Info hasil */}

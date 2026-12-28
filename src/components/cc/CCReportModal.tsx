@@ -9,7 +9,7 @@ import {
   CC_STATUS_META, CC_PLATFORMS, PLATFORM_COLOR, platformLabel, CC_BRANDS, BRAND_META, DEFAULT_BRAND,
   computeStatus, canStartPosting, canFinish, isoToLocalInput, localInputToIso, durationLabel,
 } from "@/lib/ccReports";
-import { parsePostUrl, isAutoSyncPlatform, SYNC_STATUS_META, type SyncStatus } from "@/lib/ccMetrics";
+import { isAutoSyncPlatform, SYNC_STATUS_META, type SyncStatus } from "@/lib/ccMetrics";
 
 interface Props {
   report: CCReport;
@@ -604,21 +604,12 @@ function PostingSection({
   ).filter(Boolean) as CCBrand[];
   const [postBrand, setPostBrand] = useState<CCBrand>(reportBrands[0] ?? report.brand);
   const [platform, setPlatform] = useState<string>("Instagram");
-  const [url, setUrl] = useState("");
   const [adding, setAdding] = useState(false);
   const [syncingId, setSyncingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const input =
     "w-full rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-sm outline-none transition focus:ring-4 focus:ring-gray-900/5";
-
-  const onUrlChange = (v: string) => {
-    setUrl(v);
-    const parsed = parsePostUrl(v);
-    if (parsed && (CC_PLATFORMS as readonly string[]).includes(parsed.platform)) {
-      setPlatform(parsed.platform);
-    }
-  };
 
   const reloadPostings = async () => {
     const res = await fetch(`/api/cc-reports/${report.id}/postings`);
@@ -636,7 +627,7 @@ function PostingSection({
         body: JSON.stringify({
           brand: postBrand,
           platform,
-          post_url: url.trim() || null,
+          post_url: null, // link tidak diinput di sini lagi — metrik diisi manual
           posted_at: new Date().toISOString(),
         }),
       });
@@ -647,7 +638,6 @@ function PostingSection({
         return;
       }
 
-      setUrl("");
       await reloadPostings();
       //  error sync TIDAK lagi disembunyikan
       if (json.message && !json.synced) {
@@ -746,12 +736,6 @@ function PostingSection({
       {/* Tambah posting */}
       {!finished && !locked && (
         <div className="space-y-2 rounded-2xl bg-white p-3 ring-1 ring-gray-100">
-          <input
-            className={input}
-            placeholder="Tempel link posting (YouTube / IG / TikTok / Shopee…)"
-            value={url}
-            onChange={(e) => onUrlChange(e.target.value)}
-          />
           <div className="flex gap-2">
             {reportBrands.length > 1 && (
               <select
@@ -775,18 +759,18 @@ function PostingSection({
               disabled={adding}
               className="rounded-lg bg-gray-900 px-4 py-1.5 text-sm font-bold text-white transition hover:bg-gray-800 disabled:opacity-40"
             >
-              {adding ? "Menarik…" : "+ Tambah"}
+              {adding ? "Menyimpan…" : "+ Tambah"}
             </button>
           </div>
 
           <p className="text-[11px] text-gray-400">
-            YouTube · Instagram · TikTok → metrik ditarik <b>otomatis</b> dari link. Platform lain diisi manual.
+            Pilih toko &amp; platform lalu klik <b>+ Tambah</b>. View, Like, Komen dll diisi <b>manual</b> di kartu posting di bawah.
           </p>
         </div>
       )}
 
       {postings.length === 0 ? (
-        <p className="py-8 text-center text-sm text-gray-400">Belum ada posting. Tambah link di atas.</p>
+        <p className="py-8 text-center text-sm text-gray-400">Belum ada posting. Klik + Tambah di atas.</p>
       ) : (
         postings.map((p) => {
           const auto = isAutoSyncPlatform(p.platform);
