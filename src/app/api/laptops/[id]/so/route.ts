@@ -98,20 +98,30 @@ async function patchHandler(req: NextRequest, props: Props, user: AuthUser) {
     try {
       const { data: unitsBefore } = await supabase
         .from("laptop_units")
-        .select("id, serial_number, status, msj_group_id")
+        .select("id, serial_number, status")
         .eq("laptop_id", id);
 
       const unitAktif = (unitsBefore ?? []).filter(
-        (u) => !OUT_STATUSES_PROPAGATE.has(u.status) && !u.msj_group_id
+        (u) => !OUT_STATUSES_PROPAGATE.has(u.status)
       );
 
       if (unitAktif.length > 0) {
         const unitIds = unitAktif.map((u) => u.id);
         // Update semua unit aktif sekaligus — 1 query, atomic.
-        await supabase
+        const { data: unitTersimpan, error: unitErr } = await supabase
           .from("laptop_units")
           .update({ so_at: nowIso, so_by: user.name })
-          .in("id", unitIds);
+          .in("id", unitIds)
+          .select("id");
+
+        // Supabase TIDAK melempar exception saat gagal, jadi wajib dicek manual.
+        if (unitErr || (unitTersimpan?.length ?? 0) !== unitIds.length) {
+          console.error("[PATCH /api/laptops/[id]/so] gagal sinkron unit:", unitErr);
+          return NextResponse.json(
+            { success: false, message: "SO gagal disinkronkan ke unit. Silakan coba lagi." },
+            { status: 500 }
+          );
+        }
 
         // Log tiap unit ke laptop_unit_so_logs supaya riwayat SO per-unit
         // di tab SO Laptop juga nyata, bukan "tiba-tiba sudah SO".

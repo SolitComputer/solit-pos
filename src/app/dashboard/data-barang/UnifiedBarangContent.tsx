@@ -409,8 +409,8 @@ function normalizeSnLepas(u: any, tipe: ItemType): UnifiedRow {
         minus: tipe === "LAPTOP" ? (u.status === "SERVICE" || u.status === "BELUM_SIAP" ? 1 : 0) : null,
         minus_siap_jual: tipe === "LAPTOP" ? (u.status === "MINUS_SIAP_JUAL" ? 1 : 0) : null,
         stok: tipe === "AKSESORIS" ? (isOut ? 0 : 1) : null,
-        so_at: null, so_by: null, audited_at: null, audited_by: null,
-        so_done: 0, audit_done: 0, pinjam_done: 0,
+        so_at: u.so_at ?? null, so_by: u.so_by ?? null, audited_at: null, audited_by: null,
+        so_done: !isOut && isUnitSoActive(u.so_at) ? 1 : 0, audit_done: 0, pinjam_done: 0,
         unit_id: u.id, unit_count: isOut ? 0 : 1,
         is_pedagang_listed: false,
         branch: (u.branch === "UTAMA" || u.branch === "JOGJA") ? u.branch : null,
@@ -1683,15 +1683,34 @@ export default function UnifiedBarangContent() {
     const toggleSo = async (row: UnifiedRow, note: string) => {
         setSoingId(row.id);
         try {
-            const url = row.tipe === "LAPTOP" ? `/api/laptops/${row.id}/so` : `/api/accessories/${row.id}/so`;
-            const res = await fetch(url, {
+            // SN Lepas laptop: row.id = id UNIT, jadi pakai endpoint SO per-unit.
+            const url = row.tipe === "LAPTOP"
+                ? (row.is_sn_lepas ? `/api/units/${row.id}/so` : `/api/laptops/${row.id}/so`)
+                : `/api/accessories/${row.id}/so`;            const res = await fetch(url, {
                 method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ notes: note }),
             });
             const json = await res.json();
             if (!json.success) throw new Error(json.message || "Gagal update SO");
             setRows(prev => {
-                const next = prev.map(r => r.id === row.id ? { ...r, so_at: json.data.so_at, so_by: json.data.so_by } : r);
-                writeBarangCache(next);
+                const { so_at, so_by } = json.data as { so_at: string | null; so_by: string | null };
+                const next = prev.map((r): UnifiedRow => {
+                    if (r.id !== row.id || r.tipe !== row.tipe) return r;
+                    const updated: UnifiedRow = { ...r, so_at, so_by };
+                    if (r.tipe !== "LAPTOP") return updated;
+                    // Status laptop dibaca dari unit (so_done), jadi unit di state
+                    // harus ikut ditandai, sama seperti yang dilakukan API.
+                    const raw = r.raw as LaptopRaw;
+                    return {
+                        ...updated,
+                        so_done: isSoActive(so_at) ? r.unit_count : 0,
+                        raw: {
+                            ...raw,
+                            laptop_units: (raw.laptop_units ?? []).map(u =>
+                                OUT_STATUSES.has(u.status) ? u : { ...u, so_at, so_by }
+                            ),
+                        },
+                    };
+                });                writeBarangCache(next);
                 return next;
             });
             toast.success("Status SO diperbarui");
@@ -1962,8 +1981,9 @@ export default function UnifiedBarangContent() {
             try {
                 const { row, kind } = historyTarget;
                 const url = kind === "so"
-                    ? (row.tipe === "LAPTOP" ? `/api/laptops/${row.id}/so` : `/api/accessories/${row.id}/so`)
-                    : (row.tipe === "LAPTOP" ? `/api/laptops/${row.id}/audit` : `/api/accessories/${row.id}/audit`);
+                    ? (row.tipe === "LAPTOP"
+                        ? (row.is_sn_lepas ? `/api/units/${row.id}/so` : `/api/laptops/${row.id}/so`)
+                        : `/api/accessories/${row.id}/so`)                    : (row.tipe === "LAPTOP" ? `/api/laptops/${row.id}/audit` : `/api/accessories/${row.id}/audit`);
                 const res = await fetch(url);
                 const json = await res.json();
                 const raw = json.data?.history ?? [];

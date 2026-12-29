@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { supabase } from "@/services/supabase";
+import { supabaseAdmin as supabase } from "@/services/supabaseAdmin";
 import { withAuth, AuthUser } from "@/lib/auth";
 import { logActivity } from "@/lib/activityLogger";
 import { SO_ROLES, SO_LIMITED_USER_IDS, expandRolesWithParents } from "@/lib/permissions";
@@ -13,10 +13,9 @@ interface Props {
 
 // Sama polanya dgn canSoLaptop() di /api/laptops/[id]/so — bedanya di sini
 // cek status unit itu SENDIRI (bukan agregat), karena 1 unit = 1 baris.
-async function canSoUnit(user: AuthUser, unitStatus: string, isPriceComplete: boolean): Promise<boolean> {
-  const effectiveRoles = expandRolesWithParents(user.roles ?? [user.role]);
+function canSoUnit(user: AuthUser, unitStatus: string): boolean {  const effectiveRoles = expandRolesWithParents(user.roles ?? [user.role]);
   if (effectiveRoles.some((r) => (SO_ROLES as string[]).includes(r))) return true;
-  if (SO_LIMITED_USER_IDS.includes(user.id)) return unitStatus === "SIAP_JUAL" && isPriceComplete;
+  if (SO_LIMITED_USER_IDS.includes(user.id)) return unitStatus === "SIAP_JUAL";
   return false;
 }
 
@@ -33,7 +32,7 @@ async function patchHandler(req: NextRequest, props: Props, user: AuthUser) {
 
     const { data: current, error: readErr } = await supabase
       .from("laptop_units")
-      .select("id, serial_number, laptop_id, so_at, so_by")
+      .select("id, serial_number, laptop_id, status, so_at, so_by")
       .eq("id", id)
       .single();
 
@@ -41,6 +40,13 @@ async function patchHandler(req: NextRequest, props: Props, user: AuthUser) {
       return NextResponse.json(
         { success: false, message: readErr?.message || "Unit tidak ditemukan" },
         { status: 404 }
+      );
+    }
+
+    if (!canSoUnit(user, current.status)) {
+      return NextResponse.json(
+        { success: false, message: "Forbidden: kamu tidak punya akses SO unit ini" },
+        { status: 403 }
       );
     }
 
@@ -110,9 +116,10 @@ async function patchHandler(req: NextRequest, props: Props, user: AuthUser) {
         .eq("laptop_id", current.laptop_id);
 
       const aktif = (siblings ?? []).filter(
-        (u) => !OUT_STATUSES_ROLLUP.has(u.status) && !u.msj_group_id
+        (u) => !OUT_STATUSES_ROLLUP.has(u.status)
       );
-      const allSo = aktif.length > 0 && aktif.every((u) => u.so_at != null);
+      // so_at 2000-01-01 = penanda hasil Reset SO, jadi dihitung BELUM SO.
+      const allSo = aktif.length > 0 && aktif.every((u) => !!u.so_at && u.so_at > "2001-01-01");
 
       if (allSo) {
         await supabase

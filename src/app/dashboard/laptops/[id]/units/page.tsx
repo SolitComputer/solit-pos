@@ -73,21 +73,16 @@ const GRADE_ORDER: Record<string, number> = { A: 0, B: 1, C: 2 };
 const AUDIT_TTL_DAYS = 2;
 const AUDIT_TTL_MS = AUDIT_TTL_DAYS * 24 * 60 * 60 * 1000;
 
-//  SO: reset otomatis tiap jam 22:00 WIB, BUKAN tengah malam & BUKAN rolling
-//  24 jam dari waktu SO dibuat — harus sama persis dgn logika di
-//  /api/laptops/[id]/so/route.ts (level model) supaya konsisten di semua halaman.
-//  Caranya: geser waktu WIB mundur SO_RESET_HOUR jam, lalu ambil tanggalnya
-//  sebagai "kunci periode" — 22:00 hari ini s/d 21:59 WIB besok = kunci sama.
-const WIB_OFFSET_MS = 7 * 60 * 60 * 1000; // UTC+7, Indonesia tidak pakai DST
-const SO_RESET_HOUR = 22;
-const soPeriodKey = (d: Date) =>
-    new Date(d.getTime() + WIB_OFFSET_MS - SO_RESET_HOUR * 60 * 60 * 1000).toISOString().slice(0, 10);
+//  SO: reset MANUAL lewat tombol Reset SO di Data Barang (so_at di-set ke
+//  2000-01-01). Aturan ini harus sama dengan UnifiedBarangContent.tsx &
+//  SoLaptopContent.tsx supaya status SO sinkron di semua halaman.
+const SO_ACTIVE_CUTOFF = "2001-01-01";
 
 function isUnitAuditActive(u: LaptopUnit): boolean {
     return !!u.audited_at && Date.now() - new Date(u.audited_at).getTime() < AUDIT_TTL_MS;
 }
 function isUnitSOActive(u: LaptopUnit): boolean {
-    return !!u.so_at && soPeriodKey(new Date(u.so_at)) === soPeriodKey(new Date());
+    return !!u.so_at && u.so_at > SO_ACTIVE_CUTOFF;
 }
 
 function sortUnits(units: LaptopUnit[]): LaptopUnit[] {
@@ -483,9 +478,10 @@ if (laptopData.data) {
             }
 
             if (!res.ok || !json.success) throw new Error(json.message || "Gagal update SO");
-            const wasActive = isUnitSOActive(unit);
+            // Buang cache Data Barang (BARANG_CACHE_KEY) supaya tidak menampilkan SO lama.
+            try { sessionStorage.removeItem("unified-barang-cache-v2"); } catch { /* storage diblokir */ }            const wasActive = isUnitSOActive(unit);
             setUnits(prev => prev.map(u => u.id === unit.id ? { ...u, ...json.data } : u));
-            setToast(wasActive ? "SO unit dibatalkan" : "Unit ditandai sudah SO");
+            setToast(wasActive ? "Status SO diperbarui (SO Ulang)" : "Unit ditandai sudah SO");
             setSoPromptTarget(null);
         } catch (e) {
             setAlertModal(e instanceof Error ? e.message : "Gagal update SO");
@@ -1555,7 +1551,7 @@ if (laptopData.data) {
             )}
             {soPromptTarget && (
                 <SoNotePromptModal
-                    title={soPromptTarget.isActive ? "Batalkan Stok Opname (SO)" : "Proses Stok Opname (SO)"}
+                    title={soPromptTarget.isActive ? "SO Ulang (Stok Opname)" : "Proses Stok Opname (SO)"}
                     label={`SN: ${soPromptTarget.unit.serial_number}`}
                     onConfirm={(note) => handleConfirmUnitSO(soPromptTarget.unit, note)}
                     onClose={() => setSoPromptTarget(null)}
@@ -2108,10 +2104,9 @@ function SoButton({ active, loading, soBy, soAt, onClick }: {
     const expiredButOnceSo = !active && !!soAt;
 
     const title = active
-        ? `SO oleh ${soBy ?? "—"}${soAt ? " · " + new Date(soAt).toLocaleString("id-ID", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : ""}\nKlik untuk batalkan SO`
+        ? `SO oleh ${soBy ?? "—"}${soAt ? " · " + new Date(soAt).toLocaleString("id-ID", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : ""}\nKlik untuk SO ulang`
         : expiredButOnceSo
-            ? `Terakhir SO oleh ${soBy ?? "—"} · ${new Date(soAt as string).toLocaleString("id-ID", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })} (sudah ganti hari, reset otomatis)\nKlik untuk SO lagi`
-            : "Klik untuk tandai sudah SO";
+            ? `Terakhir SO oleh ${soBy ?? "—"} (sudah di-reset)\nKlik untuk SO lagi`            : "Klik untuk tandai sudah SO";
 
     return (
         <button

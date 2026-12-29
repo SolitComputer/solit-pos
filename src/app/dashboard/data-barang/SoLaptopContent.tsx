@@ -159,7 +159,14 @@ export default function SoLaptopContent() {
     const fetchAll = useCallback(async () => {
         setLoading(true);
         try {
-            const res = await fetch(`/api/laptops?_t=${Date.now()}`, { cache: "no-store" });
+            const _t = Date.now();
+            const [res, lepasJson] = await Promise.all([
+                fetch(`/api/laptops?_t=${_t}`, { cache: "no-store" }),
+                // SN Lepas gagal dimuat → daftar unit utama tetap tampil.
+                fetch(`/api/data-barang/sn-lepas?_t=${_t}`, { cache: "no-store" })
+                    .then(r => r.json())
+                    .catch(() => null),
+            ]);
             const json = await res.json();
             if (!json.success) throw new Error(json.message || "Gagal memuat");
 
@@ -187,6 +194,29 @@ export default function SoLaptopContent() {
                         });
                     });
             });
+
+            // SN Lepas (tanpa folder) ikut ditampilkan, sama seperti di Data Barang.
+            const lepas: (LaptopUnitLite & { name?: string | null; brand?: string | null })[] =
+                lepasJson?.success ? (lepasJson.data?.laptop_units ?? []) : [];
+            lepas
+                .filter(u => !OUT_STATUSES.has(u.status))
+                .forEach(u => {
+                    flattened.push({
+                        unit_id: u.id,
+                        laptop_id: "",
+                        serial_number: u.serial_number,
+                        laptop_name: `🆓 ${u.name || u.serial_number}`,
+                        brand: u.brand ?? null,
+                        status: u.status,
+                        so_at: u.so_at ?? null,
+                        so_by: u.so_by ?? null,
+                        is_so_active: isUnitSoActive(u.so_at),
+                        created_at: u.created_at ?? null,
+                        audited_at: u.audited_at ?? null,
+                        audited_by: u.audited_by ?? null,
+                        is_audit_active: isUnitAuditActive(u.audited_at),
+                    });
+                });
 
             setRows(flattened);
         } catch (e) {
@@ -361,6 +391,9 @@ export default function SoLaptopContent() {
             });
             const json = await res.json();
             if (!json.success) throw new Error(json.message || "Gagal update SO");
+
+            // Buang cache Data Barang (BARANG_CACHE_KEY) supaya tidak menampilkan SO lama.
+            try { sessionStorage.removeItem("unified-barang-cache-v2"); } catch { /* storage diblokir */ }
 
             // ③ Koreksi dengan data server yang akurat
             setRows(prev => prev.map(r =>
