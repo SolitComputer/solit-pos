@@ -9,7 +9,7 @@ import { notifyPengajuanDanaResolved } from "@/hooks/usePengajuanDanaNotify";
 import { notifyPengajuanDanaExecuteResolved } from "@/hooks/usePengajuanDanaExecuteNotify";
 import BranchPaymentFields, { type BranchPaymentValue, cashSourceLabel } from "@/components/cashflow/BranchPaymentFields";
 import CategorySelect from "@/components/cashflow/CategorySelect";
-import { canEditNoteKembalian } from "@/lib/fundConfig";
+import { canEditNoteKembalian, FUND_DIVISI_OPTIONS, isFundDivisi, type FundDivisi } from "@/lib/fundConfig";
 import {
   FileText, Wallet, CheckCircle2, Landmark, Pin,
   Plus, X, CheckCheck, RotateCcw, Banknote,
@@ -27,6 +27,7 @@ interface FundRequest {
   payment_method: "CASH" | "SALDO";
   branch: "UTAMA" | "JOGJA";
   cash_location?: "UTAMA" | "JOGJA" | null; // ← akun kas fisik (120/121); NULL = Saldo (110)
+  divisi: FundDivisi | null; // ← label divisi pemohon; NULL = data lama
   is_approved: boolean;
   approved_by_id: string | null;
   approved_by_name: string | null;
@@ -249,6 +250,40 @@ function LocationBadge({ branch }: { branch: "UTAMA" | "JOGJA" }) {
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
+ *  DIVISI — dropdown "Dari Divisi" (dipakai form Ajukan & modal edit Admin).
+ *  Tanpa default: value null = belum dipilih.
+ * ════════════════════════════════════════════════════════════════════════════ */
+function DivisiSelect({
+  value, onChange, required = false, idPrefix,
+}: {
+  value: FundDivisi | null;
+  onChange: (next: FundDivisi | null) => void;
+  required?: boolean;
+  idPrefix: string;
+}) {
+  const id = `${idPrefix}-divisi`;
+  return (
+    <div>
+      <label htmlFor={id} className="block text-xs font-bold text-slate-700 mb-2">
+        Dari Divisi {required && <span className="text-red-500">*</span>}
+      </label>
+      <select
+        id={id}
+        value={value ?? ""}
+        required={required}
+        onChange={(e) => onChange(isFundDivisi(e.target.value) ? e.target.value : null)}
+        className="w-full px-3 py-2.5 text-sm font-semibold text-slate-700 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-400/20 transition"
+      >
+        <option value="" disabled>Pilih divisi…</option>
+        {FUND_DIVISI_OPTIONS.map((d) => (
+          <option key={d} value={d}>{d}</option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+/* ════════════════════════════════════════════════════════════════════════════
  *  SUMMARY CARD (matches dashboard card style)
  * ════════════════════════════════════════════════════════════════════════════ */
 function SummaryCard({
@@ -304,13 +339,15 @@ function FormModal({
 }: {
   open: boolean;
   onClose: () => void;
-  onSubmit: (purpose: string, amount: number, paymentMethod: "CASH" | "SALDO", branch: "UTAMA" | "JOGJA", cashLocation: "UTAMA" | "JOGJA" | null) => Promise<void>;
+  onSubmit: (purpose: string, amount: number, paymentMethod: "CASH" | "SALDO", branch: "UTAMA" | "JOGJA", cashLocation: "UTAMA" | "JOGJA" | null, divisi: FundDivisi) => Promise<void>;
   submitting: boolean;
 }) {
   const [purpose, setPurpose] = useState("");
   const [amount, setAmount] = useState("");
   // ⬅️ BARU: Cabang + Metode (Cash Utama/Jogja / Saldo) — semua null dulu, user WAJIB pilih.
   const [bpf, setBpf] = useState<BranchPaymentValue>({ branch: null, paymentMethod: null, cashLocation: null });
+  // Divisi pemohon — null dulu, user WAJIB pilih sendiri (tanpa default).
+  const [divisi, setDivisi] = useState<FundDivisi | null>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -319,6 +356,7 @@ function FormModal({
       setPurpose("");
       setAmount("");
       setBpf({ branch: null, paymentMethod: null, cashLocation: null });
+      setDivisi(null);
       setTimeout(() => inputRef.current?.focus(), 150);
     }
   }, [open]);
@@ -342,8 +380,9 @@ function FormModal({
     if (!num || num <= 0) { toast.error("Nominal harus lebih dari 0"); return; }
     // ⬅️ BARU: Cabang & Metode wajib dipilih dulu.
     if (!bpf.branch) { toast.error("Pilih Cabang dulu"); return; }
+    if (!divisi) { toast.error("Pilih Divisi dulu"); return; }
     if (!bpf.paymentMethod) { toast.error("Pilih Metode Pembayaran dulu"); return; }
-    await onSubmit(purpose.trim(), num, bpf.paymentMethod, bpf.branch, bpf.cashLocation);
+    await onSubmit(purpose.trim(), num, bpf.paymentMethod, bpf.branch, bpf.cashLocation, divisi);
   };
 
   if (!open) return null;
@@ -426,7 +465,13 @@ function FormModal({
               />
             </div>
           </div>
-          <BranchPaymentFields value={bpf} onChange={setBpf} required idPrefix="ajukan" />
+          <BranchPaymentFields
+            value={bpf}
+            onChange={setBpf}
+            required
+            idPrefix="ajukan"
+            afterBranch={<DivisiSelect value={divisi} onChange={setDivisi} required idPrefix="ajukan" />}
+          />
         </div>
 
         {/* Footer */}
@@ -544,6 +589,7 @@ function EditMetodeModal({
     paymentMethod: fundRequest.payment_method,
     cashLocation: fundRequest.payment_method === "SALDO" ? null : (fundRequest.cash_location ?? "UTAMA"),
   });
+  const [divisi, setDivisi] = useState<FundDivisi | null>(fundRequest.divisi);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -558,7 +604,7 @@ function EditMetodeModal({
       const res = await fetch(`/api/pengajuan-dana/${fundRequest.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-         body: JSON.stringify({ action: "update_payment_method", payment_method: bpf.paymentMethod, cash_location: bpf.cashLocation, branch: bpf.branch }),
+         body: JSON.stringify({ action: "update_payment_method", payment_method: bpf.paymentMethod, cash_location: bpf.cashLocation, branch: bpf.branch, divisi: divisi ?? undefined }),
       });
       const json = await res.json();
       if (!json.success) { toast.error(json.message || "Gagal mengubah metode pembayaran"); return; }
@@ -585,7 +631,13 @@ function EditMetodeModal({
           <button onClick={onClose} className={`w-8 h-8 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center transition ${FOCUS_RING}`}><X className="w-4 h-4" /></button>
         </div>
         <div className="p-5 space-y-2">
-          <BranchPaymentFields value={bpf} onChange={setBpf} required idPrefix="editmetode" />
+          <BranchPaymentFields
+            value={bpf}
+            onChange={setBpf}
+            required
+            idPrefix="editmetode"
+            afterBranch={<DivisiSelect value={divisi} onChange={setDivisi} idPrefix="editmetode" />}
+          />
           <p className="text-[10px] text-slate-400 pt-1">Kebutuhan & nominal tidak bisa diubah dari sini.</p>
         </div>
         <div className="px-5 py-4 border-t border-slate-100 flex gap-3 bg-slate-50/60">
@@ -1024,6 +1076,10 @@ function DetailModal({
               <LocationBadge branch={fundRequest.branch} />
             </div>
           )}
+          <div>
+            <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Divisi</p>
+            <p className="text-sm font-semibold text-slate-700">{fundRequest.divisi ?? "—"}</p>
+          </div>
           <div className="border-t border-slate-100 pt-3 space-y-2.5">
             {fundRequest.is_rejected && (
               <div className="flex items-center justify-between gap-3">
@@ -1703,6 +1759,7 @@ export default function PengajuanDanaPage() {
           payment_method: r.payment_method === "SALDO" ? "SALDO" : "CASH",
           branch: r.branch === "JOGJA" ? "JOGJA" : "UTAMA",
           cash_location: r.cash_location === "JOGJA" ? "JOGJA" : r.cash_location === "UTAMA" ? "UTAMA" : null,
+          divisi: isFundDivisi(r.divisi) ? r.divisi : null,
           created_at: r.created_at ?? new Date(0).toISOString(),
           // ⬅️ BARU: note kembalian — fallback ke null kalau kolom belum ada / belum diisi
           note_kembalian: typeof r.note_kembalian === "string" ? r.note_kembalian : null,
@@ -1742,13 +1799,13 @@ export default function PengajuanDanaPage() {
   // ⬅️ BARU: siapa yang boleh isi Note Kembalian (whitelist di fundConfig.ts)
   const canEditNote = canEditNoteKembalian(userName);
 
-  const handleSubmit = async (purpose: string, amount: number, paymentMethod: "CASH" | "SALDO", branch: "UTAMA" | "JOGJA", cashLocation: "UTAMA" | "JOGJA" | null) => {
+  const handleSubmit = async (purpose: string, amount: number, paymentMethod: "CASH" | "SALDO", branch: "UTAMA" | "JOGJA", cashLocation: "UTAMA" | "JOGJA" | null, divisi: FundDivisi) => {
     setSubmitting(true);
     try {
       const res = await fetch("/api/pengajuan-dana", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ purpose, amount, payment_method: paymentMethod, branch, cash_location: cashLocation }),
+        body: JSON.stringify({ purpose, amount, payment_method: paymentMethod, branch, cash_location: cashLocation, divisi }),
       });
       const json = await res.json();
       if (!json.success) throw new Error(json.message);
@@ -1835,6 +1892,7 @@ export default function PengajuanDanaPage() {
         formatRupiah(r.amount),
         r.payment_method,
         BRANCH_LABEL[r.branch],
+        r.divisi,
         statusText,
         formatDate(r.created_at),
       ].filter(Boolean).join(" ").toLowerCase();
@@ -2166,7 +2224,7 @@ export default function PengajuanDanaPage() {
           ) : (
             <>
             <div className="hidden md:block overflow-x-auto -mx-1 rounded-2xl border border-slate-100">
-              <table className="w-full text-sm min-w-[1340px]">
+              <table className="w-full text-sm min-w-[1460px]">
                 <thead className="sticky top-0 z-10 bg-white">
                   <tr className="border-b border-slate-100">
                     <th className="text-left px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider w-10">No</th>
@@ -2177,6 +2235,7 @@ export default function PengajuanDanaPage() {
                     <th className="text-right px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Nominal</th>
                     <th className="text-center px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Metode</th>
                     <th className="text-center px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Cabang</th>
+                    <th className="text-center px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Divisi</th>
                     <th className="text-center px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Status</th>
                     <th className="text-center px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-l border-slate-100">Persetujui</th>
                     <th className="text-center px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Eksekusi</th>
@@ -2257,6 +2316,14 @@ export default function PengajuanDanaPage() {
 
                         <td className="px-4 py-4 text-center">
                           {row.payment_method === "CASH" ? <LocationBadge branch={row.branch} /> : <span className="text-slate-300 text-xs">—</span>}
+                        </td>
+
+                        <td className="px-4 py-4 text-center">
+                          {row.divisi ? (
+                            <span className="text-xs font-semibold text-slate-600 whitespace-nowrap">{row.divisi}</span>
+                          ) : (
+                            <span className="text-slate-300 text-xs">—</span>
+                          )}
                         </td>
 
                         <td className="px-4 py-4 text-center">
@@ -2492,6 +2559,10 @@ export default function PengajuanDanaPage() {
                     >
                       <p className="text-slate-600 text-sm line-clamp-2 leading-relaxed">{row.purpose}</p>
                     </button>
+
+                    <p className="text-[11px] text-slate-400">
+                      Divisi: <span className="font-semibold text-slate-600">{row.divisi ?? "—"}</span>
+                    </p>
 
                     {/* ⬅️ BARU: foto bukti di kartu mobile — thumbnail yang bisa diklik */}
                     {row.bukti_url && (

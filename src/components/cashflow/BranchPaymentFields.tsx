@@ -12,6 +12,7 @@
 // Cash Jogja (121) DI-DISABLE sampai kas fisik Jogja ada (jogjaCashEnabled=false).
 // Sebelum itu: operasional Jogja dibayar dari Cash Utama -> Cabang=Jogja + Cash Utama.
 
+import type { ReactNode } from "react";
 import { Banknote, Landmark } from "lucide-react";
 
 export type Branch = "UTAMA" | "JOGJA";
@@ -34,6 +35,8 @@ export interface BranchPaymentFieldsProps {
   required?: boolean;
   /** prefix id unik supaya 2 modal di 1 halaman tidak bentrok id select-nya */
   idPrefix?: string;
+  /** field tambahan yang dirender tepat setelah "Cabang" (sebelum Metode Pembayaran) */
+  afterBranch?: ReactNode;
 }
 
 /** Label sumber kas untuk badge/detail: "Cash Utama" | "Cash Jogja" | "Saldo" | "—" */
@@ -50,6 +53,7 @@ export function BranchPaymentFields({
   disabled = false,
   required = false,
   idPrefix = "bpf",
+  afterBranch,
 }: BranchPaymentFieldsProps) {
   const { branch, paymentMethod, cashLocation } = value;
 
@@ -82,6 +86,8 @@ export function BranchPaymentFields({
           </button>
         </div>
       </div>
+
+      {afterBranch}
 
       {/* Metode Pembayaran (akun kas fisik) */}
       <div>

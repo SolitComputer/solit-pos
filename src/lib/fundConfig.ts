@@ -16,6 +16,30 @@ export function canEditNoteKembalian(userName: string | null | undefined): boole
   return NOTE_KEMBALIAN_ALLOWED_NAMES.includes(userName.trim().toLowerCase());
 }
 
+// Daftar divisi pengaju dana (kolom fund_requests.divisi). Isinya HARUS sama
+// persis dengan CHECK constraint di database. Urutan di sini = urutan tampil
+// di dropdown. Divisi cuma label data, BUKAN hak akses.
+export const FUND_DIVISI_OPTIONS = [
+  "Penyedia Barang",
+  "Marketing",
+  "Sales",
+  "Pengelola Barang",
+  "Teknisi",
+  "Customer Services",
+  "Admin Barang",
+  "Akuntansi",
+  "Konten",
+  "Dapur",
+  "Pengantaran",
+  "Pengeluaran Perusahaan Umum",
+] as const;
+
+export type FundDivisi = (typeof FUND_DIVISI_OPTIONS)[number];
+
+export function isFundDivisi(value: unknown): value is FundDivisi {
+  return typeof value === "string" && (FUND_DIVISI_OPTIONS as readonly string[]).includes(value);
+}
+
 type SupabaseLike = { from: (table: string) => any };
 
 // Sumber kebenaran tunggal tombol Eksekusi & realisasi — izin per-AKUN dari
