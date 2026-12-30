@@ -39,7 +39,8 @@ export default function PosPengeluaranSelect({
 }) {
   const kelompok = value.kelompok;
   const posOptions = isKelompok(kelompok) ? POS_BY_KELOMPOK[kelompok] : null;
-  const isOperasional = kelompok === "OPERASIONAL";
+  // ⬅️ UPDATE: label dropdown kedua ikut kelompok (Divisi / Jenis Belanja / Jenis).
+  const labelPos = kelompok === "OPERASIONAL" ? "Divisi" : kelompok === "NON_BISNIS" ? "Jenis" : "Jenis Belanja";
 
   return (
     <div className="space-y-3">
@@ -69,7 +70,7 @@ export default function PosPengeluaranSelect({
       {posOptions && isKelompok(kelompok) && (
         <div>
           <label htmlFor={`${idPrefix}-pos`} className={labelClassName}>
-            {isOperasional ? "Divisi" : "Jenis Belanja"} {required && <span className="text-red-500">*</span>}
+                      {labelPos} {required && <span className="text-red-500">*</span>}
           </label>
           <select
             id={`${idPrefix}-pos`}
@@ -82,7 +83,7 @@ export default function PosPengeluaranSelect({
             }}
             className={selectClassName}
           >
-            <option value="" disabled>{isOperasional ? "Pilih divisi…" : "Pilih jenis belanja…"}</option>
+                       <option value="" disabled>Pilih {labelPos.toLowerCase()}…</option>
             {Object.entries(posOptions).map(([code, label]) => (
               <option key={code} value={code}>{label}</option>
             ))}
