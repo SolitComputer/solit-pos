@@ -29,6 +29,8 @@ import BranchPaymentFields, { type BranchPaymentValue, cashSourceLabel } from "@
 import TesSinkronModal from "@/components/cashflow/TesSinkronModal"; // ⬅️ BARU — modal Tes Sinkron Kas vs Cashflow
 import CategoryManagerModal from "@/components/cashflow/CategoryManagerModal"; // ⬅️ BARU — modal Kelola Kategori Custom
 import CategorySelect, { getCategoryOptions, formatCategoryOptionLabel } from "@/components/cashflow/CategorySelect";
+import PosPengeluaranSelect, { EMPTY_POS, type PosValue } from "@/components/cashflow/PosPengeluaranSelect"; // ⬅️ BARU
+import { needsPos, posLabel, isKelompok, isPosOf } from "@/lib/posPengeluaran"; // ⬅️ BARU
 import { CASHFLOW_ACCOUNT } from "@/lib/accounting"; // ⬅️ BARU: peta kategori → kode akun, dipakai CategoryBadge (ID samar)
 import InlineDateRange from "@/components/common/InlineDateRange"; // dipindah ke komponen bersama (dipakai juga di Laporan Marketing)
 import {
@@ -103,6 +105,9 @@ type Entry = {
     source_nominal?: number | null;
     tx_payment_method?: string | null;
     target_user_id?: string | null; // ⬅️ BARU: ID karyawan pemilik Kasbon/Cicilan (dipakai saat edit)
+    kelompok_pengeluaran?: string | null; // ⬅️ BARU: OPERASIONAL / PERBELANJAAN
+    pos_pengeluaran?: string | null;      // ⬅️ BARU: divisi / jenis belanja
+    pos_diisi_oleh?: string | null;       // ⬅️ BARU: INPUT / PENGAJUAN / MIRA
     created_by_user?: { name: string } | null;
     audited_by_user?: { name: string } | null;
 };
@@ -1048,6 +1053,15 @@ function DetailRow({ label, children }: { label: string; children: React.ReactNo
     );
 }
 
+// ⬅️ BARU: teks kecil Kelompok · Pos di bawah badge kategori (uang keluar kategori biaya saja).
+function PosInline({ entry }: { entry: Entry }) {
+    if (!needsPos(entry.direction, entry.category)) return null;
+    const label = posLabel(entry.kelompok_pengeluaran, entry.pos_pengeluaran);
+    return label
+        ? <p className="text-[9px] font-semibold text-indigo-600 mt-0.5 truncate max-w-[190px]" title={label}>{label}</p>
+        : <p className="text-[9px] font-semibold text-amber-600 mt-0.5">Pos belum diisi</p>;
+}
+
 // ── Detail Modal ──────────────────────────────────────────────────────────────
 // ⬅️ UPDATE: terima customCategories supaya CategoryBadge di detail bisa resolve label custom.
 function DetailModal({ entry, onClose, onDelete, onEdit, customCategories = [] }: {
@@ -1088,6 +1102,12 @@ function DetailModal({ entry, onClose, onDelete, onEdit, customCategories = [] }
                     <DetailRow label="Kategori">
                         <CategoryBadge direction={entry.direction} category={entry.category} tone="plain" customCategories={customCategories} />
                     </DetailRow>
+                    {needsPos(entry.direction, entry.category) && (
+                        <DetailRow label="Kelompok / Pos">
+                            {posLabel(entry.kelompok_pengeluaran, entry.pos_pengeluaran) ?? <span className="text-amber-600 text-xs font-semibold">Belum diisi</span>}
+                            {entry.pos_diisi_oleh === "MIRA" && <p className="text-[10px] text-gray-400 font-normal">diisi Mira</p>}
+                        </DetailRow>
+                    )}
                     {(entry.source_type === "MANUAL" || entry.source_type === "PENGAJUAN_DANA") && (
                         <>
                             <DetailRow label="Metode">
@@ -1172,6 +1192,7 @@ function DetailModal({ entry, onClose, onDelete, onEdit, customCategories = [] }
 // kategori custom yang user buat lewat "Kelola Kategori".
 function ExpenseModal({ onClose, onSaved, customCategories = [] }: { onClose: () => void; onSaved: () => void; customCategories?: CustomCashflowCategory[] }) {
     type ExpenseItem = { category: string; nominal: string };
+    const [posVal, setPosVal] = useState<PosValue>(EMPTY_POS); // ⬅️ BARU: Kelompok + Pos (satu untuk semua baris)
     const [items, setItems] = useState<ExpenseItem[]>([{ category: "", nominal: "" }]); // ⬅️ default KOSONG (poin 5)
     const addItem = () => setItems((prev) => [...prev, { category: "", nominal: "" }]);
     const removeItem = (idx: number) => setItems((prev) => prev.filter((_, i) => i !== idx));
@@ -1179,7 +1200,7 @@ function ExpenseModal({ onClose, onSaved, customCategories = [] }: { onClose: ()
         setItems((prev) => prev.map((it, i) => (i === idx ? { ...it, ...patch } : it)));
     const [targetUserId, setTargetUserId] = useState(""); // ⬅️ BARU: karyawan pemilik Kasbon/Cicilan
     const [keterangan, setKeterangan] = useState("");
-const [tanggal, setTanggal] = useState(() => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" }));
+    const [tanggal, setTanggal] = useState(() => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" }));
     const [bpf, setBpf] = useState<BranchPaymentValue>({ branch: "UTAMA", paymentMethod: "CASH", cashLocation: "UTAMA" });
     const [photoFile, setPhotoFile] = useState<File | null>(null);
     const [saving, setSaving] = useState(false);
@@ -1197,6 +1218,7 @@ const [tanggal, setTanggal] = useState(() => new Date().toLocaleDateString("en-C
         if (items.some((it) => !it.category)) return setError("Pilih kategori dulu untuk setiap baris"); // ⬅️ validasi kategori (poin 5)
         if (items.some((it) => !it.nominal || Number(it.nominal) <= 0)) return setError("Nominal setiap kategori harus lebih dari 0");
         if (items.some((it) => isKasbonCicilanCategory(it.category)) && !targetUserId) return setError("Pilih karyawan dulu untuk Kasbon/Cicilan");
+        if (items.some((it) => needsPos("OUT", it.category)) && (!posVal.kelompok || !posVal.pos)) return setError("Pilih Kelompok & Pos pengeluaran dulu"); // ⬅️ BARU
         setSaving(true); setError("");
         try {
             let photoUrl: string | null = null;
@@ -1216,7 +1238,7 @@ const [tanggal, setTanggal] = useState(() => new Date().toLocaleDateString("en-C
             for (const it of items) {
                 const res = await fetch("/api/cashflow", {
                     method: "POST", headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ direction: "OUT", category: it.category, nominal: Number(it.nominal), keterangan: keterangan.trim() || null, tanggal, payment_method: bpf.paymentMethod, cash_location: bpf.cashLocation, photo_url: photoUrl, target_user_id: isKasbonCicilanCategory(it.category) ? targetUserId : null, branch: bpf.branch }),
+                    body: JSON.stringify({ direction: "OUT", category: it.category, nominal: Number(it.nominal), keterangan: keterangan.trim() || null, tanggal, payment_method: bpf.paymentMethod, cash_location: bpf.cashLocation, photo_url: photoUrl, target_user_id: isKasbonCicilanCategory(it.category) ? targetUserId : null, branch: bpf.branch, kelompok_pengeluaran: needsPos("OUT", it.category) ? posVal.kelompok : null, pos_pengeluaran: needsPos("OUT", it.category) ? posVal.pos : null }),
                 });
                 const json = await res.json();
                 if (!json.success) return setError(json.message || "Gagal menyimpan");
@@ -1275,6 +1297,10 @@ const [tanggal, setTanggal] = useState(() => new Date().toLocaleDateString("en-C
                     {items.some((it) => isKasbonCicilanCategory(it.category)) && (
                         <TargetUserSelect value={targetUserId} onChange={setTargetUserId} selectClassName={inputCls} />
                     )}
+                    {/* ⬅️ BARU: Kelompok + Pos — muncul kalau ada baris kategori biaya (bukan kasbon/hutang/dll) */}
+                    {items.some((it) => needsPos("OUT", it.category)) && (
+                        <PosPengeluaranSelect value={posVal} onChange={setPosVal} required idPrefix="exp" selectClassName={inputCls} labelClassName="text-xs font-semibold text-gray-600 mb-1.5 block" />
+                    )}
                     <div>
                         <label className="text-xs font-semibold text-gray-600 mb-1.5 block">Tanggal</label>
                         <input type="date" value={tanggal} onChange={(e) => setTanggal(e.target.value)} className={inputCls} />
@@ -1304,6 +1330,11 @@ function EditEntryModal({ entry, onClose, onSaved, customCategories = [] }: { en
     const [category, setCategory] = useState(entry.category); // ⬅️ tetap tampilkan kategori lama (poin 5)
     const [nominal, setNominal] = useState(String(entry.nominal ?? ""));
     const [targetUserId, setTargetUserId] = useState(entry.target_user_id ?? ""); // ⬅️ BARU: prefill karyawan dari entry yang diedit
+    // ⬅️ BARU: Kelompok + Pos (uang keluar) — prefill dari entry yang diedit.
+    const [posVal, setPosVal] = useState<PosValue>(() => {
+        const k = entry.kelompok_pengeluaran;
+        return isKelompok(k) && isPosOf(k, entry.pos_pengeluaran) ? { kelompok: k, pos: entry.pos_pengeluaran } : EMPTY_POS;
+    });
     const [keterangan, setKeterangan] = useState(entry.keterangan ?? "");
     const [tanggal, setTanggal] = useState(entry.tanggal);
     const [bpf, setBpf] = useState<BranchPaymentValue>({
@@ -1321,6 +1352,8 @@ function EditEntryModal({ entry, onClose, onSaved, customCategories = [] }: { en
     const removeExtra = (idx: number) => setExtraItems((prev) => prev.filter((_, i) => i !== idx));
     const updateExtra = (idx: number, patch: Partial<ExtraItem>) =>
         setExtraItems((prev) => prev.map((it, i) => (i === idx ? { ...it, ...patch } : it)));
+    // ⬅️ BARU: Kelompok + Pos wajib kalau uang keluar & ada baris kategori biaya.
+    const perluPos = isOut && (needsPos("OUT", category) || extraItems.some((it) => needsPos("OUT", it.category)));
     const [saving, setSaving] = useState(false);
     const [uploadProgress, setUploadProgress] = useState<"idle" | "uploading" | "done">("idle");
     const [error, setError] = useState("");
@@ -1349,6 +1382,8 @@ function EditEntryModal({ entry, onClose, onSaved, customCategories = [] }: { en
         const needsTarget = isKasbonCicilanCategory(category) || extraItems.some((it) => isKasbonCicilanCategory(it.category));
         if (needsTarget && !targetUserId)
             return setError("Pilih karyawan dulu untuk Kasbon/Cicilan");
+        if (perluPos && (!posVal.kelompok || !posVal.pos))
+            return setError("Pilih Kelompok & Pos pengeluaran dulu"); // ⬅️ BARU
 
         setSaving(true);
         setError("");
@@ -1390,6 +1425,13 @@ function EditEntryModal({ entry, onClose, onSaved, customCategories = [] }: { en
                 photo_url: finalPhotoUrl,
                 // ⬅️ BARU: ikut update karyawan. Kalau kategori bukan Kasbon/Cicilan, server mengosongkannya.
                 target_user_id: isKasbonCicilanCategory(category) ? targetUserId : null,
+                // ⬅️ BARU: kelompok/pos — uang keluar saja; kategori bukan biaya → server mengosongkan.
+                ...(isOut
+                    ? {
+                        kelompok_pengeluaran: needsPos("OUT", category) ? posVal.kelompok : null,
+                        pos_pengeluaran: needsPos("OUT", category) ? posVal.pos : null,
+                    }
+                    : {}),
             };
 
             const res = await fetch(`/api/cashflow/${entry.id}`, {
@@ -1420,6 +1462,8 @@ function EditEntryModal({ entry, onClose, onSaved, customCategories = [] }: { en
                             branch,
                             photo_url: finalPhotoUrl,
                             target_user_id: isKasbonCicilanCategory(it.category) ? targetUserId : null,
+                            kelompok_pengeluaran: needsPos("OUT", it.category) ? posVal.kelompok : null, // ⬅️ BARU
+                            pos_pengeluaran: needsPos("OUT", it.category) ? posVal.pos : null, // ⬅️ BARU
                         }),
                     })
                     : await fetch("/api/cashflow", {
@@ -1436,6 +1480,8 @@ function EditEntryModal({ entry, onClose, onSaved, customCategories = [] }: { en
                             branch,
                             photo_url: finalPhotoUrl,
                             target_user_id: isKasbonCicilanCategory(it.category) ? targetUserId : null,
+                            kelompok_pengeluaran: isOut && needsPos("OUT", it.category) ? posVal.kelompok : null, // ⬅️ BARU
+                            pos_pengeluaran: isOut && needsPos("OUT", it.category) ? posVal.pos : null, // ⬅️ BARU
                         }),
                     });
                 const j = await r.json();
@@ -1571,6 +1617,10 @@ function EditEntryModal({ entry, onClose, onSaved, customCategories = [] }: { en
                         Nilainya otomatis terisi karyawan sebelumnya lewat useState targetUserId di atas. */}
                     {(isKasbonCicilanCategory(category) || extraItems.some((it) => isKasbonCicilanCategory(it.category))) && (
                         <TargetUserSelect value={targetUserId} onChange={setTargetUserId} selectClassName={inputCls} />
+                    )}
+                    {/* ⬅️ BARU: Kelompok + Pos (uang keluar kategori biaya) */}
+                    {perluPos && (
+                        <PosPengeluaranSelect value={posVal} onChange={setPosVal} required idPrefix="edit" disabled={entry.is_audited} selectClassName={inputCls} labelClassName="text-xs font-semibold text-gray-600 mb-1.5 block" />
                     )}
                     <div>
                         <label className="text-xs font-semibold text-gray-600 mb-1.5 block">Tanggal</label>
@@ -1906,7 +1956,10 @@ const CashflowTableRow = memo(function CashflowTableRow({
                 {e.source_type === "MODAL_AWAL" ? (
                     <span className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full bg-violet-50 text-violet-600 border border-violet-100"><Wallet size={11} /> Modal Awal</span>
                 ) : (
-                    <CategoryBadge direction={e.direction} category={e.category} customCategories={customCategories} />
+                    <>
+                        <CategoryBadge direction={e.direction} category={e.category} customCategories={customCategories} />
+                        <PosInline entry={e} />
+                    </>
                 )}
             </td>
             <td className={`px-3 py-3 text-right font-mono font-bold text-[13px] tabular-nums whitespace-nowrap ${e.is_voided ? "text-gray-400 line-through decoration-gray-400" : e.direction === "IN" ? "text-emerald-600" : "text-red-600"}`}>
@@ -2609,7 +2662,7 @@ export default function CashflowPage() {
                                     <button
                                         type="button"
                                         onClick={showStaleEntries}
-                                    className="inline-flex items-center gap-1.5 mt-2.5 sm:ml-2 px-2.5 py-1 rounded-full bg-orange-400/10 border border-orange-300/30 text-orange-200 hover:bg-orange-400/20 hover:border-orange-300/50 backdrop-blur-sm active:scale-95 transition-all"                                        title="Klik untuk lihat entry yang sudah diaudit tapi harga transaksinya berubah"
+                                        className="inline-flex items-center gap-1.5 mt-2.5 sm:ml-2 px-2.5 py-1 rounded-full bg-orange-400/10 border border-orange-300/30 text-orange-200 hover:bg-orange-400/20 hover:border-orange-300/50 backdrop-blur-sm active:scale-95 transition-all" title="Klik untuk lihat entry yang sudah diaudit tapi harga transaksinya berubah"
                                     >
                                         <IconAlertTriangle />
                                         <p className="text-[11px] font-semibold">{summary.stale} entry sudah diaudit tapi harga transaksinya berubah</p>

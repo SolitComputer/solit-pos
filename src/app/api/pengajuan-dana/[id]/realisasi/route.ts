@@ -3,6 +3,25 @@ import type { NextRequest } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { canExecuteFund } from "@/lib/fundConfig";
 import { isValidCategory, isKasbonCicilanCategory, type CustomCashflowCategory } from "@/lib/cashflow";
+import { isKelompok, isPosOf, needsPos } from "@/lib/posPengeluaran"; // ⬅️ BARU
+
+// ⬅️ BARU: Kelompok + Pos untuk baris cashflow realisasi. Hanya untuk kategori biaya
+// & kelompok Operasional/Perbelanjaan; selain itu dibiarkan kosong (pengajuan
+// "Bukan Biaya" atau data lama → Mira yang mengisi belakangan kalau diminta Admin).
+function posUntukRealisasi(
+    category: string,
+    kelompok: unknown,
+    pos: unknown,
+    sumber: "PENGAJUAN" | "INPUT" = "PENGAJUAN"
+): Record<string, unknown> {
+    if (!needsPos("OUT", category) || !isKelompok(kelompok) || !isPosOf(kelompok, pos)) return {};
+    return {
+        kelompok_pengeluaran: kelompok,
+        pos_pengeluaran: pos,
+        pos_diisi_oleh: sumber,
+        pos_diisi_at: new Date().toISOString(),
+    };
+}
 
 // ⬅️ BARU: role yang boleh membatalkan realisasi — Admin + Purchasing (biasanya
 // juga yang mengeksekusi & mengisi realisasi pengajuan dana).
@@ -142,7 +161,7 @@ export async function POST(
     // Cek dulu: harus sudah dieksekusi & belum pernah direalisasi sebelumnya
     const { data: fundRequest, error: fetchErr } = await supabase
         .from("fund_requests")
-        .select("id, purpose, is_executed, realisasi_cashflow_id, executed_by_id, executed_by_name, branch")
+               .select("id, purpose, is_executed, realisasi_cashflow_id, executed_by_id, executed_by_name, branch, kelompok_pengeluaran, pos_pengeluaran")
         .eq("id", id)
         .single();
 
@@ -192,7 +211,8 @@ export async function POST(
                 source_id: id,
                 payment_method: pm,
                 photo_url: photo_url ?? null,
-                target_user_id: it.target_user_id, // ⬅️ BARU
+                                target_user_id: it.target_user_id, // ⬅️ BARU
+                ...posUntukRealisasi(it.category, fundRequest.kelompok_pengeluaran, fundRequest.pos_pengeluaran), // ⬅️ BARU
                 branch, // ← cabang realisasi (UTAMA / JOGJA)
                 cash_location: cashLocation, // ← akun kas fisik (120/121); NULL = Saldo (110)
                 created_by: userId,
@@ -287,6 +307,8 @@ export async function PATCH(
         target_user_id?: string | null;
         branch?: string; // ← cabang realisasi (UTAMA / JOGJA)
         cash_location?: string; // ⬅️ BARU: akun kas fisik
+        kelompok_pengeluaran?: string | null; // ⬅️ BARU: dari modal Edit di halaman Cashflow
+        pos_pengeluaran?: string | null; // ⬅️ BARU
     };
     try {
         body = await request.json();
@@ -313,7 +335,7 @@ export async function PATCH(
 
     const { data: fundRequest, error: fetchErr } = await supabase
         .from("fund_requests")
-        .select("id, purpose, realisasi_cashflow_id, executed_by_id, executed_by_name, branch")
+                .select("id, purpose, realisasi_cashflow_id, executed_by_id, executed_by_name, branch, kelompok_pengeluaran, pos_pengeluaran")
         .eq("id", id)
         .single();
 
@@ -370,7 +392,11 @@ export async function PATCH(
             source_id: id,
             payment_method: pm,
             photo_url: body.photo_url ?? null,
-            target_user_id: target,
+                       target_user_id: target,
+            // ⬅️ BARU: kelompok/pos — dari modal Edit (kalau dikirim), fallback ke pengajuan.
+            ...(body.kelompok_pengeluaran
+                ? posUntukRealisasi(body.category, body.kelompok_pengeluaran, body.pos_pengeluaran, "INPUT")
+                : posUntukRealisasi(body.category, fundRequest.kelompok_pengeluaran, fundRequest.pos_pengeluaran)),
             branch, // ← cabang realisasi (UTAMA / JOGJA)
             cash_location: cashLocation, // ← akun kas fisik (120/121); NULL = Saldo (110)
             created_by: userId,

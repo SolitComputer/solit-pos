@@ -8,6 +8,7 @@ import {
     isKasbonCicilanCategory,
     type CustomCashflowCategory, // ⬅️ BARU
 } from "@/lib/cashflow";
+import { needsPos, parsePosInput } from "@/lib/posPengeluaran"; // ⬅️ BARU
 
 function getAdmin(): SupabaseClient {
     return createClient(
@@ -212,7 +213,7 @@ export const PUT = withAuth(async (req, ctx, user: any) => {
 
     const { data: entry, error: fetchErr } = await supabase
         .from("cashflow_entries")
-        .select("id, direction, source_type, source_id, is_audited")
+        .select("id, direction, source_type, source_id, is_audited, kelompok_pengeluaran, pos_pengeluaran")
         .eq("id", id)
         .single();
 
@@ -232,8 +233,16 @@ export const PUT = withAuth(async (req, ctx, user: any) => {
         return NextResponse.json({ success: false, message: "Kategori tidak valid" }, { status: 400 });
 
     // ⬅️ BARU: Kasbon/Cicilan wajib menunjuk karyawan
-    if (isKasbonCicilanCategory(category) && !targetUserId)
+        if (isKasbonCicilanCategory(category) && !targetUserId)
         return NextResponse.json({ success: false, message: "Pilih karyawan dulu untuk Kasbon/Cicilan" }, { status: 400 });
+
+    // ⬅️ BARU: Kelompok + Pos (uang keluar saja). Client lama yang tidak mengirim
+    // field ini → nilai lama tidak diubah. Kategori bukan biaya → dikosongkan.
+    const posWajib = needsPos(entry.direction, category);
+    const kirimPos = "kelompok_pengeluaran" in body || "pos_pengeluaran" in body;
+    const posInput = parsePosInput(body.kelompok_pengeluaran, body.pos_pengeluaran, { required: posWajib && kirimPos });
+    if (!posInput.ok)
+        return NextResponse.json({ success: false, message: posInput.message }, { status: 400 });
 
     if (payment_method) {
         if (!["CASH", "SALDO"].includes(payment_method))
@@ -271,6 +280,28 @@ export const PUT = withAuth(async (req, ctx, user: any) => {
     }
     if (photo_url !== undefined) {
         updatePayload.photo_url = photo_url;
+    }
+    // ⬅️ BARU: Kelompok + Pos. Metadata (diisi oleh/waktu) hanya diganti kalau nilainya berubah,
+    // supaya edit nominal/keterangan tidak menghapus jejak "diisi Mira".
+    if (entry.direction === "OUT") {
+        if (!posWajib) {
+            updatePayload.kelompok_pengeluaran = null;
+            updatePayload.pos_pengeluaran = null;
+            updatePayload.pos_diisi_oleh = null;
+            updatePayload.pos_dikonfirmasi_oleh = null;
+            updatePayload.pos_diisi_at = null;
+            updatePayload.pos_alasan = null;
+        } else if (
+            kirimPos &&
+            (posInput.kelompok !== entry.kelompok_pengeluaran || posInput.pos !== entry.pos_pengeluaran)
+        ) {
+            updatePayload.kelompok_pengeluaran = posInput.kelompok;
+            updatePayload.pos_pengeluaran = posInput.pos;
+            updatePayload.pos_diisi_oleh = "INPUT";
+            updatePayload.pos_dikonfirmasi_oleh = null;
+            updatePayload.pos_diisi_at = new Date().toISOString();
+            updatePayload.pos_alasan = null;
+        }
     }
 
     const { data: updated, error: updateErr } = await supabase

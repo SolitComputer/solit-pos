@@ -13,6 +13,7 @@ import {
     type CustomCashflowCategory, // ⬅️ BARU
 } from "@/lib/cashflow";
 import { fetchAllRows } from "@/lib/supabaseFetch";
+import { needsPos, parsePosInput } from "@/lib/posPengeluaran"; // ⬅️ BARU: Kelompok + Pos uang keluar
 
 // ⬅️ BARU: .in() dengan ratusan/ribuan nilai bikin URL ke PostgREST kepanjangan
 // (414 URI Too Long) & hasilnya juga kepotong max-rows 1000. Dipecah per batch,
@@ -1189,6 +1190,21 @@ export const POST = withAuth(async (req, _ctx, user: any) => {
 
     const photoUrl = (body.photo_url as string | undefined) ?? null;
 
+    // ⬅️ BARU: Kelompok + Pos pengeluaran — WAJIB untuk kategori biaya, dikosongkan
+    // untuk kategori bukan biaya (kasbon, hutang, piutang, keuntungan mitra, dll).
+    const posWajib = needsPos("OUT", category);
+    const posInput = parsePosInput(body.kelompok_pengeluaran, body.pos_pengeluaran, { required: posWajib });
+    if (!posInput.ok)
+        return NextResponse.json({ success: false, message: posInput.message }, { status: 400 });
+    const posFields = posWajib
+        ? {
+            kelompok_pengeluaran: posInput.kelompok,
+            pos_pengeluaran: posInput.pos,
+            pos_diisi_oleh: "INPUT",
+            pos_diisi_at: new Date().toISOString(),
+        }
+        : {};
+
     const { data, error } = await supabase
         .from("cashflow_entries")
         .insert({
@@ -1202,6 +1218,7 @@ export const POST = withAuth(async (req, _ctx, user: any) => {
             source_type: "MANUAL",
             payment_method: pm,
             photo_url: photoUrl,
+            ...posFields, // ⬅️ BARU: kelompok/pos pengeluaran
             target_user_id: isKasbonCicilanCategory(category) ? targetUserId : null, // ⬅️ BARU
             branch, // ← cabang
             cash_location: pm === "CASH" ? cashLocation : null, // ← akun kas fisik (120/121); SALDO -> null (110)

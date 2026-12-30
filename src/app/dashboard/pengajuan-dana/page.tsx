@@ -9,7 +9,9 @@ import { notifyPengajuanDanaResolved } from "@/hooks/usePengajuanDanaNotify";
 import { notifyPengajuanDanaExecuteResolved } from "@/hooks/usePengajuanDanaExecuteNotify";
 import BranchPaymentFields, { type BranchPaymentValue, cashSourceLabel } from "@/components/cashflow/BranchPaymentFields";
 import CategorySelect from "@/components/cashflow/CategorySelect";
-import { canEditNoteKembalian, FUND_DIVISI_OPTIONS, isFundDivisi, type FundDivisi } from "@/lib/fundConfig";
+import { canEditNoteKembalian } from "@/lib/fundConfig";
+import PosPengeluaranSelect, { EMPTY_POS, type PosValue } from "@/components/cashflow/PosPengeluaranSelect"; // ⬅️ BARU
+import { KELOMPOK_NON_BIAYA, isKelompok, isKelompokPengajuan, isPosOf, posLabel } from "@/lib/posPengeluaran"; // ⬅️ BARU
 import {
   FileText, Wallet, CheckCircle2, Landmark, Pin,
   Plus, X, CheckCheck, RotateCcw, Banknote,
@@ -27,7 +29,9 @@ interface FundRequest {
   payment_method: "CASH" | "SALDO";
   branch: "UTAMA" | "JOGJA";
   cash_location?: "UTAMA" | "JOGJA" | null; // ← akun kas fisik (120/121); NULL = Saldo (110)
-  divisi: FundDivisi | null; // ← label divisi pemohon; NULL = data lama
+  divisi: string | null; // ← divisi LAMA (sebelum Kelompok/Pos) — cuma ditampilkan sbg fallback
+  kelompok_pengeluaran: string | null; // ⬅️ BARU: OPERASIONAL / PERBELANJAAN / NON_BIAYA
+  pos_pengeluaran: string | null;      // ⬅️ BARU: divisi / jenis belanja
   is_approved: boolean;
   approved_by_id: string | null;
   approved_by_name: string | null;
@@ -250,37 +254,19 @@ function LocationBadge({ branch }: { branch: "UTAMA" | "JOGJA" }) {
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
- *  DIVISI — dropdown "Dari Divisi" (dipakai form Ajukan & modal edit Admin).
- *  Tanpa default: value null = belum dipilih.
+ *  KELOMPOK + POS pengeluaran (menggantikan dropdown Divisi).
+ *  Dropdown-nya pakai komponen bersama PosPengeluaranSelect.
  * ════════════════════════════════════════════════════════════════════════════ */
-function DivisiSelect({
-  value, onChange, required = false, idPrefix,
-}: {
-  value: FundDivisi | null;
-  onChange: (next: FundDivisi | null) => void;
-  required?: boolean;
-  idPrefix: string;
-}) {
-  const id = `${idPrefix}-divisi`;
-  return (
-    <div>
-      <label htmlFor={id} className="block text-xs font-bold text-slate-700 mb-2">
-        Dari Divisi {required && <span className="text-red-500">*</span>}
-      </label>
-      <select
-        id={id}
-        value={value ?? ""}
-        required={required}
-        onChange={(e) => onChange(isFundDivisi(e.target.value) ? e.target.value : null)}
-        className="w-full px-3 py-2.5 text-sm font-semibold text-slate-700 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-400/20 transition"
-      >
-        <option value="" disabled>Pilih divisi…</option>
-        {FUND_DIVISI_OPTIONS.map((d) => (
-          <option key={d} value={d}>{d}</option>
-        ))}
-      </select>
-    </div>
-  );
+function posValueOf(fr: Pick<FundRequest, "kelompok_pengeluaran" | "pos_pengeluaran">): PosValue {
+  const k = fr.kelompok_pengeluaran;
+  if (k === KELOMPOK_NON_BIAYA) return { kelompok: KELOMPOK_NON_BIAYA, pos: null };
+  if (isKelompok(k) && isPosOf(k, fr.pos_pengeluaran)) return { kelompok: k, pos: fr.pos_pengeluaran };
+  return EMPTY_POS;
+}
+
+/** Teks tampil: "Operasional · Marketing"; data lama → "Divisi: …"; kosong → null. */
+function posText(fr: Pick<FundRequest, "kelompok_pengeluaran" | "pos_pengeluaran" | "divisi">): string | null {
+  return posLabel(fr.kelompok_pengeluaran, fr.pos_pengeluaran) ?? (fr.divisi ? `Divisi: ${fr.divisi}` : null);
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
@@ -339,15 +325,15 @@ function FormModal({
 }: {
   open: boolean;
   onClose: () => void;
-  onSubmit: (purpose: string, amount: number, paymentMethod: "CASH" | "SALDO", branch: "UTAMA" | "JOGJA", cashLocation: "UTAMA" | "JOGJA" | null, divisi: FundDivisi) => Promise<void>;
+  onSubmit: (purpose: string, amount: number, paymentMethod: "CASH" | "SALDO", branch: "UTAMA" | "JOGJA", cashLocation: "UTAMA" | "JOGJA" | null, pos: PosValue) => Promise<void>;
   submitting: boolean;
 }) {
   const [purpose, setPurpose] = useState("");
   const [amount, setAmount] = useState("");
   // ⬅️ BARU: Cabang + Metode (Cash Utama/Jogja / Saldo) — semua null dulu, user WAJIB pilih.
   const [bpf, setBpf] = useState<BranchPaymentValue>({ branch: null, paymentMethod: null, cashLocation: null });
-  // Divisi pemohon — null dulu, user WAJIB pilih sendiri (tanpa default).
-  const [divisi, setDivisi] = useState<FundDivisi | null>(null);
+  // ⬅️ BARU: Kelompok + Pos — kosong dulu, user WAJIB pilih sendiri (tanpa default).
+  const [posVal, setPosVal] = useState<PosValue>(EMPTY_POS);
   const backdropRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -356,7 +342,7 @@ function FormModal({
       setPurpose("");
       setAmount("");
       setBpf({ branch: null, paymentMethod: null, cashLocation: null });
-      setDivisi(null);
+      setPosVal(EMPTY_POS);
       setTimeout(() => inputRef.current?.focus(), 150);
     }
   }, [open]);
@@ -380,9 +366,9 @@ function FormModal({
     if (!num || num <= 0) { toast.error("Nominal harus lebih dari 0"); return; }
     // ⬅️ BARU: Cabang & Metode wajib dipilih dulu.
     if (!bpf.branch) { toast.error("Pilih Cabang dulu"); return; }
-    if (!divisi) { toast.error("Pilih Divisi dulu"); return; }
+    if (!posVal.kelompok || (posVal.kelompok !== KELOMPOK_NON_BIAYA && !posVal.pos)) { toast.error("Pilih Kelompok & Pos pengeluaran dulu"); return; }
     if (!bpf.paymentMethod) { toast.error("Pilih Metode Pembayaran dulu"); return; }
-    await onSubmit(purpose.trim(), num, bpf.paymentMethod, bpf.branch, bpf.cashLocation, divisi);
+    await onSubmit(purpose.trim(), num, bpf.paymentMethod, bpf.branch, bpf.cashLocation, posVal);
   };
 
   if (!open) return null;
@@ -470,7 +456,7 @@ function FormModal({
             onChange={setBpf}
             required
             idPrefix="ajukan"
-            afterBranch={<DivisiSelect value={divisi} onChange={setDivisi} required idPrefix="ajukan" />}
+            afterBranch={<PosPengeluaranSelect value={posVal} onChange={setPosVal} required allowNonBiaya idPrefix="ajukan" />}
           />
         </div>
 
@@ -589,7 +575,7 @@ function EditMetodeModal({
     paymentMethod: fundRequest.payment_method,
     cashLocation: fundRequest.payment_method === "SALDO" ? null : (fundRequest.cash_location ?? "UTAMA"),
   });
-  const [divisi, setDivisi] = useState<FundDivisi | null>(fundRequest.divisi);
+  const [posVal, setPosVal] = useState<PosValue>(() => posValueOf(fundRequest)); // ⬅️ BARU
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -604,7 +590,7 @@ function EditMetodeModal({
       const res = await fetch(`/api/pengajuan-dana/${fundRequest.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-         body: JSON.stringify({ action: "update_payment_method", payment_method: bpf.paymentMethod, cash_location: bpf.cashLocation, branch: bpf.branch, divisi: divisi ?? undefined }),
+        body: JSON.stringify({ action: "update_payment_method", payment_method: bpf.paymentMethod, cash_location: bpf.cashLocation, branch: bpf.branch, kelompok_pengeluaran: posVal.kelompok ?? undefined, pos_pengeluaran: posVal.pos ?? undefined }),
       });
       const json = await res.json();
       if (!json.success) { toast.error(json.message || "Gagal mengubah metode pembayaran"); return; }
@@ -636,7 +622,7 @@ function EditMetodeModal({
             onChange={setBpf}
             required
             idPrefix="editmetode"
-            afterBranch={<DivisiSelect value={divisi} onChange={setDivisi} idPrefix="editmetode" />}
+            afterBranch={<PosPengeluaranSelect value={posVal} onChange={setPosVal} allowNonBiaya idPrefix="editmetode" />}
           />
           <p className="text-[10px] text-slate-400 pt-1">Kebutuhan & nominal tidak bisa diubah dari sini.</p>
         </div>
@@ -821,7 +807,7 @@ function RealisasiModal({
   // ⬅️ BARU: daftar karyawan utk "Untuk Karyawan" per baris Kasbon/Cicilan
   const [targetUsers, setTargetUsers] = useState<{ id: string; name: string; role: string }[]>([]);
   useEffect(() => {
-    fetch("/api/cashflow/users").then((r) => r.json()).then((d) => { if (d.success) setTargetUsers(d.data || []); }).catch(() => {});
+    fetch("/api/cashflow/users").then((r) => r.json()).then((d) => { if (d.success) setTargetUsers(d.data || []); }).catch(() => { });
   }, []);
   const [keterangan, setKeterangan] = useState(fundRequest.purpose);
   const [tanggal, setTanggal] = useState(new Date().toISOString().slice(0, 10));
@@ -929,7 +915,7 @@ function RealisasiModal({
                 <div key={idx} className="space-y-1.5">
                   <div className="flex items-center gap-2">
                     <span className="w-5 h-5 shrink-0 flex items-center justify-center rounded-md bg-white border border-slate-200 text-[10px] font-bold text-slate-400">{idx + 1}</span>
-                                       <CategorySelect
+                    <CategorySelect
                       direction="OUT"
                       value={it.category}
                       onChange={(cat) => updateItem(idx, { category: cat })}
@@ -1065,7 +1051,7 @@ function DetailModal({
                 )}
               </div>
             </div>
-             <div>
+            <div>
               <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Diajukan</p>
               <p className="text-sm text-slate-700">{formatDateTime(fundRequest.created_at)}</p>
             </div>
@@ -1077,8 +1063,8 @@ function DetailModal({
             </div>
           )}
           <div>
-            <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Divisi</p>
-            <p className="text-sm font-semibold text-slate-700">{fundRequest.divisi ?? "—"}</p>
+            <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Kelompok / Pos</p>
+            <p className="text-sm font-semibold text-slate-700">{posText(fundRequest) ?? "—"}</p>
           </div>
           <div className="border-t border-slate-100 pt-3 space-y-2.5">
             {fundRequest.is_rejected && (
@@ -1759,7 +1745,9 @@ export default function PengajuanDanaPage() {
           payment_method: r.payment_method === "SALDO" ? "SALDO" : "CASH",
           branch: r.branch === "JOGJA" ? "JOGJA" : "UTAMA",
           cash_location: r.cash_location === "JOGJA" ? "JOGJA" : r.cash_location === "UTAMA" ? "UTAMA" : null,
-          divisi: isFundDivisi(r.divisi) ? r.divisi : null,
+          divisi: typeof r.divisi === "string" && r.divisi ? r.divisi : null,
+          kelompok_pengeluaran: isKelompokPengajuan(r.kelompok_pengeluaran) ? r.kelompok_pengeluaran : null, // ⬅️ BARU
+          pos_pengeluaran: typeof r.pos_pengeluaran === "string" ? r.pos_pengeluaran : null, // ⬅️ BARU
           created_at: r.created_at ?? new Date(0).toISOString(),
           // ⬅️ BARU: note kembalian — fallback ke null kalau kolom belum ada / belum diisi
           note_kembalian: typeof r.note_kembalian === "string" ? r.note_kembalian : null,
@@ -1799,13 +1787,13 @@ export default function PengajuanDanaPage() {
   // ⬅️ BARU: siapa yang boleh isi Note Kembalian (whitelist di fundConfig.ts)
   const canEditNote = canEditNoteKembalian(userName);
 
-  const handleSubmit = async (purpose: string, amount: number, paymentMethod: "CASH" | "SALDO", branch: "UTAMA" | "JOGJA", cashLocation: "UTAMA" | "JOGJA" | null, divisi: FundDivisi) => {
+  const handleSubmit = async (purpose: string, amount: number, paymentMethod: "CASH" | "SALDO", branch: "UTAMA" | "JOGJA", cashLocation: "UTAMA" | "JOGJA" | null, pos: PosValue) => {
     setSubmitting(true);
     try {
       const res = await fetch("/api/pengajuan-dana", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ purpose, amount, payment_method: paymentMethod, branch, cash_location: cashLocation, divisi }),
+        body: JSON.stringify({ purpose, amount, payment_method: paymentMethod, branch, cash_location: cashLocation, kelompok_pengeluaran: pos.kelompok, pos_pengeluaran: pos.pos }),
       });
       const json = await res.json();
       if (!json.success) throw new Error(json.message);
@@ -1892,7 +1880,7 @@ export default function PengajuanDanaPage() {
         formatRupiah(r.amount),
         r.payment_method,
         BRANCH_LABEL[r.branch],
-        r.divisi,
+        posText(r), // ⬅️ BARU: Kelompok/Pos (atau divisi lama)
         statusText,
         formatDate(r.created_at),
       ].filter(Boolean).join(" ").toLowerCase();
@@ -2167,16 +2155,16 @@ export default function PengajuanDanaPage() {
                 type="button"
                 onClick={() => { setStatusFilter(f.key); setCurrentPage(1); }}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-bold border transition-all ${FOCUS_RING} ${statusFilter === f.key
-                    ? "bg-indigo-600 text-white border-indigo-600 shadow-sm shadow-indigo-500/20"
-                    : "bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100 hover:text-slate-700"
+                  ? "bg-indigo-600 text-white border-indigo-600 shadow-sm shadow-indigo-500/20"
+                  : "bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100 hover:text-slate-700"
                   }`}
               >
                 <span className={statusFilter === f.key ? "text-white" : "text-slate-400"}>{f.icon}</span>
                 {f.label}
                 <span
                   className={`inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-extrabold ${statusFilter === f.key
-                      ? "bg-white/25 text-white"
-                      : "bg-white text-slate-500 border border-slate-200"
+                    ? "bg-white/25 text-white"
+                    : "bg-white text-slate-500 border border-slate-200"
                     }`}
                 >
                   {f.count}
@@ -2223,499 +2211,499 @@ export default function PengajuanDanaPage() {
             </div>
           ) : (
             <>
-            <div className="hidden md:block overflow-x-auto -mx-1 rounded-2xl border border-slate-100">
-              <table className="w-full text-sm min-w-[1460px]">
-                <thead className="sticky top-0 z-10 bg-white">
-                  <tr className="border-b border-slate-100">
-                    <th className="text-left px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider w-10">No</th>
-                    <th className="text-left px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Pengajuan</th>
-                    <th className="text-left px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Kebutuhan</th>
-                    {/* ⬅️ BARU: kolom foto bukti reimburse dari Mira (chat app) */}
-                    <th className="text-center px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider w-16">Bukti</th>
-                    <th className="text-right px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Nominal</th>
-                    <th className="text-center px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Metode</th>
-                    <th className="text-center px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Cabang</th>
-                    <th className="text-center px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Divisi</th>
-                    <th className="text-center px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Status</th>
-                    <th className="text-center px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-l border-slate-100">Persetujui</th>
-                    <th className="text-center px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Eksekusi</th>
-                    <th className="text-center px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Realisasi</th>
-                    {/* ⬅️ BARU: kolom Note Kembalian */}
-                    <th className="text-center px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Note Kembalian</th>
-                    <th className="text-center px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Tanggal</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-50">
-                  {paginatedData.map((row, idx) => {
-                    const busy = actionLoading[row.id] ?? false;
-                    const canRealisasiRow = row.executed_by_id === userId || userRoles.includes("ADMIN");
+              <div className="hidden md:block overflow-x-auto -mx-1 rounded-2xl border border-slate-100">
+                <table className="w-full text-sm min-w-[1460px]">
+                  <thead className="sticky top-0 z-10 bg-white">
+                    <tr className="border-b border-slate-100">
+                      <th className="text-left px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider w-10">No</th>
+                      <th className="text-left px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Pengajuan</th>
+                      <th className="text-left px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Kebutuhan</th>
+                      {/* ⬅️ BARU: kolom foto bukti reimburse dari Mira (chat app) */}
+                      <th className="text-center px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider w-16">Bukti</th>
+                      <th className="text-right px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Nominal</th>
+                      <th className="text-center px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Metode</th>
+                      <th className="text-center px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Cabang</th>
+                      <th className="text-center px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Kelompok / Pos</th>
+                      <th className="text-center px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Status</th>
+                      <th className="text-center px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider border-l border-slate-100">Persetujui</th>
+                      <th className="text-center px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Eksekusi</th>
+                      <th className="text-center px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Realisasi</th>
+                      {/* ⬅️ BARU: kolom Note Kembalian */}
+                      <th className="text-center px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Note Kembalian</th>
+                      <th className="text-center px-4 py-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Tanggal</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-50">
+                    {paginatedData.map((row, idx) => {
+                      const busy = actionLoading[row.id] ?? false;
+                      const canRealisasiRow = row.executed_by_id === userId || userRoles.includes("ADMIN");
 
-                    return (
-                      <tr
-                        key={row.id}
-                        className={`group hover:bg-slate-50/60 transition-colors ${idx % 2 === 1 ? "bg-slate-50/30" : ""}`}
-                        style={{ animation: `pdSlideUp 0.3s ease-out both`, animationDelay: `${idx * 40}ms` }}
-                      >
-                        <td className="px-4 py-4 text-slate-400 font-semibold tabular-nums text-xs">{(currentPage - 1) * ITEMS_PER_PAGE + idx + 1}</td>
-                        <td className="px-4 py-4">
-                          <div className="flex items-center gap-2.5">
-                            <RequesterAvatar id={row.requester_id} name={row.requester_name} />
-                            <p className="font-bold text-slate-800 text-sm truncate max-w-[160px]">{row.requester_name}</p>
-                          </div>
-                        </td>
+                      return (
+                        <tr
+                          key={row.id}
+                          className={`group hover:bg-slate-50/60 transition-colors ${idx % 2 === 1 ? "bg-slate-50/30" : ""}`}
+                          style={{ animation: `pdSlideUp 0.3s ease-out both`, animationDelay: `${idx * 40}ms` }}
+                        >
+                          <td className="px-4 py-4 text-slate-400 font-semibold tabular-nums text-xs">{(currentPage - 1) * ITEMS_PER_PAGE + idx + 1}</td>
+                          <td className="px-4 py-4">
+                            <div className="flex items-center gap-2.5">
+                              <RequesterAvatar id={row.requester_id} name={row.requester_name} />
+                              <p className="font-bold text-slate-800 text-sm truncate max-w-[160px]">{row.requester_name}</p>
+                            </div>
+                          </td>
 
-                        <td className="px-4 py-4 max-w-[340px]">
-                          <button
-                            type="button"
-                            onClick={() => setDetailTarget(row)}
-                            title="Klik untuk lihat detail lengkap"
-                            className="text-left w-full"
-                          >
-                            <p className="text-slate-600 text-sm line-clamp-3 leading-relaxed">{row.purpose}</p>
-                          </button>
-                        </td>
-
-                        {/* ⬅️ BARU: cell foto bukti — thumbnail kalau ada, "—" kalau null */}
-                        <td className="px-4 py-4 text-center">
-                          {row.bukti_url ? (
+                          <td className="px-4 py-4 max-w-[340px]">
                             <button
                               type="button"
-                              onClick={() => setBuktiViewerUrl(row.bukti_url)}
-                              title="Lihat foto bukti"
-                              className={`inline-block w-11 h-11 rounded-xl overflow-hidden border border-slate-200 bg-slate-50 hover:border-indigo-300 hover:shadow-md transition-all hover:scale-105 active:scale-95 ${FOCUS_RING}`}
+                              onClick={() => setDetailTarget(row)}
+                              title="Klik untuk lihat detail lengkap"
+                              className="text-left w-full"
                             >
-                              <img
-                                src={row.bukti_url}
-                                alt="Foto bukti"
-                                className="w-full h-full object-cover"
-                                loading="lazy"
-                              />
+                              <p className="text-slate-600 text-sm line-clamp-3 leading-relaxed">{row.purpose}</p>
                             </button>
-                          ) : (
-                            <span className="text-slate-300 text-xs">—</span>
-                          )}
-                        </td>
+                          </td>
 
-                        <td className="px-4 py-4 text-right">
-                          <span className="font-extrabold text-slate-900 tabular-nums text-sm">{formatRupiah(row.amount)}</span>
-                        </td>
+                          {/* ⬅️ BARU: cell foto bukti — thumbnail kalau ada, "—" kalau null */}
+                          <td className="px-4 py-4 text-center">
+                            {row.bukti_url ? (
+                              <button
+                                type="button"
+                                onClick={() => setBuktiViewerUrl(row.bukti_url)}
+                                title="Lihat foto bukti"
+                                className={`inline-block w-11 h-11 rounded-xl overflow-hidden border border-slate-200 bg-slate-50 hover:border-indigo-300 hover:shadow-md transition-all hover:scale-105 active:scale-95 ${FOCUS_RING}`}
+                              >
+                                <img
+                                  src={row.bukti_url}
+                                  alt="Foto bukti"
+                                  className="w-full h-full object-cover"
+                                  loading="lazy"
+                                />
+                              </button>
+                            ) : (
+                              <span className="text-slate-300 text-xs">—</span>
+                            )}
+                          </td>
 
-                        <td className="px-4 py-4 text-center">
-                          {userRoles.includes("ADMIN") ? (
-                            <button
-                              type="button"
-                              onClick={() => setEditMetodeTarget(row)}
-                              title="Klik untuk ubah metode pembayaran"
-                            >
+                          <td className="px-4 py-4 text-right">
+                            <span className="font-extrabold text-slate-900 tabular-nums text-sm">{formatRupiah(row.amount)}</span>
+                          </td>
+
+                          <td className="px-4 py-4 text-center">
+                            {userRoles.includes("ADMIN") ? (
+                              <button
+                                type="button"
+                                onClick={() => setEditMetodeTarget(row)}
+                                title="Klik untuk ubah metode pembayaran"
+                              >
+                                <PaymentMethodBadge method={row.payment_method} />
+                              </button>
+                            ) : (
                               <PaymentMethodBadge method={row.payment_method} />
-                            </button>
-                          ) : (
-                            <PaymentMethodBadge method={row.payment_method} />
-                          )}
-                        </td>
+                            )}
+                          </td>
 
-                        <td className="px-4 py-4 text-center">
-                          {row.payment_method === "CASH" ? <LocationBadge branch={row.branch} /> : <span className="text-slate-300 text-xs">—</span>}
-                        </td>
+                          <td className="px-4 py-4 text-center">
+                            {row.payment_method === "CASH" ? <LocationBadge branch={row.branch} /> : <span className="text-slate-300 text-xs">—</span>}
+                          </td>
 
-                        <td className="px-4 py-4 text-center">
-                          {row.divisi ? (
-                            <span className="text-xs font-semibold text-slate-600 whitespace-nowrap">{row.divisi}</span>
-                          ) : (
-                            <span className="text-slate-300 text-xs">—</span>
-                          )}
-                        </td>
+                          <td className="px-4 py-4 text-center">
+                            {posText(row) ? (
+                              <span className="text-xs font-semibold text-slate-600 whitespace-nowrap">{posText(row)}</span>
+                            ) : (
+                              <span className="text-slate-300 text-xs">—</span>
+                            )}
+                          </td>
 
-                        <td className="px-4 py-4 text-center">
-                          <StatusPill approved={row.is_approved} executed={row.is_executed} rejected={row.is_rejected} cancelled={row.is_cancelled} />
-                        </td>
+                          <td className="px-4 py-4 text-center">
+                            <StatusPill approved={row.is_approved} executed={row.is_executed} rejected={row.is_rejected} cancelled={row.is_cancelled} />
+                          </td>
 
-                        {/* Persetujui */}
-                        <td className="px-4 py-4 text-center border-l border-slate-100">
-                          {row.is_approved ? (
-                            <div className="inline-flex flex-col items-center gap-1">
-                              <button
-                                onClick={() => canApprove && !row.is_executed ? handleAction(row.id, "unapprove") : undefined}
-                                disabled={busy || !canApprove || row.is_executed}
-                                title={canApprove && !row.is_executed ? "Batalkan persetujuan" : `Oleh ${row.approved_by_name}`}
-                                className={`w-8 h-8 rounded-2xl flex items-center justify-center transition-all ${FOCUS_RING} ${canApprove && !row.is_executed
-                                  ? "bg-emerald-500 text-white shadow-sm shadow-emerald-500/30 hover:bg-emerald-600 cursor-pointer active:scale-90"
-                                  : "bg-emerald-100 text-emerald-600 cursor-default"
-                                  }`}
-                              >
-                                <CheckCheck className="w-4 h-4" />
-                              </button>
-                              <span className="text-[10px] text-slate-400 max-w-[92px] truncate">{row.approved_by_name}</span>
-                              <span className="text-[9px] text-slate-400 max-w-[92px] text-center leading-tight">{formatDateTime(row.approved_at)}</span>
-                            </div>
-                          ) : row.is_rejected ? (
-                            <div className="inline-flex flex-col items-center gap-1">
-                              <button
-                                onClick={() => canApprove ? handleAction(row.id, "unreject") : undefined}
-                                disabled={busy || !canApprove}
-                                title={canApprove ? "Batalkan penolakan" : `Ditolak oleh ${row.rejected_by_name}`}
-                                className={`w-8 h-8 rounded-2xl flex items-center justify-center transition-all ${FOCUS_RING} ${canApprove
-                                  ? "bg-rose-500 text-white shadow-sm shadow-rose-500/30 hover:bg-rose-600 cursor-pointer active:scale-90"
-                                  : "bg-rose-100 text-rose-600 cursor-default"
-                                  }`}
-                              >
-                                <X className="w-4 h-4" />
-                              </button>
-                              <span className="text-[10px] text-slate-400 max-w-[92px] truncate">{row.rejected_by_name}</span>
-                              <span className="text-[9px] text-slate-400 max-w-[92px] text-center leading-tight">{formatDateTime(row.rejected_at)}</span>
-                            </div>
-                          ) : canApprove ? (
-                            <div className="inline-flex items-center gap-1.5">
-                              <button
-                                onClick={() => handleAction(row.id, "approve")}
-                                disabled={busy}
-                                title="Setujui pengajuan"
-                                className={`w-8 h-8 rounded-2xl border-2 border-dashed border-slate-200 hover:border-emerald-400 hover:bg-emerald-50 flex items-center justify-center transition-all hover:scale-110 active:scale-90 disabled:opacity-50 ${FOCUS_RING}`}
-                              >
-                                {busy
-                                  ? <span className="w-3.5 h-3.5 border-2 border-slate-300 border-t-emerald-500 rounded-full animate-spin" />
-                                  : <CheckCheck className="w-4 h-4 text-slate-300 group-hover:text-emerald-500" />
-                                }
-                              </button>
-                              <button
-                                onClick={() => setRejectTarget(row)}
-                                disabled={busy}
-                                title="Tolak pengajuan"
-                                className={`w-8 h-8 rounded-2xl border-2 border-dashed border-slate-200 hover:border-rose-400 hover:bg-rose-50 flex items-center justify-center transition-all hover:scale-110 active:scale-90 disabled:opacity-50 ${FOCUS_RING}`}
-                              >
-                                <X className="w-4 h-4 text-slate-300 group-hover:text-rose-500" />
-                              </button>
-                            </div>
-                          ) : (
-                            <div className="w-8 h-8 rounded-2xl border-2 border-slate-100 bg-slate-50 mx-auto" />
-                          )}
-                        </td>
-
-                        {/* Eksekusi */}
-                        <td className="px-4 py-4 text-center">
-                          {row.is_executed ? (
-                            <div className="inline-flex flex-col items-center gap-1">
-                              <span
-                                title={`Sudah dieksekusi oleh ${row.executed_by_name} — tidak bisa dibatalkan`}
-                                className="w-8 h-8 rounded-2xl bg-blue-100 text-blue-600 flex items-center justify-center cursor-default"
-                              >
-                                <Banknote className="w-4 h-4" />
-                              </span>
-                              <span className="text-[10px] text-slate-400 max-w-[92px] truncate">{row.executed_by_name}</span>
-                              <span className="text-[9px] text-slate-400 max-w-[92px] text-center leading-tight">{formatDateTime(row.executed_at)}</span>
-                            </div>
-                          ) : canExecute ? (
-                            <button
-                              onClick={() => row.is_approved ? handleAction(row.id, "execute") : toast.error("Harus disetujui dulu")}
-                              disabled={busy || !row.is_approved}
-                              title={row.is_approved ? "Tandai sudah dieksekusi" : "Harus disetujui dulu"}
-                              className={`w-8 h-8 rounded-2xl border-2 border-dashed flex items-center justify-center mx-auto transition-all disabled:opacity-30 disabled:cursor-not-allowed ${FOCUS_RING} ${row.is_approved
-                                ? "border-slate-200 hover:border-blue-400 hover:bg-blue-50 hover:scale-110 active:scale-90"
-                                : "border-slate-100 bg-slate-50"
-                                }`}
-                            >
-                              {busy
-                                ? <span className="w-3.5 h-3.5 border-2 border-slate-300 border-t-blue-500 rounded-full animate-spin" />
-                                : <Banknote className="w-4 h-4 text-slate-300" />
-                              }
-                            </button>
-                          ) : (
-                            <div className={`w-8 h-8 rounded-2xl border-2 mx-auto ${row.is_approved ? "border-slate-200 bg-slate-50" : "border-slate-100 bg-slate-50"}`} />
-                          )}
-                        </td>
-
-                        {/* Realisasi / Batalkan */}
-                        {/* ⬅️ BARU: kolom ini sekarang punya 2 jalur setelah eksekusi —
-                            Isi Realisasi ATAU Batalkan. Baris yang sudah dibatalkan tampil
-                            abu-abu dengan opsi uncancel (eksekutor/ADMIN). */}
-                        <td className="px-4 py-4 text-center">
-                          {row.is_cancelled ? (
-                            <div className="inline-flex flex-col items-center gap-1">
-                              <button
-                                onClick={() => canRealisasiRow ? handleAction(row.id, "uncancel") : undefined}
-                                disabled={busy || !canRealisasiRow}
-                                title={canRealisasiRow ? "Batalkan pembatalan" : `Dibatalkan oleh ${row.cancelled_by_name}`}
-                                className={`w-8 h-8 rounded-2xl flex items-center justify-center transition-all ${FOCUS_RING} ${canRealisasiRow
-                                  ? "bg-slate-400 text-white shadow-sm hover:bg-slate-500 cursor-pointer active:scale-90"
-                                  : "bg-slate-100 text-slate-500 cursor-default"
-                                  }`}
-                              >
-                                <RotateCcw className="w-4 h-4" />
-                              </button>
-                              <span className="text-[10px] text-slate-500 font-semibold">Dibatalkan</span>
-                              <span className="text-[10px] text-slate-400 max-w-[92px] truncate">{row.cancelled_by_name}</span>
-                              <span className="text-[9px] text-slate-400 max-w-[92px] text-center leading-tight">{formatDateTime(row.cancelled_at)}</span>
-                            </div>
-                          ) : row.realisasi_cashflow_id ? (
-                            <div className="inline-flex flex-col items-center gap-1">
-                              <span
-                                title={`Realisasi sudah final · Direalisasi oleh ${row.realisasi_by_name ?? "-"}`}
-                                className="w-8 h-8 rounded-2xl bg-teal-100 text-teal-600 flex items-center justify-center cursor-default"
-                              >
-                                <CheckCircle2 className="w-4 h-4" />
-                              </span>
-                              <span className="text-[10px] text-slate-500 font-semibold max-w-[92px] truncate">{formatRupiah(row.realisasi_nominal ?? 0)}</span>
-                              <span className="text-[9px] text-slate-400 max-w-[92px] truncate">{row.realisasi_by_name}</span>
-                              <span className="text-[9px] text-slate-400 max-w-[92px] text-center leading-tight">{formatDateTime(row.realisasi_at)}</span>
-                            </div>
-                          ) : row.is_executed ? (
-                            canRealisasiRow ? (
+                          {/* Persetujui */}
+                          <td className="px-4 py-4 text-center border-l border-slate-100">
+                            {row.is_approved ? (
+                              <div className="inline-flex flex-col items-center gap-1">
+                                <button
+                                  onClick={() => canApprove && !row.is_executed ? handleAction(row.id, "unapprove") : undefined}
+                                  disabled={busy || !canApprove || row.is_executed}
+                                  title={canApprove && !row.is_executed ? "Batalkan persetujuan" : `Oleh ${row.approved_by_name}`}
+                                  className={`w-8 h-8 rounded-2xl flex items-center justify-center transition-all ${FOCUS_RING} ${canApprove && !row.is_executed
+                                    ? "bg-emerald-500 text-white shadow-sm shadow-emerald-500/30 hover:bg-emerald-600 cursor-pointer active:scale-90"
+                                    : "bg-emerald-100 text-emerald-600 cursor-default"
+                                    }`}
+                                >
+                                  <CheckCheck className="w-4 h-4" />
+                                </button>
+                                <span className="text-[10px] text-slate-400 max-w-[92px] truncate">{row.approved_by_name}</span>
+                                <span className="text-[9px] text-slate-400 max-w-[92px] text-center leading-tight">{formatDateTime(row.approved_at)}</span>
+                              </div>
+                            ) : row.is_rejected ? (
+                              <div className="inline-flex flex-col items-center gap-1">
+                                <button
+                                  onClick={() => canApprove ? handleAction(row.id, "unreject") : undefined}
+                                  disabled={busy || !canApprove}
+                                  title={canApprove ? "Batalkan penolakan" : `Ditolak oleh ${row.rejected_by_name}`}
+                                  className={`w-8 h-8 rounded-2xl flex items-center justify-center transition-all ${FOCUS_RING} ${canApprove
+                                    ? "bg-rose-500 text-white shadow-sm shadow-rose-500/30 hover:bg-rose-600 cursor-pointer active:scale-90"
+                                    : "bg-rose-100 text-rose-600 cursor-default"
+                                    }`}
+                                >
+                                  <X className="w-4 h-4" />
+                                </button>
+                                <span className="text-[10px] text-slate-400 max-w-[92px] truncate">{row.rejected_by_name}</span>
+                                <span className="text-[9px] text-slate-400 max-w-[92px] text-center leading-tight">{formatDateTime(row.rejected_at)}</span>
+                              </div>
+                            ) : canApprove ? (
                               <div className="inline-flex items-center gap-1.5">
                                 <button
-                                  onClick={() => setRealisasiTarget(row)}
-                                  title="Isi realisasi pengeluaran"
-                                  className={`w-8 h-8 rounded-2xl border-2 border-dashed border-slate-200 hover:border-teal-400 hover:bg-teal-50 flex items-center justify-center transition-all hover:scale-110 active:scale-90 ${FOCUS_RING}`}
+                                  onClick={() => handleAction(row.id, "approve")}
+                                  disabled={busy}
+                                  title="Setujui pengajuan"
+                                  className={`w-8 h-8 rounded-2xl border-2 border-dashed border-slate-200 hover:border-emerald-400 hover:bg-emerald-50 flex items-center justify-center transition-all hover:scale-110 active:scale-90 disabled:opacity-50 ${FOCUS_RING}`}
                                 >
-                                  <Banknote className="w-4 h-4 text-slate-300 group-hover:text-teal-500" />
+                                  {busy
+                                    ? <span className="w-3.5 h-3.5 border-2 border-slate-300 border-t-emerald-500 rounded-full animate-spin" />
+                                    : <CheckCheck className="w-4 h-4 text-slate-300 group-hover:text-emerald-500" />
+                                  }
                                 </button>
                                 <button
-                                  onClick={() => setCancelTarget(row)}
-                                  title="Batalkan pengajuan (tidak jadi direalisasi)"
-                                  className={`w-8 h-8 rounded-2xl border-2 border-dashed border-slate-200 hover:border-rose-400 hover:bg-rose-50 flex items-center justify-center transition-all hover:scale-110 active:scale-90 ${FOCUS_RING}`}
+                                  onClick={() => setRejectTarget(row)}
+                                  disabled={busy}
+                                  title="Tolak pengajuan"
+                                  className={`w-8 h-8 rounded-2xl border-2 border-dashed border-slate-200 hover:border-rose-400 hover:bg-rose-50 flex items-center justify-center transition-all hover:scale-110 active:scale-90 disabled:opacity-50 ${FOCUS_RING}`}
                                 >
                                   <X className="w-4 h-4 text-slate-300 group-hover:text-rose-500" />
                                 </button>
                               </div>
                             ) : (
-                              <span className="text-[10px] text-amber-500 font-semibold" title={`Hanya ${row.executed_by_name} yang bisa mengisi realisasi ini`}>Menunggu</span>
-                            )
-                          ) : (
-                            <div className="w-8 h-8 rounded-2xl border-2 border-slate-100 bg-slate-50 mx-auto" title="Harus dieksekusi dulu" />
-                          )}
-                        </td>
+                              <div className="w-8 h-8 rounded-2xl border-2 border-slate-100 bg-slate-50 mx-auto" />
+                            )}
+                          </td>
 
-                        {/* ⬅️ BARU: cell Note Kembalian — read-only untuk semua, editable utk whitelist */}
-                        <td className="px-4 py-4 text-center">
-                          {row.note_kembalian ? (
-                            <div className="inline-flex flex-col items-center gap-1 max-w-[180px]">
+                          {/* Eksekusi */}
+                          <td className="px-4 py-4 text-center">
+                            {row.is_executed ? (
+                              <div className="inline-flex flex-col items-center gap-1">
+                                <span
+                                  title={`Sudah dieksekusi oleh ${row.executed_by_name} — tidak bisa dibatalkan`}
+                                  className="w-8 h-8 rounded-2xl bg-blue-100 text-blue-600 flex items-center justify-center cursor-default"
+                                >
+                                  <Banknote className="w-4 h-4" />
+                                </span>
+                                <span className="text-[10px] text-slate-400 max-w-[92px] truncate">{row.executed_by_name}</span>
+                                <span className="text-[9px] text-slate-400 max-w-[92px] text-center leading-tight">{formatDateTime(row.executed_at)}</span>
+                              </div>
+                            ) : canExecute ? (
+                              <button
+                                onClick={() => row.is_approved ? handleAction(row.id, "execute") : toast.error("Harus disetujui dulu")}
+                                disabled={busy || !row.is_approved}
+                                title={row.is_approved ? "Tandai sudah dieksekusi" : "Harus disetujui dulu"}
+                                className={`w-8 h-8 rounded-2xl border-2 border-dashed flex items-center justify-center mx-auto transition-all disabled:opacity-30 disabled:cursor-not-allowed ${FOCUS_RING} ${row.is_approved
+                                  ? "border-slate-200 hover:border-blue-400 hover:bg-blue-50 hover:scale-110 active:scale-90"
+                                  : "border-slate-100 bg-slate-50"
+                                  }`}
+                              >
+                                {busy
+                                  ? <span className="w-3.5 h-3.5 border-2 border-slate-300 border-t-blue-500 rounded-full animate-spin" />
+                                  : <Banknote className="w-4 h-4 text-slate-300" />
+                                }
+                              </button>
+                            ) : (
+                              <div className={`w-8 h-8 rounded-2xl border-2 mx-auto ${row.is_approved ? "border-slate-200 bg-slate-50" : "border-slate-100 bg-slate-50"}`} />
+                            )}
+                          </td>
+
+                          {/* Realisasi / Batalkan */}
+                          {/* ⬅️ BARU: kolom ini sekarang punya 2 jalur setelah eksekusi —
+                            Isi Realisasi ATAU Batalkan. Baris yang sudah dibatalkan tampil
+                            abu-abu dengan opsi uncancel (eksekutor/ADMIN). */}
+                          <td className="px-4 py-4 text-center">
+                            {row.is_cancelled ? (
+                              <div className="inline-flex flex-col items-center gap-1">
+                                <button
+                                  onClick={() => canRealisasiRow ? handleAction(row.id, "uncancel") : undefined}
+                                  disabled={busy || !canRealisasiRow}
+                                  title={canRealisasiRow ? "Batalkan pembatalan" : `Dibatalkan oleh ${row.cancelled_by_name}`}
+                                  className={`w-8 h-8 rounded-2xl flex items-center justify-center transition-all ${FOCUS_RING} ${canRealisasiRow
+                                    ? "bg-slate-400 text-white shadow-sm hover:bg-slate-500 cursor-pointer active:scale-90"
+                                    : "bg-slate-100 text-slate-500 cursor-default"
+                                    }`}
+                                >
+                                  <RotateCcw className="w-4 h-4" />
+                                </button>
+                                <span className="text-[10px] text-slate-500 font-semibold">Dibatalkan</span>
+                                <span className="text-[10px] text-slate-400 max-w-[92px] truncate">{row.cancelled_by_name}</span>
+                                <span className="text-[9px] text-slate-400 max-w-[92px] text-center leading-tight">{formatDateTime(row.cancelled_at)}</span>
+                              </div>
+                            ) : row.realisasi_cashflow_id ? (
+                              <div className="inline-flex flex-col items-center gap-1">
+                                <span
+                                  title={`Realisasi sudah final · Direalisasi oleh ${row.realisasi_by_name ?? "-"}`}
+                                  className="w-8 h-8 rounded-2xl bg-teal-100 text-teal-600 flex items-center justify-center cursor-default"
+                                >
+                                  <CheckCircle2 className="w-4 h-4" />
+                                </span>
+                                <span className="text-[10px] text-slate-500 font-semibold max-w-[92px] truncate">{formatRupiah(row.realisasi_nominal ?? 0)}</span>
+                                <span className="text-[9px] text-slate-400 max-w-[92px] truncate">{row.realisasi_by_name}</span>
+                                <span className="text-[9px] text-slate-400 max-w-[92px] text-center leading-tight">{formatDateTime(row.realisasi_at)}</span>
+                              </div>
+                            ) : row.is_executed ? (
+                              canRealisasiRow ? (
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    onClick={() => setRealisasiTarget(row)}
+                                    title="Isi realisasi pengeluaran"
+                                    className={`w-8 h-8 rounded-2xl border-2 border-dashed border-slate-200 hover:border-teal-400 hover:bg-teal-50 flex items-center justify-center transition-all hover:scale-110 active:scale-90 ${FOCUS_RING}`}
+                                  >
+                                    <Banknote className="w-4 h-4 text-slate-300 group-hover:text-teal-500" />
+                                  </button>
+                                  <button
+                                    onClick={() => setCancelTarget(row)}
+                                    title="Batalkan pengajuan (tidak jadi direalisasi)"
+                                    className={`w-8 h-8 rounded-2xl border-2 border-dashed border-slate-200 hover:border-rose-400 hover:bg-rose-50 flex items-center justify-center transition-all hover:scale-110 active:scale-90 ${FOCUS_RING}`}
+                                  >
+                                    <X className="w-4 h-4 text-slate-300 group-hover:text-rose-500" />
+                                  </button>
+                                </div>
+                              ) : (
+                                <span className="text-[10px] text-amber-500 font-semibold" title={`Hanya ${row.executed_by_name} yang bisa mengisi realisasi ini`}>Menunggu</span>
+                              )
+                            ) : (
+                              <div className="w-8 h-8 rounded-2xl border-2 border-slate-100 bg-slate-50 mx-auto" title="Harus dieksekusi dulu" />
+                            )}
+                          </td>
+
+                          {/* ⬅️ BARU: cell Note Kembalian — read-only untuk semua, editable utk whitelist */}
+                          <td className="px-4 py-4 text-center">
+                            {row.note_kembalian ? (
+                              <div className="inline-flex flex-col items-center gap-1 max-w-[180px]">
+                                <button
+                                  type="button"
+                                  onClick={() => canEditNote ? setNoteKembalianTarget(row) : setDetailTarget(row)}
+                                  title={canEditNote ? "Klik untuk edit note kembalian" : row.note_kembalian}
+                                  className={`w-8 h-8 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center transition ${canEditNote ? `hover:bg-amber-200 cursor-pointer ${FOCUS_RING}` : "cursor-default"}`}
+                                >
+                                  <StickyNote className="w-4 h-4" />
+                                </button>
+                                <span className="text-[10px] text-slate-500 line-clamp-2 leading-tight text-center">{row.note_kembalian}</span>
+                                {row.note_kembalian_by && <span className="text-[10px] text-slate-400 max-w-[92px] truncate">{row.note_kembalian_by}</span>}
+                                {row.note_kembalian_at && <span className="text-[9px] text-slate-400 max-w-[92px] text-center leading-tight">{formatDateTime(row.note_kembalian_at)}</span>}
+                              </div>
+                            ) : canEditNote ? (
                               <button
                                 type="button"
-                                onClick={() => canEditNote ? setNoteKembalianTarget(row) : setDetailTarget(row)}
-                                title={canEditNote ? "Klik untuk edit note kembalian" : row.note_kembalian}
-                                className={`w-8 h-8 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center transition ${canEditNote ? `hover:bg-amber-200 cursor-pointer ${FOCUS_RING}` : "cursor-default"}`}
+                                onClick={() => setNoteKembalianTarget(row)}
+                                title="Tambah note kembalian"
+                                className={`w-8 h-8 rounded-2xl border-2 border-dashed border-slate-200 hover:border-amber-400 hover:bg-amber-50 flex items-center justify-center mx-auto transition-all hover:scale-110 active:scale-90 ${FOCUS_RING}`}
                               >
-                                <StickyNote className="w-4 h-4" />
+                                <Plus className="w-4 h-4 text-slate-300 group-hover:text-amber-500" />
                               </button>
-                              <span className="text-[10px] text-slate-500 line-clamp-2 leading-tight text-center">{row.note_kembalian}</span>
-                              {row.note_kembalian_by && <span className="text-[10px] text-slate-400 max-w-[92px] truncate">{row.note_kembalian_by}</span>}
-                              {row.note_kembalian_at && <span className="text-[9px] text-slate-400 max-w-[92px] text-center leading-tight">{formatDateTime(row.note_kembalian_at)}</span>}
+                            ) : (
+                              <span className="text-slate-300 text-xs">—</span>
+                            )}
+                          </td>
+
+                          <td className="px-4 py-4 text-center">
+                            <div className="flex flex-col items-center leading-tight">
+                              <span className="text-xs text-slate-500 font-medium whitespace-nowrap tabular-nums">{formatDate(row.created_at)}</span>
+                              <span className="text-[10px] text-slate-400 whitespace-nowrap tabular-nums">{formatTime(row.created_at)}</span>
                             </div>
-                          ) : canEditNote ? (
-                            <button
-                              type="button"
-                              onClick={() => setNoteKembalianTarget(row)}
-                              title="Tambah note kembalian"
-                              className={`w-8 h-8 rounded-2xl border-2 border-dashed border-slate-200 hover:border-amber-400 hover:bg-amber-50 flex items-center justify-center mx-auto transition-all hover:scale-110 active:scale-90 ${FOCUS_RING}`}
-                            >
-                              <Plus className="w-4 h-4 text-slate-300 group-hover:text-amber-500" />
-                            </button>
-                          ) : (
-                            <span className="text-slate-300 text-xs">—</span>
-                          )}
-                        </td>
+                          </td>
 
-                        <td className="px-4 py-4 text-center">
-                          <div className="flex flex-col items-center leading-tight">
-                            <span className="text-xs text-slate-500 font-medium whitespace-nowrap tabular-nums">{formatDate(row.created_at)}</span>
-                            <span className="text-[10px] text-slate-400 whitespace-nowrap tabular-nums">{formatTime(row.created_at)}</span>
-                          </div>
-                        </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
 
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+              {/* ── Kartu Mobile — tampil di HP (< md), gantiin tabel yg susah dibaca di layar kecil ── */}
+              <div className="md:hidden space-y-3">
+                {paginatedData.map((row, idx) => {
+                  const busy = actionLoading[row.id] ?? false;
+                  const canRealisasiRow = row.executed_by_id === userId || userRoles.includes("ADMIN");
 
-            {/* ── Kartu Mobile — tampil di HP (< md), gantiin tabel yg susah dibaca di layar kecil ── */}
-            <div className="md:hidden space-y-3">
-              {paginatedData.map((row, idx) => {
-                const busy = actionLoading[row.id] ?? false;
-                const canRealisasiRow = row.executed_by_id === userId || userRoles.includes("ADMIN");
-
-                return (
-                  <div
-                    key={row.id}
-                    className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm space-y-3"
-                    style={{ animation: "pdSlideUp 0.3s ease-out both", animationDelay: `${idx * 40}ms` }}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <RequesterAvatar id={row.requester_id} name={row.requester_name} size="w-9 h-9" />
-                        <div className="min-w-0">
-                          <p className="font-bold text-slate-800 text-sm truncate">{row.requester_name}</p>
-                          <p className="text-[11px] text-slate-400 tabular-nums">{formatDate(row.created_at)} · {formatTime(row.created_at)}</p>
-                        </div>
-                      </div>
-                      <StatusPill approved={row.is_approved} executed={row.is_executed} rejected={row.is_rejected} cancelled={row.is_cancelled} />
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => setDetailTarget(row)}
-                      title="Klik untuk lihat detail lengkap"
-                      className="text-left w-full"
+                  return (
+                    <div
+                      key={row.id}
+                      className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm space-y-3"
+                      style={{ animation: "pdSlideUp 0.3s ease-out both", animationDelay: `${idx * 40}ms` }}
                     >
-                      <p className="text-slate-600 text-sm line-clamp-2 leading-relaxed">{row.purpose}</p>
-                    </button>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <RequesterAvatar id={row.requester_id} name={row.requester_name} size="w-9 h-9" />
+                          <div className="min-w-0">
+                            <p className="font-bold text-slate-800 text-sm truncate">{row.requester_name}</p>
+                            <p className="text-[11px] text-slate-400 tabular-nums">{formatDate(row.created_at)} · {formatTime(row.created_at)}</p>
+                          </div>
+                        </div>
+                        <StatusPill approved={row.is_approved} executed={row.is_executed} rejected={row.is_rejected} cancelled={row.is_cancelled} />
+                      </div>
 
-                    <p className="text-[11px] text-slate-400">
-                      Divisi: <span className="font-semibold text-slate-600">{row.divisi ?? "—"}</span>
-                    </p>
-
-                    {/* ⬅️ BARU: foto bukti di kartu mobile — thumbnail yang bisa diklik */}
-                    {row.bukti_url && (
                       <button
                         type="button"
-                        onClick={() => setBuktiViewerUrl(row.bukti_url)}
-                        title="Lihat foto bukti"
-                        className={`inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-1.5 pr-3 hover:border-indigo-300 hover:bg-white transition ${FOCUS_RING}`}
+                        onClick={() => setDetailTarget(row)}
+                        title="Klik untuk lihat detail lengkap"
+                        className="text-left w-full"
                       >
-                        <span className="w-12 h-12 rounded-lg overflow-hidden bg-slate-100 shrink-0">
-                          <img src={row.bukti_url} alt="Foto bukti" className="w-full h-full object-cover" loading="lazy" />
-                        </span>
-                        <span className="text-[11px] font-semibold text-slate-600">Foto bukti</span>
+                        <p className="text-slate-600 text-sm line-clamp-2 leading-relaxed">{row.purpose}</p>
                       </button>
-                    )}
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
-                      <span className="font-extrabold text-slate-900 tabular-nums text-sm">{formatRupiah(row.amount)}</span>
-                      <div className="flex items-center gap-1.5">
-                        {row.payment_method === "CASH" && <LocationBadge branch={row.branch} />}
-                        {userRoles.includes("ADMIN") ? (
-                          <button type="button" onClick={() => setEditMetodeTarget(row)} title="Klik untuk ubah metode pembayaran">
-                            <PaymentMethodBadge method={row.payment_method} />
-                          </button>
-                        ) : (
-                          <PaymentMethodBadge method={row.payment_method} />
-                        )}
-                      </div>
-                    </div>
-
-                    {row.is_approved ? (
                       <p className="text-[11px] text-slate-400">
-                        Disetujui oleh <span className="font-semibold text-slate-600">{row.approved_by_name}</span> · {formatDateTime(row.approved_at)}
+                        Kelompok/Pos: <span className="font-semibold text-slate-600">{posText(row) ?? "—"}</span>
                       </p>
-                    ) : row.is_rejected ? (
-                      <p className="text-[11px] text-rose-500">
-                        Ditolak oleh <span className="font-semibold">{row.rejected_by_name}</span>{row.rejection_reason ? ` — "${row.rejection_reason}"` : ""}
-                      </p>
-                    ) : canApprove ? (
-                      <div className="flex gap-2">
+
+                      {/* ⬅️ BARU: foto bukti di kartu mobile — thumbnail yang bisa diklik */}
+                      {row.bukti_url && (
                         <button
-                          onClick={() => handleAction(row.id, "approve")}
-                          disabled={busy}
-                          className={`flex-1 h-10 rounded-xl bg-emerald-50 text-emerald-600 text-xs font-bold border border-emerald-200 active:scale-95 transition disabled:opacity-50 ${FOCUS_RING}`}
+                          type="button"
+                          onClick={() => setBuktiViewerUrl(row.bukti_url)}
+                          title="Lihat foto bukti"
+                          className={`inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-1.5 pr-3 hover:border-indigo-300 hover:bg-white transition ${FOCUS_RING}`}
                         >
-                          {busy ? "Memproses..." : "Setujui"}
+                          <span className="w-12 h-12 rounded-lg overflow-hidden bg-slate-100 shrink-0">
+                            <img src={row.bukti_url} alt="Foto bukti" className="w-full h-full object-cover" loading="lazy" />
+                          </span>
+                          <span className="text-[11px] font-semibold text-slate-600">Foto bukti</span>
                         </button>
-                        <button
-                          onClick={() => setRejectTarget(row)}
-                          disabled={busy}
-                          className={`flex-1 h-10 rounded-xl bg-rose-50 text-rose-600 text-xs font-bold border border-rose-200 active:scale-95 transition disabled:opacity-50 ${FOCUS_RING}`}
-                        >
-                          Tolak
-                        </button>
+                      )}
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
+                        <span className="font-extrabold text-slate-900 tabular-nums text-sm">{formatRupiah(row.amount)}</span>
+                        <div className="flex items-center gap-1.5">
+                          {row.payment_method === "CASH" && <LocationBadge branch={row.branch} />}
+                          {userRoles.includes("ADMIN") ? (
+                            <button type="button" onClick={() => setEditMetodeTarget(row)} title="Klik untuk ubah metode pembayaran">
+                              <PaymentMethodBadge method={row.payment_method} />
+                            </button>
+                          ) : (
+                            <PaymentMethodBadge method={row.payment_method} />
+                          )}
+                        </div>
                       </div>
-                    ) : (
-                      <p className="text-[11px] text-amber-500 font-semibold">Menunggu persetujuan</p>
-                    )}
 
-                    {row.is_approved && !row.is_executed && canExecute && (
-                      <button
-                        onClick={() => handleAction(row.id, "execute")}
-                        disabled={busy}
-                        className={`w-full h-10 rounded-xl bg-blue-50 text-blue-600 text-xs font-bold border border-blue-200 active:scale-95 transition disabled:opacity-50 ${FOCUS_RING}`}
-                      >
-                        {busy ? "Memproses..." : "Tandai Sudah Dieksekusi"}
-                      </button>
-                    )}
-
-                    {/* ⬅️ BARU: tombol Isi Realisasi + Batalkan (hanya kalau belum direalisasi & belum dibatalkan) */}
-                    {row.is_executed && !row.realisasi_cashflow_id && !row.is_cancelled && (
-                      canRealisasiRow ? (
+                      {row.is_approved ? (
+                        <p className="text-[11px] text-slate-400">
+                          Disetujui oleh <span className="font-semibold text-slate-600">{row.approved_by_name}</span> · {formatDateTime(row.approved_at)}
+                        </p>
+                      ) : row.is_rejected ? (
+                        <p className="text-[11px] text-rose-500">
+                          Ditolak oleh <span className="font-semibold">{row.rejected_by_name}</span>{row.rejection_reason ? ` — "${row.rejection_reason}"` : ""}
+                        </p>
+                      ) : canApprove ? (
                         <div className="flex gap-2">
                           <button
-                            onClick={() => setRealisasiTarget(row)}
-                            className={`flex-1 h-10 rounded-xl bg-teal-50 text-teal-600 text-xs font-bold border border-teal-200 active:scale-95 transition ${FOCUS_RING}`}
+                            onClick={() => handleAction(row.id, "approve")}
+                            disabled={busy}
+                            className={`flex-1 h-10 rounded-xl bg-emerald-50 text-emerald-600 text-xs font-bold border border-emerald-200 active:scale-95 transition disabled:opacity-50 ${FOCUS_RING}`}
                           >
-                            Isi Realisasi
+                            {busy ? "Memproses..." : "Setujui"}
                           </button>
                           <button
-                            onClick={() => setCancelTarget(row)}
-                            className={`flex-1 h-10 rounded-xl bg-rose-50 text-rose-600 text-xs font-bold border border-rose-200 active:scale-95 transition ${FOCUS_RING}`}
+                            onClick={() => setRejectTarget(row)}
+                            disabled={busy}
+                            className={`flex-1 h-10 rounded-xl bg-rose-50 text-rose-600 text-xs font-bold border border-rose-200 active:scale-95 transition disabled:opacity-50 ${FOCUS_RING}`}
                           >
-                            Batalkan
+                            Tolak
                           </button>
                         </div>
                       ) : (
-                        <p className="text-[11px] text-amber-500 font-semibold">Menunggu realisasi dari {row.executed_by_name}</p>
-                      )
-                    )}
+                        <p className="text-[11px] text-amber-500 font-semibold">Menunggu persetujuan</p>
+                      )}
 
-                    {/* ⬅️ BARU: baris info "Dibatalkan oleh …" + link uncancel di mobile */}
-                    {row.is_cancelled && (
-                      <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 space-y-1">
-                        <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500">
-                          <Ban className="w-3 h-3" />
-                          <span className="line-through decoration-slate-400/60">Dibatalkan</span>
-                        </div>
-                        <p className="text-[10px] text-slate-400">
-                          {row.cancelled_by_name} · {formatDateTime(row.cancelled_at)}
-                          {row.cancellation_reason ? ` — "${row.cancellation_reason}"` : ""}
-                        </p>
-                        {canRealisasiRow && (
-                          <button onClick={() => handleAction(row.id, "uncancel")} className={`inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 hover:text-indigo-700 ${FOCUS_RING}`}>
-                            <RotateCcw className="w-3 h-3" /> Batalkan pembatalan
-                          </button>
-                        )}
-                      </div>
-                    )}
+                      {row.is_approved && !row.is_executed && canExecute && (
+                        <button
+                          onClick={() => handleAction(row.id, "execute")}
+                          disabled={busy}
+                          className={`w-full h-10 rounded-xl bg-blue-50 text-blue-600 text-xs font-bold border border-blue-200 active:scale-95 transition disabled:opacity-50 ${FOCUS_RING}`}
+                        >
+                          {busy ? "Memproses..." : "Tandai Sudah Dieksekusi"}
+                        </button>
+                      )}
 
-                    {row.realisasi_cashflow_id && (
-                      <p className="text-[11px] text-teal-600 font-semibold">
-                        Realisasi {formatRupiah(row.realisasi_nominal ?? 0)} · {row.realisasi_by_name} · {formatDateTime(row.realisasi_at)}
-                      </p>
-                    )}
-
-                    {/* ⬅️ BARU: section Note Kembalian di kartu mobile */}
-                    {(row.note_kembalian || canEditNote) && (
-                      <div className="rounded-xl border border-amber-200 bg-amber-50/60 px-3 py-2 space-y-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-700">
-                            <StickyNote className="w-3 h-3" />
-                            Note Kembalian
-                          </div>
-                          {canEditNote && (
+                      {/* ⬅️ BARU: tombol Isi Realisasi + Batalkan (hanya kalau belum direalisasi & belum dibatalkan) */}
+                      {row.is_executed && !row.realisasi_cashflow_id && !row.is_cancelled && (
+                        canRealisasiRow ? (
+                          <div className="flex gap-2">
                             <button
-                              onClick={() => setNoteKembalianTarget(row)}
-                              className={`text-[10px] font-semibold text-amber-600 hover:text-amber-700 inline-flex items-center gap-1 ${FOCUS_RING}`}
+                              onClick={() => setRealisasiTarget(row)}
+                              className={`flex-1 h-10 rounded-xl bg-teal-50 text-teal-600 text-xs font-bold border border-teal-200 active:scale-95 transition ${FOCUS_RING}`}
                             >
-                              <Pencil className="w-3 h-3" />
-                              {row.note_kembalian ? "Edit" : "Tambah"}
+                              Isi Realisasi
+                            </button>
+                            <button
+                              onClick={() => setCancelTarget(row)}
+                              className={`flex-1 h-10 rounded-xl bg-rose-50 text-rose-600 text-xs font-bold border border-rose-200 active:scale-95 transition ${FOCUS_RING}`}
+                            >
+                              Batalkan
+                            </button>
+                          </div>
+                        ) : (
+                          <p className="text-[11px] text-amber-500 font-semibold">Menunggu realisasi dari {row.executed_by_name}</p>
+                        )
+                      )}
+
+                      {/* ⬅️ BARU: baris info "Dibatalkan oleh …" + link uncancel di mobile */}
+                      {row.is_cancelled && (
+                        <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 space-y-1">
+                          <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500">
+                            <Ban className="w-3 h-3" />
+                            <span className="line-through decoration-slate-400/60">Dibatalkan</span>
+                          </div>
+                          <p className="text-[10px] text-slate-400">
+                            {row.cancelled_by_name} · {formatDateTime(row.cancelled_at)}
+                            {row.cancellation_reason ? ` — "${row.cancellation_reason}"` : ""}
+                          </p>
+                          {canRealisasiRow && (
+                            <button onClick={() => handleAction(row.id, "uncancel")} className={`inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 hover:text-indigo-700 ${FOCUS_RING}`}>
+                              <RotateCcw className="w-3 h-3" /> Batalkan pembatalan
                             </button>
                           )}
                         </div>
-                        {row.note_kembalian ? (
-                          <>
-                            <p className="text-[11px] text-slate-700 leading-relaxed whitespace-pre-wrap">{row.note_kembalian}</p>
-                            {(row.note_kembalian_by || row.note_kembalian_at) && (
-                              <p className="text-[10px] text-slate-400 mt-0.5">
-                                {row.note_kembalian_by ? `Noted oleh ${row.note_kembalian_by}` : ""}
-                                {row.note_kembalian_at ? ` · ${formatDateTime(row.note_kembalian_at)}` : ""}
-                              </p>
+                      )}
+
+                      {row.realisasi_cashflow_id && (
+                        <p className="text-[11px] text-teal-600 font-semibold">
+                          Realisasi {formatRupiah(row.realisasi_nominal ?? 0)} · {row.realisasi_by_name} · {formatDateTime(row.realisasi_at)}
+                        </p>
+                      )}
+
+                      {/* ⬅️ BARU: section Note Kembalian di kartu mobile */}
+                      {(row.note_kembalian || canEditNote) && (
+                        <div className="rounded-xl border border-amber-200 bg-amber-50/60 px-3 py-2 space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-700">
+                              <StickyNote className="w-3 h-3" />
+                              Note Kembalian
+                            </div>
+                            {canEditNote && (
+                              <button
+                                onClick={() => setNoteKembalianTarget(row)}
+                                className={`text-[10px] font-semibold text-amber-600 hover:text-amber-700 inline-flex items-center gap-1 ${FOCUS_RING}`}
+                              >
+                                <Pencil className="w-3 h-3" />
+                                {row.note_kembalian ? "Edit" : "Tambah"}
+                              </button>
                             )}
-                          </>
-                        ) : (
-                          <p className="text-[11px] text-slate-400 italic">Belum ada note kembalian</p>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+                          </div>
+                          {row.note_kembalian ? (
+                            <>
+                              <p className="text-[11px] text-slate-700 leading-relaxed whitespace-pre-wrap">{row.note_kembalian}</p>
+                              {(row.note_kembalian_by || row.note_kembalian_at) && (
+                                <p className="text-[10px] text-slate-400 mt-0.5">
+                                  {row.note_kembalian_by ? `Noted oleh ${row.note_kembalian_by}` : ""}
+                                  {row.note_kembalian_at ? ` · ${formatDateTime(row.note_kembalian_at)}` : ""}
+                                </p>
+                              )}
+                            </>
+                          ) : (
+                            <p className="text-[11px] text-slate-400 italic">Belum ada note kembalian</p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </>
           )}
 

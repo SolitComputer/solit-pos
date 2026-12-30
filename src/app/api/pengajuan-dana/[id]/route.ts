@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { FUND_APPROVER_IDS, canExecuteFund, canEditNoteKembalian, isFundDivisi } from "@/lib/fundConfig";
+import { FUND_APPROVER_IDS, canExecuteFund, canEditNoteKembalian } from "@/lib/fundConfig";
+import { parsePosInput } from "@/lib/posPengeluaran"; // ⬅️ BARU
 
 function db() {
   return createClient(
@@ -25,7 +26,7 @@ export async function PATCH(
     return NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 });
   }
 
-  let body: { action?: string; payment_method?: string; reason?: string; cash_location?: string; branch?: string; note_kembalian?: string | null; divisi?: unknown };
+  let body: { action?: string; payment_method?: string; reason?: string; cash_location?: string; branch?: string;note_kembalian?: string | null; kelompok_pengeluaran?: unknown; pos_pengeluaran?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -350,16 +351,13 @@ export async function PATCH(
       );
     }
 
-    // Divisi opsional di sini (data lama boleh tetap kosong), tapi kalau dikirim
-    // harus persis salah satu dari FUND_DIVISI_OPTIONS. Hanya disimpan di
-    // fund_requests — tidak menyentuh entry Cashflow.
-    if (body.divisi !== undefined && body.divisi !== null && !isFundDivisi(body.divisi)) {
-      return NextResponse.json(
-        { success: false, message: "Divisi tidak valid" },
-        { status: 400 }
-      );
+       // ⬅️ BARU: Kelompok + Pos opsional di sini (data lama boleh tetap kosong), tapi
+    // kalau dikirim harus valid. Hanya disimpan di fund_requests — tidak menyentuh
+    // entry Cashflow (baris cashflow punya Kelompok/Pos sendiri).
+    const posInput = parsePosInput(body.kelompok_pengeluaran, body.pos_pengeluaran, { required: false, allowNonBiaya: true });
+    if (!posInput.ok) {
+      return NextResponse.json({ success: false, message: posInput.message }, { status: 400 });
     }
-    const newDivisi = isFundDivisi(body.divisi) ? body.divisi : null;
 
     const { data: existing, error: fetchErr } = await supabase
       .from("fund_requests")
@@ -406,7 +404,7 @@ export async function PATCH(
         payment_method: newMethod,
         cash_location: newCashLocation,
         ...(newBranch ? { branch: newBranch } : {}),
-        ...(newDivisi ? { divisi: newDivisi } : {}),
+               ...(posInput.kelompok ? { kelompok_pengeluaran: posInput.kelompok, pos_pengeluaran: posInput.pos } : {}), // ⬅️ BARU
       })
       .eq("id", id)
       .select()

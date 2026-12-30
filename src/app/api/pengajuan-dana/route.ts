@@ -8,7 +8,8 @@ import {
 } from "@/lib/permissions";
 
 // Import variabel dari file baru
-import { FUND_APPROVER_IDS, getActiveFundExecutorIds, isFundDivisi } from "@/lib/fundConfig";
+import { FUND_APPROVER_IDS, getActiveFundExecutorIds } from "@/lib/fundConfig";
+import { parsePosInput } from "@/lib/posPengeluaran"; // ⬅️ BARU: Kelompok + Pos (ganti Divisi)
 
 // Cuma 3 role ini yang boleh lihat pengajuan dana SEMUA orang. Role lain yang
 // tetap punya akses ke halaman ini (lolos gate FUND_REQUEST_VIEW_ROLES di
@@ -141,14 +142,14 @@ export async function POST(request: NextRequest) {
         );
     }
 
-    let body: { purpose?: string; amount?: number; payment_method?: string; branch?: string; cash_location?: string; divisi?: unknown };
-        try {
+    let body: { purpose?: string; amount?: number; payment_method?: string; branch?: string; cash_location?: string; kelompok_pengeluaran?: unknown; pos_pengeluaran?: unknown };
+    try {
         body = await request.json();
     } catch {
         return NextResponse.json({ success: false, message: "Body tidak valid" }, { status: 400 });
     }
 
-    const { purpose, amount, payment_method, branch, cash_location, divisi } = body;
+    const { purpose, amount, payment_method, branch, cash_location } = body;
     if (!purpose || typeof purpose !== "string" || !purpose.trim()) {
         return NextResponse.json({ success: false, message: "Kebutuhan wajib diisi" }, { status: 400 });
     }
@@ -163,9 +164,11 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ success: false, message: "Lokasi wajib dipilih (Utama atau Jogja)" }, { status: 400 });
     }
 
-    // Divisi WAJIB dipilih dan harus persis salah satu dari FUND_DIVISI_OPTIONS.
-    if (!isFundDivisi(divisi)) {
-        return NextResponse.json({ success: false, message: "Divisi wajib dipilih dari daftar yang tersedia" }, { status: 400 });
+    // ⬅️ BARU: Kelompok + Pos pengeluaran WAJIB (menggantikan Divisi). Pengajuan
+    // kasbon/hutang/piutang memilih "Bukan Biaya" (NON_BIAYA, tanpa pos).
+    const posInput = parsePosInput(body.kelompok_pengeluaran, body.pos_pengeluaran, { required: true, allowNonBiaya: true });
+    if (!posInput.ok) {
+        return NextResponse.json({ success: false, message: posInput.message }, { status: 400 });
     }
 
     // Default ke CASH kalau payment_method tidak dikirim atau nilainya tidak valid
@@ -184,7 +187,8 @@ export async function POST(request: NextRequest) {
             payment_method: validPaymentMethod,
             cash_location: validCashLocation, // ← akun kas fisik (120/121); NULL = Saldo (110)
             branch, // cabang (dimensi laba-rugi)
-            divisi, // label divisi pemohon (bukan hak akses)
+            kelompok_pengeluaran: posInput.kelompok, // ⬅️ BARU
+            pos_pengeluaran: posInput.pos, // ⬅️ BARU
         })
         .select()
         .single();
