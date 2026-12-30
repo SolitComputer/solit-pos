@@ -36,7 +36,9 @@ const QUALITY_HOLD_FRAMES = 2;
 const MAX_DISTANCE_METERS = ATTENDANCE_RADIUS_METERS;
 const GPS_ACCEPT_ACCURACY_METERS = 100;
 const GPS_ACCURACY_FALLBACK_METERS = 200;
-const GPS_MAX_WAIT_MS = 12000;
+const GPS_MAX_WAIT_MS = 20000;
+// Posisi "di luar radius" baru langsung dipercaya kalau akurasinya sebagus ini.
+const GPS_CONFIDENT_ACCURACY_METERS = 30;
 const GPS_NETWORK_ONLY_THRESHOLD_METERS = 800;
 const GPS_EARLY_BAIL_SAMPLES = 3;
 const SHIFT_CONFIG_CLIENT = {
@@ -581,7 +583,13 @@ export default function FaceVerifyPage() {
       `GPS: ${latitude.toFixed(5)}, ${longitude.toFixed(5)} | ±${Math.round(accuracy)}m | ${geo.nearest.label} ${distRound}m`,
       geo.branch ? "ok" : "warn"
     );
-    if (!geo.branch) {
+    // Titik di luar radius, tapi lingkaran akurasinya masih menyentuh radius
+    // kantor → belum pasti di luar. Minta perbaiki GPS, jangan vonis "terlalu jauh".
+    const isUncertain = !geo.branch && distRound - accuracy <= geo.nearest.radius;
+    if (isUncertain) {
+      setWeakGpsAccuracy(Math.round(accuracy));
+      setStage("gps-weak");
+    } else if (!geo.branch) {
       setStage("out-of-range");
       setMessage(`Anda di luar radius semua cabang (terdekat: ${geo.nearest.label}, ${distRound}m)`);
     } else {
@@ -648,8 +656,14 @@ export default function FaceVerifyPage() {
         }
 
         if (accuracy <= GPS_ACCEPT_ACCURACY_METERS) {
-          clearGPS();
-          handleGpsSuccess(position);
+          const geo = resolveBranchByLocation(position.coords.latitude, position.coords.longitude);
+          if (geo.branch || accuracy <= GPS_CONFIDENT_ACCURACY_METERS) {
+            clearGPS();
+            handleGpsSuccess(position);
+            return;
+          }
+          // Di luar radius tapi akurasi belum bagus → tunggu bacaan berikutnya.
+          addLog(`Terbaca ${geo.nearestDistance}m (±${Math.round(accuracy)}m) — menunggu GPS lebih akurat...`, "warn");
           return;
         }
 

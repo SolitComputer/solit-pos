@@ -4241,7 +4241,7 @@ export default function AttendanceDashboardPage() {
     const [showRondaScheduleModal, setShowRondaScheduleModal] = useState(false); // ✅ NEW
     const [sendContractUser, setSendContractUser] = useState<UserInfo | null>(null);
     const [contractDetailUser, setContractDetailUser] = useState<UserInfo | null>(null);
-       const [shiftSchedules, setShiftSchedules] = useState<ShiftScheduleRow[]>([]);
+    const [shiftSchedules, setShiftSchedules] = useState<ShiftScheduleRow[]>([]);
     const [rondaCreditByUser, setRondaCreditByUser] = useState<Record<string, number>>({}); // ✅ NEW — kredit ronda per user_id (bulan aktif)
     const [shiftConfigs, setShiftConfigs] = useState<any[]>([]);
     // ✅ NEW — Jadwal Mingguan
@@ -4639,7 +4639,7 @@ export default function AttendanceDashboardPage() {
             fetchSalaries(),
             fetchAllowances(year, month),
             fetchLeaveData(year, month),
-             fetchShiftSchedules(year, month),
+            fetchShiftSchedules(year, month),
             fetchRondaCredit(year, month),
             fetchShiftConfigs(),
             fetchWeeklySchedules(),
@@ -5151,7 +5151,7 @@ export default function AttendanceDashboardPage() {
 
     const userSummary = useMemo(() => {
         type UserStat = {
-                     name: string; present: number; late: number; score: number; rondaCredit: number; // ✅ NEW — kredit ronda yang sudah ikut ke `score`
+            name: string; present: number; late: number; score: number; rondaCredit: number; // ✅ NEW — kredit ronda yang sudah ikut ke `score`
             leave: number; leaveDates: string[];
             pastWorkdays: number; totalWorkdays: number; pct: number;
             remainingDays: number; userId: string;
@@ -5434,7 +5434,7 @@ export default function AttendanceDashboardPage() {
             // ✅ FIXED — presisi dinaikkan ke 4 desimal (sebelumnya 2), makin kecil
             // makin bagus (gap makin dekat ke jam buka jadwal masing-masing)
             const avgEarlyMinutes = earlyDaysCount > 0 ? Math.round((earlyMinutesSum / earlyDaysCount) * 10000) / 10000 : 0;
-                     const resolvedUserId = userIdByName[name] ??
+            const resolvedUserId = userIdByName[name] ??
                 Object.entries(manualByName[name] || {})
                     .map(([_, rec]) => rec.user_id)
                     .filter(Boolean)[0] ??
@@ -5459,7 +5459,7 @@ export default function AttendanceDashboardPage() {
         });
 
         return result.sort((a, b) => a.name.localeCompare(b.name, "id"));
-      }, [thisMonthAtt, manualRecords, dayOffByName, dateOffByName, monthlyOffByName, calYear, calMonth, allUsers, thisMonthKey, currentUser, allDateWorks, leaveData, checkoutTimes, effectiveShiftFor, scheduledCheckoutMinFor, rondaCreditByUser]);
+    }, [thisMonthAtt, manualRecords, dayOffByName, dateOffByName, monthlyOffByName, calYear, calMonth, allUsers, thisMonthKey, currentUser, allDateWorks, leaveData, checkoutTimes, effectiveShiftFor, scheduledCheckoutMinFor, rondaCreditByUser]);
 
     // ✅ NEW — Sinkronisasi otomatis leaderboard "Kualitas Absensi" (ditampilkan
     // di halaman terpisah /dashboard/lencana, BUKAN di sini) ke server, tiap
@@ -6318,7 +6318,7 @@ export default function AttendanceDashboardPage() {
                                         if (allUsers.length === 0) await fetchAllUsers();
                                         setShowShiftScheduleModal(true);
                                     }}
-                                                               className="flex items-center gap-1.5 text-xs font-bold text-violet-600 bg-violet-50 border border-violet-200 px-4 py-2 rounded-xl hover:bg-violet-100 transition-all active:scale-95"
+                                    className="flex items-center gap-1.5 text-xs font-bold text-violet-600 bg-violet-50 border border-violet-200 px-4 py-2 rounded-xl hover:bg-violet-100 transition-all active:scale-95"
                                 >
                                     Atur Jadwal
                                 </button>
@@ -6338,7 +6338,7 @@ export default function AttendanceDashboardPage() {
                 </div>
 
                 <OvertimeSOPBanner compact />
-                               <TodayAttendanceCard status={todayStatus} loading={statusLoading} onRefresh={fetchTodayStatus} onRequestEarlyCheckout={() => setShowEarlyCheckoutModal(true)} />
+                <TodayAttendanceCard status={todayStatus} loading={statusLoading} onRefresh={fetchTodayStatus} onRequestEarlyCheckout={() => setShowEarlyCheckoutModal(true)} />
                 {/* ✅ NEW — kartu Absen Ronda (muncul hanya kalau dijadwalkan ronda hari ini) */}
                 <RondaAbsenCard />
                 {(() => {
@@ -7734,7 +7734,7 @@ export default function AttendanceDashboardPage() {
                                                 <span className="font-mono font-black text-emerald-600 text-xs block">
                                                     {formatRupiah(
                                                         userSummary
-                                                            .filter(u => { const i = allUsers.find(au => au.id === u.userId);return i ? isGajiKaryawan(i.role) : true; })
+                                                            .filter(u => { const i = allUsers.find(au => au.id === u.userId); return i ? isGajiKaryawan(i.role) : true; })
                                                             .reduce((sum, u) => sum + computeMonthlySalary(salaryMap[u.userId], allowanceMap[u.userId], overtimeTotal[u.userId] || 0, u).salaryIncome, 0)
                                                     )}
                                                 </span>
@@ -7754,7 +7754,7 @@ export default function AttendanceDashboardPage() {
                                                 <span className="font-mono font-black text-emerald-600 text-xs block">
                                                     {formatRupiah(
                                                         userSummary
-                                                            .filter(u => { const i = allUsers.find(au => au.id === u.userId);return i ? isGajiKaryawan(i.role) : true; })
+                                                            .filter(u => { const i = allUsers.find(au => au.id === u.userId); return i ? isGajiKaryawan(i.role) : true; })
                                                             .reduce((sum, u) => sum + computeMonthlySalary(salaryMap[u.userId], allowanceMap[u.userId], 0, u).allowanceChild, 0)
                                                     )}
                                                 </span>
@@ -7777,7 +7777,7 @@ export default function AttendanceDashboardPage() {
                                                 <span className="font-mono font-black text-red-600 text-xs block">
                                                     -{formatRupiah(
                                                         userSummary
-                                                            .filter(u => { const i = allUsers.find(au => au.id === u.userId); return i ? isGajiKaryawan(i.role) : true;})
+                                                            .filter(u => { const i = allUsers.find(au => au.id === u.userId); return i ? isGajiKaryawan(i.role) : true; })
                                                             .reduce((sum, u) => sum + (allowanceMap[u.userId]?.deduction_loan || 0), 0)
                                                     )}
                                                 </span>
@@ -7824,7 +7824,7 @@ export default function AttendanceDashboardPage() {
                                                 <span className="font-mono font-black text-emerald-700 text-sm block bg-gradient-to-br from-emerald-100 to-green-100 px-2 py-1 rounded-lg border border-emerald-200">
                                                     {formatRupiah(
                                                         userSummary
-                                                            .filter(u => { const i = allUsers.find(au => au.id === u.userId);return i ? isGajiKaryawan(i.role) : true;})
+                                                            .filter(u => { const i = allUsers.find(au => au.id === u.userId); return i ? isGajiKaryawan(i.role) : true; })
                                                             .reduce((sum, u) => sum + computeMonthlySalary(salaryMap[u.userId], allowanceMap[u.userId], overtimeTotal[u.userId] || 0, u).netSalary, 0)
                                                     )}
                                                 </span>
