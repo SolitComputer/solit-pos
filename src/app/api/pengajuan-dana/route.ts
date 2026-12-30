@@ -164,9 +164,9 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ success: false, message: "Lokasi wajib dipilih (Utama atau Jogja)" }, { status: 400 });
     }
 
-    // ⬅️ BARU: Kelompok + Pos pengeluaran WAJIB (menggantikan Divisi). Pengajuan
-    // kasbon/hutang/piutang memilih "Bukan Biaya" (NON_BIAYA, tanpa pos).
-    const posInput = parsePosInput(body.kelompok_pengeluaran, body.pos_pengeluaran, { required: true, allowNonBiaya: true });
+      // ⬅️ BARU: Kelompok + Pos pengeluaran WAJIB (menggantikan Divisi) — semua pengajuan,
+    // termasuk kasbon/cicilan (Operasional · Pengeluaran Umum).
+    const posInput = parsePosInput(body.kelompok_pengeluaran, body.pos_pengeluaran, { required: true });    
     if (!posInput.ok) {
         return NextResponse.json({ success: false, message: posInput.message }, { status: 400 });
     }

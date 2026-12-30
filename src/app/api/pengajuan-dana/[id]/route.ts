@@ -354,7 +354,7 @@ export async function PATCH(
        // ⬅️ BARU: Kelompok + Pos opsional di sini (data lama boleh tetap kosong), tapi
     // kalau dikirim harus valid. Hanya disimpan di fund_requests — tidak menyentuh
     // entry Cashflow (baris cashflow punya Kelompok/Pos sendiri).
-    const posInput = parsePosInput(body.kelompok_pengeluaran, body.pos_pengeluaran, { required: false, allowNonBiaya: true });
+    const posInput = parsePosInput(body.kelompok_pengeluaran, body.pos_pengeluaran, { required: false });
     if (!posInput.ok) {
       return NextResponse.json({ success: false, message: posInput.message }, { status: 400 });
     }

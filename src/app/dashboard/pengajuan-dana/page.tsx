@@ -456,7 +456,7 @@ function FormModal({
             onChange={setBpf}
             required
             idPrefix="ajukan"
-            afterBranch={<PosPengeluaranSelect value={posVal} onChange={setPosVal} required allowNonBiaya idPrefix="ajukan" />}
+                        afterBranch={<PosPengeluaranSelect value={posVal} onChange={setPosVal} required idPrefix="ajukan" />}
           />
         </div>
 
@@ -622,7 +622,7 @@ function EditMetodeModal({
             onChange={setBpf}
             required
             idPrefix="editmetode"
-            afterBranch={<PosPengeluaranSelect value={posVal} onChange={setPosVal} allowNonBiaya idPrefix="editmetode" />}
+                      afterBranch={<PosPengeluaranSelect value={posVal} onChange={setPosVal} idPrefix="editmetode" />}
           />
           <p className="text-[10px] text-slate-400 pt-1">Kebutuhan & nominal tidak bisa diubah dari sini.</p>
         </div>
