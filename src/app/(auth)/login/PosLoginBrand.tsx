@@ -200,7 +200,7 @@ function WaveDivider() {
         <path d="M40 0C120 140 116 280 66 390S10 630 84 800H140V0z" fill="var(--pl-band)" />
         <path d="M60 0C140 140 136 280 86 390S30 630 104 800H140V0z" fill="var(--pl-bg)" />
       </svg>
-    </>
+    </>git 
   );
 }
 
