@@ -8,11 +8,14 @@ import DashboardLayout from "@/components/layout/DashboardLayout";
 import { ManualCheckoutModal } from "@/components/attendance/ManualCheckoutModal"; // ✅ NEW poin 8
 import { OvertimeSOPBanner } from "@/components/attendance/OvertimeSOPBanner";
 import { MonthlyOffModal } from "@/components/attendance/onthlyOffModal";
+import { BankAccountsModal } from "@/components/attendance/BankAccountsModal";
+import { SlipBankInfo, emptyBankWarning, useSlipBanks } from "@/components/attendance/SlipBankInfo";
+import type { SlipBank } from "@/lib/bankAccounts";
 import { canManageAttendance, DIVISION_MAP, isFullAccessMulti, getEffectiveSubordinates } from "@/lib/permissions";
 import { useRouter, useSearchParams } from "next/navigation";
 import { pickSchedule, SHIFT_DEFAULTS, type ShiftScheduleRow, type WeeklyScheduleRow } from "@/lib/shiftSchedule";
 import { resolveBranchByLocation } from "@/lib/attendanceLocations"; // ✅ NEW — jarak diukur ke cabang terdekat
-import { Check, Clock, Frown, FileText, X, Umbrella, Shield, ShieldAlert, Sun, Moon, Plus, Pencil, Trash2, ArrowRightLeft, ChevronRight, CheckCircle2, Inbox, CalendarDays, GraduationCap, Briefcase, Trophy } from "lucide-react";
+import { Check, Clock, Frown, FileText, X, Umbrella, Shield, ShieldAlert, Sun, Moon, Plus, Pencil, Trash2, ArrowRightLeft, ChevronLeft, ChevronRight, CheckCircle2, Inbox, CalendarDays, GraduationCap, Briefcase, Trophy } from "lucide-react";
 import { ShiftScheduleTab } from "./ShiftScheduleTab";
 import RondaAbsenCard from "@/components/attendance/RondaAbsenCard";
 import { RondaScheduleModal } from "./RondaScheduleTab";
@@ -2739,8 +2742,14 @@ type SalarySlip = {
     users?: { id: string; name: string; role: string };
 };
 
-function SalarySlipCard({ slip, onFinalize, onRefresh }: {
+const SLIP_MONTH_BUTTON = "w-11 h-11 sm:w-9 sm:h-9 flex-shrink-0 flex items-center justify-center rounded-xl bg-white text-gray-700 border border-gray-200 hover:bg-gray-50 transition disabled:opacity-40 disabled:cursor-not-allowed";
+
+function SalarySlipCard({ slip, bank, bankError, viewerRole, onBankChanged, onFinalize, onRefresh }: {
     slip: SalarySlip;
+    bank?: SlipBank;
+    bankError: boolean;
+    viewerRole?: string;
+    onBankChanged: () => void;
     onFinalize: () => void;
     onRefresh?: () => void;
 }) {
@@ -2748,7 +2757,7 @@ function SalarySlipCard({ slip, onFinalize, onRefresh }: {
     const [sending, setSending] = useState(false);
 
     const handleFinalize = async () => {
-        if (!confirm("Finalisasi slip gaji ini? Tidak bisa diubah lagi setelah finalisasi.")) return;
+        if (!confirm(`${emptyBankWarning(bank)}Finalisasi slip gaji ini? Tidak bisa diubah lagi setelah finalisasi.`)) return;
         setFinalizing(true);
         try {
             const r = await fetch("/api/attendance/salary-slip", {
@@ -2762,7 +2771,7 @@ function SalarySlipCard({ slip, onFinalize, onRefresh }: {
     };
 
     const handleSend = async () => {
-        if (!confirm(`Kirim slip gaji ke ${slip.users?.name ?? "karyawan ini"}? Slip akan otomatis difinalisasi.`)) return;
+        if (!confirm(`${emptyBankWarning(bank)}Kirim slip gaji ke ${slip.users?.name ?? "karyawan ini"}? Slip akan otomatis difinalisasi.`)) return;
         setSending(true);
         try {
             const r = await fetch("/api/attendance/salary-slip/send", {
@@ -2784,116 +2793,124 @@ function SalarySlipCard({ slip, onFinalize, onRefresh }: {
         ? new Date(slip.sent_at).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" })
         : null;
 
+    const isDraft = slip.status === "DRAFT";
+    const actionBase = "h-11 sm:h-8 flex-1 sm:flex-none sm:w-24 inline-flex items-center justify-center gap-1.5 text-xs font-bold rounded-xl sm:rounded-lg border transition disabled:opacity-50 disabled:cursor-not-allowed";
+    const secondaryAction = "bg-white text-gray-700 border-gray-200 hover:bg-gray-50";
+    const primaryAction = "bg-blue-600 text-white border-transparent hover:bg-blue-700";
+    const statLabel = "text-[10px] font-bold text-gray-600 uppercase tracking-wide";
+    const statDetail = "mt-0.5 flex flex-wrap gap-x-2 text-[11px] text-gray-600";
+
     return (
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm hover:shadow-md transition overflow-hidden">
-            {/* Header row */}
-            <div className="flex items-center justify-between px-5 py-3.5 border-b border-gray-100 bg-gradient-to-r from-gray-50 to-white gap-3 flex-wrap">
-                <div className="flex items-center gap-3 flex-wrap">
-                    <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#1a1a2e] to-[#16213e] flex items-center justify-center text-white text-[10px] font-black flex-shrink-0 shadow-md">
+            {/* Baris atas: identitas + aksi */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 sm:px-5 py-3 border-b border-gray-200">
+                <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#1a1a2e] to-[#16213e] flex items-center justify-center text-white text-[10px] font-black flex-shrink-0">
                         {initials(slip.users?.name || "?")}
                     </div>
-                    <div>
-                        <p className="font-bold text-gray-800 text-sm leading-tight">{slip.users?.name || "Unknown"}</p>
-                        <p className="text-[10px] text-gray-400">{MONTH_NAMES[slip.month - 1]} {slip.year}</p>
-                    </div>
-                    {/* Badge status finalisasi */}
-                    <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2.5 py-1 rounded-full border ${slip.status === "FINALIZED"
-                        ? "bg-emerald-100 text-emerald-700 border-emerald-200"
-                        : "bg-amber-100 text-amber-700 border-amber-200"
-                        }`}>
-                        {slip.status === "FINALIZED" ? "Final" : "Draft"}
-                    </span>
-                    {/* Badge terkirim */}
-                    {alreadySent && (
-                        <span
-                            className="inline-flex items-center gap-1 text-[10px] font-bold px-2.5 py-1 rounded-full border bg-blue-100 text-blue-700 border-blue-200"
-                            title={`Dikirim: ${sentDate}`}
-                        >
-                            Terkirim {sentDate}
+                    <div className="flex items-center gap-x-2 gap-y-1 flex-wrap min-w-0">
+                        <p className="font-bold text-gray-800 text-sm leading-tight break-words min-w-0">{slip.users?.name || "Unknown"}</p>
+                        <span className={`inline-flex items-center text-[10px] font-bold px-2 py-0.5 rounded-full border ${slip.status === "FINALIZED"
+                            ? "bg-emerald-100 text-emerald-700 border-emerald-200"
+                            : "bg-amber-100 text-amber-700 border-amber-200"
+                            }`}>
+                            {slip.status === "FINALIZED" ? "Final" : "Draft"}
                         </span>
-                    )}
+                        {alreadySent && (
+                            <span
+                                className="inline-flex items-center text-[10px] font-bold px-2 py-0.5 rounded-full border bg-blue-100 text-blue-700 border-blue-200"
+                                title={`Dikirim: ${sentDate}`}
+                            >
+                                Terkirim {sentDate}
+                            </span>
+                        )}
+                        <span className="text-[11px] text-gray-600">{MONTH_NAMES[slip.month - 1]} {slip.year}</span>
+                    </div>
                 </div>
 
-                {/* Tombol aksi */}
-                <div className="flex items-center gap-1.5 flex-wrap">
+                <div className="flex items-center gap-2 flex-shrink-0">
                     <a
                         href={`/api/attendance/salary-slip/${slip.id}/pdf`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="px-3 py-1.5 bg-gray-800 text-white text-[10px] font-bold rounded-lg hover:bg-gray-700 transition flex items-center gap-1"
+                        className={`${actionBase} ${secondaryAction}`}
                     >
                         PDF
                     </a>
 
-                    {slip.status === "DRAFT" && (
+                    {isDraft && (
                         <button
                             onClick={handleFinalize}
                             disabled={finalizing}
-                            className="px-3 py-1.5 bg-emerald-600 text-white text-[10px] font-bold rounded-lg hover:bg-emerald-700 transition disabled:opacity-50"
+                            className={`${actionBase} ${primaryAction}`}
                         >
                             {finalizing ? "..." : "Finalisasi"}
                         </button>
                     )}
 
-                    {/* Tombol Kirim */}
                     <button
                         onClick={handleSend}
                         disabled={sending || alreadySent}
                         title={alreadySent ? `Sudah dikirim: ${sentDate}` : "Kirim slip ke akun karyawan"}
-                        className={`px-3 py-1.5 text-[10px] font-bold rounded-lg transition flex items-center gap-1 disabled:opacity-50 ${alreadySent
-                            ? "bg-gray-100 text-gray-400 border border-gray-200 cursor-not-allowed"
-                            : "bg-blue-600 text-white hover:bg-blue-700"
-                            }`}
+                        className={`${actionBase} ${isDraft || alreadySent ? secondaryAction : primaryAction}`}
                     >
                         {sending
-                            ? <><div className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />Mengirim...</>
+                            ? <><span className="w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" />Mengirim</>
                             : alreadySent ? "Terkirim" : "Kirim"
                         }
                     </button>
                 </div>
             </div>
 
-            {/* Body — compact grid */}
-            <div className="px-5 py-3 grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="bg-emerald-50 border border-emerald-100 rounded-xl p-3">
-                    <p className="text-[9px] font-bold text-emerald-600 uppercase tracking-wide mb-1">Penghasilan</p>
-                    <p className="text-xs font-black text-emerald-700 font-mono">{formatRupiah(slip.total_income)}</p>
-                    <div className="mt-1.5 space-y-0.5">
-                        <p className="text-[9px] text-gray-500">
+            {/* Baris bawah: rekening + angka, dipisah garis tipis */}
+            <div className="grid grid-cols-2 md:grid-cols-[minmax(0,1.7fr)_minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1.1fr)]">
+                <SlipBankInfo
+                    slipId={slip.id}
+                    userId={slip.user_id}
+                    userName={slip.users?.name ?? "karyawan ini"}
+                    isFinal={slip.status === "FINALIZED"}
+                    bank={bank}
+                    error={bankError}
+                    viewerRole={viewerRole}
+                    onChanged={onBankChanged}
+                />
+
+                <div className="min-w-0 px-4 py-3 border-t md:border-t-0 md:border-l border-gray-200">
+                    <p className={statLabel}>Penghasilan</p>
+                    <p className="text-sm font-bold text-gray-800 font-mono">{formatRupiah(slip.total_income)}</p>
+                    <div className={statDetail}>
+                        <span>
                             Pokok: {formatRupiah(slip.salary_income ?? slip.base_salary)}
                             {slip.salary_type === "PERCENTAGE" && typeof slip.salary_income === "number" && slip.salary_income !== slip.base_salary && (
-                                <span className="text-gray-300"> (nominal {formatRupiah(slip.base_salary)})</span>
+                                <> (nominal {formatRupiah(slip.base_salary)})</>
                             )}
-                        </p>
-                        {slip.overtime > 0 && <p className="text-[9px] text-orange-600">Lembur: +{formatRupiah(slip.overtime)}</p>}
+                        </span>
+                        {slip.overtime > 0 && <span>Lembur: +{formatRupiah(slip.overtime)}</span>}
                         {(slip.allowance_wife > 0 || slip.allowance_child > 0) && (
-                            <p className="text-[9px] text-gray-500">Tunjangan: +{formatRupiah(slip.allowance_wife + slip.allowance_child)}</p>
+                            <span>Tunjangan: +{formatRupiah(slip.allowance_wife + slip.allowance_child)}</span>
                         )}
                     </div>
                 </div>
 
-                <div className="bg-red-50 border border-red-100 rounded-xl p-3">
-                    <p className="text-[9px] font-bold text-red-600 uppercase tracking-wide mb-1">Potongan</p>
-                    <p className="text-xs font-black text-red-600 font-mono">-{formatRupiah(slip.total_deduction)}</p>
-                    <div className="mt-1.5 space-y-0.5">
-                        {slip.deduction_loan > 0 && <p className="text-[9px] text-gray-500">Kasbon: -{formatRupiah(slip.deduction_loan)}</p>}
-                        {slip.deduction_pension > 0 && <p className="text-[9px] text-gray-500">Pensiun: -{formatRupiah(slip.deduction_pension)}</p>}
-                        {slip.total_deduction === 0 && <p className="text-[9px] text-gray-300">Tidak ada</p>}
+                <div className="min-w-0 px-4 py-3 border-t border-l md:border-t-0 border-gray-200">
+                    <p className={statLabel}>Potongan</p>
+                    <p className={`text-sm font-bold font-mono ${slip.total_deduction ? "text-red-600" : "text-gray-800"}`}>
+                        {slip.total_deduction ? "-" : ""}{formatRupiah(slip.total_deduction)}
+                    </p>
+                    <div className={statDetail}>
+                        {slip.deduction_loan > 0 && <span>Kasbon: -{formatRupiah(slip.deduction_loan)}</span>}
+                        {slip.deduction_pension > 0 && <span>Pensiun: -{formatRupiah(slip.deduction_pension)}</span>}
+                        {!slip.total_deduction && <span>Tidak ada</span>}
                     </div>
                 </div>
 
-                <div className="bg-gradient-to-br from-emerald-500 to-green-600 rounded-xl p-3 sm:col-span-2">
-                    <p className="text-[9px] font-bold text-white/70 uppercase tracking-wide mb-1">Gaji Bersih</p>
-                    <p className="text-base font-black text-white font-mono">{formatRupiah(slip.net_salary)}</p>
-                    <p className="text-[9px] text-white/60 mt-1">
-                        {slip.salary_type === "FIXED" ? "Gaji Tetap" : "% Kehadiran"} · {MONTH_NAMES[slip.month - 1]} {slip.year}
-                    </p>
-                    {alreadySent && (
-                        <p className="text-[9px] text-white/50 mt-0.5">Dikirim {sentDate}</p>
-                    )}
+                <div className="col-span-2 md:col-span-1 min-w-0 px-4 py-3 border-t md:border-t-0 md:border-l border-gray-200">
+                    <p className={statLabel}>Gaji Bersih</p>
+                    <p className="text-xl md:text-lg lg:text-xl leading-tight font-black text-emerald-700 font-mono">{formatRupiah(slip.net_salary)}</p>
+                    <p className="mt-0.5 text-[11px] text-gray-600">{slip.salary_type === "FIXED" ? "Gaji Tetap" : "% Kehadiran"}</p>
                 </div>
             </div>
-        </div >
+        </div>
     );
 }
 
@@ -4545,6 +4562,14 @@ export default function AttendanceDashboardPage() {
         year: new Date().getFullYear(),
         month: new Date().getMonth(),
     });
+
+    const [showBankAccounts, setShowBankAccounts] = useState(false);
+    const { banks: slipBanks, error: slipBanksError, reload: reloadSlipBanks } = useSlipBanks(
+        salarySlips,
+        selectedSlipMonth.year,
+        selectedSlipMonth.month + 1,
+        activeTab === "salary-slip" && canViewSalary(currentUser?.role),
+    );
 
     const fetchSalarySlips = useCallback(async (y: number, m: number) => {
         try {
@@ -8771,34 +8796,48 @@ export default function AttendanceDashboardPage() {
 
             {/* ════ TAB SLIP GAJI (admin only) ════ */}
             {activeTab === "salary-slip" && canViewSalary(currentUser?.role) && (
-                <div className="space-y-4">
+                <div className="max-w-7xl mx-auto px-3 sm:px-4 pb-40 space-y-4">
                     {/* Month Selector + Filter */}
                     <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 space-y-3">
-                        <div className="flex items-center justify-between gap-3 flex-wrap">
-                            <div>
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div className="min-w-0">
                                 <p className="text-sm font-bold text-gray-800">Slip Gaji</p>
-                                <p className="text-[11px] text-gray-400 mt-0.5">
+                                <p className="text-[11px] text-gray-600 mt-0.5">
                                     Data dari rekapan gaji · Gunakan tombol <strong>Slip</strong> untuk generate
                                 </p>
                             </div>
-                            <div className="flex items-center gap-2 flex-wrap">
+                            <div className="flex flex-col sm:flex-row sm:items-center gap-2 flex-shrink-0">
                                 <button
-                                    onClick={() => setSelectedSlipMonth(s => ({
-                                        month: s.month === 0 ? 11 : s.month - 1,
-                                        year: s.month === 0 ? s.year - 1 : s.year,
-                                    }))}
-                                    className="w-9 h-9 flex items-center justify-center rounded-xl bg-gray-100 hover:bg-gray-200 transition text-sm"
-                                >◀</button>
-                                <div className="px-5 py-2 bg-gradient-to-r from-[#1a1a2e] to-[#16213e] text-white rounded-xl font-bold text-xs min-w-[130px] text-center">
-                                    {MONTH_NAMES[selectedSlipMonth.month]} {selectedSlipMonth.year}
+                                    onClick={() => setShowBankAccounts(true)}
+                                    className="h-11 sm:h-9 px-4 bg-white text-gray-700 border border-gray-200 text-xs font-bold rounded-xl hover:bg-gray-50 transition"
+                                >
+                                    Data Rekening
+                                </button>
+                                <div className="flex items-center gap-2">
+                                    <button
+                                        onClick={() => setSelectedSlipMonth(s => ({
+                                            month: s.month === 0 ? 11 : s.month - 1,
+                                            year: s.month === 0 ? s.year - 1 : s.year,
+                                        }))}
+                                        aria-label="Bulan sebelumnya"
+                                        className={SLIP_MONTH_BUTTON}
+                                    >
+                                        <ChevronLeft className="w-4 h-4" />
+                                    </button>
+                                    <div className="h-11 sm:h-9 flex-1 sm:flex-none sm:min-w-[140px] px-4 flex items-center justify-center bg-gradient-to-r from-[#1a1a2e] to-[#16213e] text-white rounded-xl font-bold text-xs">
+                                        {MONTH_NAMES[selectedSlipMonth.month]} {selectedSlipMonth.year}
+                                    </div>
+                                    <button
+                                        onClick={() => setSelectedSlipMonth(s => ({
+                                            month: s.month === 11 ? 0 : s.month + 1,
+                                            year: s.month === 11 ? s.year + 1 : s.year,
+                                        }))}
+                                        aria-label="Bulan berikutnya"
+                                        className={SLIP_MONTH_BUTTON}
+                                    >
+                                        <ChevronRight className="w-4 h-4" />
+                                    </button>
                                 </div>
-                                <button
-                                    onClick={() => setSelectedSlipMonth(s => ({
-                                        month: s.month === 11 ? 0 : s.month + 1,
-                                        year: s.month === 11 ? s.year + 1 : s.year,
-                                    }))}
-                                    className="w-9 h-9 flex items-center justify-center rounded-xl bg-gray-100 hover:bg-gray-200 transition text-sm"
-                                ></button>
                             </div>
                         </div>
 
@@ -8807,33 +8846,33 @@ export default function AttendanceDashboardPage() {
                             <div className="flex items-center gap-0.5 bg-gray-100 p-1 rounded-xl">
                                 <button
                                     onClick={() => setSlipPklFilter("karyawan")}
-                                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${slipPklFilter === "karyawan"
+                                    className={`px-3 py-3 sm:py-1.5 rounded-lg text-xs font-bold transition-all ${slipPklFilter === "karyawan"
                                         ? "bg-white text-gray-800 shadow-sm"
-                                        : "text-gray-400 hover:text-gray-600"
+                                        : "text-gray-600 hover:text-gray-600"
                                         }`}
                                 >
                                     Karyawan
                                 </button>
                                 <button
                                     onClick={() => setSlipPklFilter("pkl")}
-                                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${slipPklFilter === "pkl"
+                                    className={`px-3 py-3 sm:py-1.5 rounded-lg text-xs font-bold transition-all ${slipPklFilter === "pkl"
                                         ? "bg-amber-500 text-white shadow-sm"
-                                        : "text-gray-400 hover:text-amber-600"
+                                        : "text-gray-600 hover:text-amber-600"
                                         }`}
                                 >
                                     PKL
                                 </button>
                                 <button
                                     onClick={() => setSlipPklFilter("all")}
-                                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${slipPklFilter === "all"
+                                    className={`px-3 py-3 sm:py-1.5 rounded-lg text-xs font-bold transition-all ${slipPklFilter === "all"
                                         ? "bg-[#1a1a2e] text-white shadow-sm"
-                                        : "text-gray-400 hover:text-gray-600"
+                                        : "text-gray-600 hover:text-gray-600"
                                         }`}
                                 >
                                     Semua
                                 </button>
                             </div>
-                            <span className="text-[10px] font-bold text-gray-400">
+                            <span className="text-[11px] font-bold text-gray-600">
                                 {visibleSalarySlips.length} slip
                                 {slipPklFilter === "pkl" ? " PKL" : slipPklFilter === "karyawan" ? " karyawan" : " total"}
                             </span>
@@ -8904,6 +8943,10 @@ export default function AttendanceDashboardPage() {
                                 <SalarySlipCard
                                     key={slip.id}
                                     slip={slip}
+                                    bank={slipBanks[slip.id]}
+                                    bankError={slipBanksError}
+                                    viewerRole={currentUser?.role}
+                                    onBankChanged={reloadSlipBanks}
                                     onFinalize={() => fetchSalarySlips(selectedSlipMonth.year, selectedSlipMonth.month)}
                                     onRefresh={() => fetchSalarySlips(selectedSlipMonth.year, selectedSlipMonth.month)}
                                 />
@@ -8911,6 +8954,10 @@ export default function AttendanceDashboardPage() {
                         </div>
                     )}
                 </div>
+            )}
+
+            {showBankAccounts && canViewSalary(currentUser?.role) && (
+                <BankAccountsModal onClose={() => setShowBankAccounts(false)} onChanged={reloadSlipBanks} />
             )}
 
             {showMonthlyOffModal && canManage && (
