@@ -5,7 +5,8 @@ import { parseBankAccount, type BankAccount } from "@/lib/bankAccounts";
 
 const BANK_SUGGESTIONS = [
   "BCA", "BRI", "BNI", "MANDIRI", "BSI", "CIMB NIAGA", "PERMATA", "DANAMON",
-  "BTN", "BPD DIY", "JAGO", "SEABANK", "BLU BCA", "NEO COMMERCE",
+  "BTN", "BPD DIY", "BJB", "JAGO", "SEABANK", "BLU BCA", "NEO COMMERCE",
+  "DANA", "GOPAY",
 ];
 
 const INPUT_CLASS =
