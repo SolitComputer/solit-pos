@@ -66,7 +66,7 @@ export function SlipBankInfo({ slipId, userId, userName, isFinal, bank, error, v
 
   if (!bank) {
     return (
-      <div className="col-span-2 md:col-span-1 px-4 sm:px-5 py-3 text-[11px] text-gray-600">
+      <div className="min-w-0 bg-white px-4 sm:px-5 py-4 text-xs text-gray-600">
         {error ? "Data rekening gagal dimuat" : "Memuat rekening..."}
       </div>
     );
@@ -112,42 +112,38 @@ export function SlipBankInfo({ slipId, userId, userName, isFinal, bank, error, v
 
   return (
     <>
-      <div className="col-span-2 md:col-span-1 min-w-0 px-4 sm:px-5 py-3">
-        <p className="text-[10px] font-bold text-gray-600 uppercase tracking-wide">Rekening</p>
+      <div className="min-w-0 bg-white px-4 sm:px-5 py-4">
+        <div className="flex items-start justify-between gap-3">
+          <p className="text-xs font-semibold text-gray-600">
+            Rekening{shown && <> · <span className="text-gray-800">{shown.bank_name}</span></>}
+          </p>
+          {shown && (
+            <button
+              onClick={copyNumber}
+              title="Salin nomor rekening"
+              className="flex-shrink-0 h-10 sm:h-7 px-3 sm:px-2.5 -my-1 bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-semibold rounded-lg hover:bg-blue-100 transition inline-flex items-center gap-1"
+            >
+              {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+              {copied ? "Tersalin" : "Salin"}
+            </button>
+          )}
+        </div>
         {shown ? (
           <>
-            <div className="flex items-center gap-x-2 gap-y-1 flex-wrap">
-              <p className="text-sm font-bold text-gray-800 min-w-0 break-all">
-                {shown.bank_name} · <span className="font-mono">{shown.account_number}</span>
-              </p>
-              <button
-                onClick={copyNumber}
-                title="Salin nomor rekening"
-                className="h-10 md:h-6 px-3 md:px-2 bg-blue-50 text-blue-700 border border-blue-200 text-[11px] md:text-[10px] font-bold rounded-lg hover:bg-blue-100 transition inline-flex items-center gap-1"
-              >
-                {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                {copied ? "Tersalin" : "Salin"}
-              </button>
-            </div>
-            <p className="mt-0.5 text-[11px] text-gray-600 break-words">a.n. {shown.account_holder}</p>
+            <p className="mt-1.5 text-base leading-tight font-bold text-gray-800 tabular-nums break-all">{shown.account_number}</p>
+            <p className="mt-1 text-xs text-gray-600 break-words">a.n. {shown.account_holder}</p>
           </>
         ) : (
           <button
             onClick={() => togglePanel("edit")}
             aria-expanded={panel === "edit"}
-            className="mt-1 min-h-10 md:min-h-0 inline-flex items-center text-[11px] font-bold px-3 md:px-2.5 py-1 rounded-full border bg-amber-100 text-amber-700 border-amber-200"
+            className="mt-2 min-h-10 sm:min-h-0 inline-flex items-center text-xs font-semibold px-3 py-1 rounded-full border bg-amber-100 text-amber-700 border-amber-200"
           >
             Rekening belum diisi
           </button>
         )}
         {(shown || canRefresh) && (
-          <div className="mt-0.5 flex items-center gap-x-3 gap-y-1 flex-wrap">
-            {shown && isFinal && !bank.snapshot && (
-              <span className={`${badge} bg-gray-100 text-gray-600 border-gray-200`}>rekening saat ini</span>
-            )}
-            {bank.snapshot && !upToDate && (
-              <span className={`${badge} bg-amber-100 text-amber-700 border-amber-200`}>rekening terbaru berbeda</span>
-            )}
+          <div className="mt-1.5 flex items-center gap-x-3 gap-y-1 flex-wrap">
             {shown && (
               <>
                 <button onClick={() => togglePanel("edit")} aria-expanded={panel === "edit"} className={linkButton}>
@@ -170,11 +166,17 @@ export function SlipBankInfo({ slipId, userId, userName, isFinal, bank, error, v
                 {refreshing ? "Memperbarui..." : "Perbarui rekening"}
               </button>
             )}
+            {shown && isFinal && !bank.snapshot && (
+              <span className={`${badge} bg-gray-100 text-gray-600 border-gray-200`}>rekening saat ini</span>
+            )}
+            {bank.snapshot && !upToDate && (
+              <span className={`${badge} bg-amber-100 text-amber-700 border-amber-200`}>rekening terbaru berbeda</span>
+            )}
           </div>
         )}
       </div>
       {panel && (
-        <div className="col-span-full md:order-last min-w-0 px-4 sm:px-5 py-3 border-t border-gray-200">
+        <div className="col-span-full sm:order-last min-w-0 bg-white px-4 sm:px-5 py-4">
           {panel === "edit" ? (
             <BankAccountForm
               userId={userId}
