@@ -11,7 +11,7 @@ import { useLeadsChatNotify } from "@/hooks/useLeadsChatNotify";
 import { usePrepAlarm, ALARM_KEYS, isPrepSilent } from "@/lib/prepAlarm";
 import { unlockAudio } from "@/lib/preparationSound";
 import { UserRole } from "@/lib/auth";
-import { mergeMenuGroups, isPKLRole, expandRolesWithParents, AI_CEO_ROLES, AI_ASSISTANT_ROLES, ITEM_OUTFLOW_ROLES, FIXED_ASSET_ROLES, DEAD_ASSET_ROLES, SO_HISTORY_VIEW_ROLES, FUND_REQUEST_VIEW_ROLES, LAPTOP_MINUS_SIAP_JUAL_VIEW_ROLES, CONTRACT_EXPIRING_VIEW_ROLES, TRANSACTION_VIEW_EXTRA_USER_IDS, PARTNER_VIEW_ROLES, DATA_ANALYST_VIEW_ROLES } from "@/lib/permissions";
+import { mergeMenuGroups, isPKLRole, expandRolesWithParents, AI_CEO_ROLES, AI_ASSISTANT_ROLES, ITEM_OUTFLOW_ROLES, FIXED_ASSET_ROLES, DEAD_ASSET_ROLES, SO_HISTORY_VIEW_ROLES, FUND_REQUEST_VIEW_ROLES, LAPTOP_MINUS_SIAP_JUAL_VIEW_ROLES, CONTRACT_EXPIRING_VIEW_ROLES, TRANSACTION_VIEW_EXTRA_USER_IDS, PARTNER_VIEW_ROLES, DATA_ANALYST_VIEW_ROLES, LAPORAN_SALES_ONLINE_REKAP_ROLES, canInputLaporanSalesOnline } from "@/lib/permissions";
 import { usePartnerPendingBadge } from "@/hooks/usePartnerPendingBadge";
 import { KOTAK_SURAT_ADMIN_ROLES, canSubmitKotakSurat } from "@/lib/kotakSurat";
 import { hasSopAccess } from "@/lib/sop";
@@ -949,6 +949,40 @@ LAPORAN_SALES_ROLES.forEach((role) => {
   ROLE_MENUS[role] = [...ROLE_MENUS[role], { label: LAPORAN_SALES_MENU.label, items: [...LAPORAN_SALES_MENU.items] }];
 });
 
+// ── Laporan Sales Online ────────────────────────────────────────────────────
+// Riwayat & Rekap: per role (Admin + Kepala Sales).
+// Buat Laporan: per AKUN, disisipkan lewat withBuatLaporanSalesOnline.
+const LAPORAN_SALES_ONLINE_LABEL = "Laporan Sales Online";
+const ITEM_BUAT_LAPORAN_SALES_ONLINE: MenuItem = { name: "Buat Laporan", href: "/dashboard/laporan-sales-online/buat", icon: Icons.salesReport };
+LAPORAN_SALES_ONLINE_REKAP_ROLES.forEach((role) => {
+  ROLE_MENUS[role] = [...ROLE_MENUS[role], {
+    label: LAPORAN_SALES_ONLINE_LABEL,
+    items: [
+      { name: "Riwayat Laporan", href: "/dashboard/laporan-sales-online/riwayat", icon: Icons.missionHistory },
+      { name: "Rekap Sales", href: "/dashboard/laporan-sales-online/rekap", icon: Icons.salesResult },
+    ],
+  }];
+});
+
+function withBuatLaporanSalesOnline(groups: MenuGroup[], userId?: string): MenuGroup[] {
+  if (!canInputLaporanSalesOnline(userId)) return groups;
+  if (groups.some((g) => g.label === LAPORAN_SALES_ONLINE_LABEL)) {
+    return groups.map((g) =>
+      g.label === LAPORAN_SALES_ONLINE_LABEL
+        ? { ...g, items: [ITEM_BUAT_LAPORAN_SALES_ONLINE, ...g.items] }
+        : g
+    );
+  }
+  // Taruh tepat di bawah "Laporan Sales"; kalau tidak ada, di paling akhir.
+  const idx = groups.findIndex((g) => g.label === LAPORAN_SALES_MENU.label);
+  const at = idx >= 0 ? idx + 1 : groups.length;
+  return [
+    ...groups.slice(0, at),
+    { label: LAPORAN_SALES_ONLINE_LABEL, items: [ITEM_BUAT_LAPORAN_SALES_ONLINE] },
+    ...groups.slice(at),
+  ];
+}
+
 // Sama polanya kayak LAPORAN_SALES_ROLES di atas — role list yang sama persis,
 // jadi PKL_SALES/PKL_ZENITH/PKL_MARKETING otomatis ikut mewarisi grup ini juga
 // lewat PKL_MENU_INHERIT di bawah.
@@ -1041,6 +1075,7 @@ const GROUP_ORDER: string[] = [
   "Inventaris",
   "Transaksi",
   "Laporan Sales",
+  "Laporan Sales Online",
   "Audit Marketing",
   "Marketing",
   "Penyedia Barang",
@@ -2189,7 +2224,7 @@ export default function Sidebar() {
               const groups = useMemo<MenuGroup[]>(() => withDaftarHadirRonda(stripPklReports(withPelanggaranInAbsensi(withContractInAbsensi(withMitraReseller(withPeminjamanBarang(withSopGroup(withKotakSuratGroup(withCashflowPribadiGroup(withDataAnalystGroup(withKendaraanGroup(withDriveGroup(
     dedupeGroups([
       ...(needsBiometricEnroll ? [{ label: "Keamanan Akun", items: [ITEM_BIOMETRIC_ENROLL] }] : []),
-      ...staticGroups,
+      ...withBuatLaporanSalesOnline(staticGroups, user?.id),
       ...(canViewTransaksiByUserId
         ? [{ label: "Transaksi", items: [{ name: "Riwayat Transaksi", href: "/dashboard/transactions", icon: Icons.riwayat }] }]
         : []),
@@ -2203,7 +2238,7 @@ export default function Sidebar() {
   showSign: isContractSigner,
     showExpiring: isContractExpiringAdmin,
     })))),
-   [needsBiometricEnroll, staticGroups, canViewTransaksiByUserId, dynamicGroups, effectiveRoles, userRoles, contractStatus, isContractSigner, isContractExpiringAdmin]);
+[needsBiometricEnroll, staticGroups, user?.id, canViewTransaksiByUserId, dynamicGroups, effectiveRoles, userRoles, contractStatus, isContractSigner, isContractExpiringAdmin]);
 
   const groupsSig = groups.map((g) => g.label).join("|");
 

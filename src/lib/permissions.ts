@@ -556,6 +556,24 @@ export const SALES_REPORT_AUDIT_ROLES: UserRole[] = [
 ];
 export const SALES_REPORT_DELETE_ROLES: UserRole[] = [...FULL_ACCESS];
 
+// ─── Laporan Sales Online (laporan harian per sales + rekap) ────────────────
+// Buat Laporan: per AKUN (bukan per role). Tambah/hapus akun cukup di daftar ini.
+export const LAPORAN_SALES_ONLINE_INPUT_USER_IDS: string[] = [
+  "26f13a77-9179-4ac7-97ec-e1dfa1af4096",
+  "1b59e57c-94cf-4dd1-b5fb-7173ecb03cad",
+  "19e0ef12-4f96-48cd-8b8a-d0663725030c",
+  "0365d0cd-bfbf-4509-ac52-ec8df6655435",
+  "157585d5-af25-4271-80c6-93160b3f8975",
+  "d1364203-90b2-49d4-8fd2-54feee4f7b46",
+  "a944c3d1-2088-46c7-b292-b1bb24110a5b",
+  "5a0619d4-f9d3-423c-b72d-da43bf44bb1f",
+];
+export function canInputLaporanSalesOnline(userId?: string | null): boolean {
+  return !!userId && LAPORAN_SALES_ONLINE_INPUT_USER_IDS.includes(userId);
+}
+// Riwayat Laporan & Rekap Sales: full access + Kepala Sales.
+export const LAPORAN_SALES_ONLINE_REKAP_ROLES: UserRole[] = [...FULL_ACCESS, "KEPALA_SALES"];
+
 // Role yang boleh SOFT-DELETE & RESTORE Laporan Harian Sales dari halaman Audit
 // Marketing (akun mati / data invalid). FULL_ACCESS (Admin/Programmer/Asisten
 // CEO) ikut karena punya akses penuh, plus tim marketing (PKL/MARKETING/KEPALA).
@@ -934,6 +952,13 @@ export const ROUTE_PERMISSIONS: Record<string, UserRole[]> = {
 
   "/dashboard/leads-chat": [...LEADS_CHAT_ROLES],
   "/api/leads-chat": [...LEADS_CHAT_ROLES],
+
+  "/dashboard/laporan-sales-online": [...LAPORAN_SALES_ONLINE_REKAP_ROLES],
+  "/api/laporan-sales-online": [...LAPORAN_SALES_ONLINE_REKAP_ROLES],
+  // Kosong = tidak dibuka lewat role. Aksesnya per akun, lihat middleware.ts
+  // (LAPORAN_SALES_ONLINE_INPUT_USER_IDS).
+  "/dashboard/laporan-sales-online/buat": [],
+  "/api/laporan-sales-online/today": [],
 
   "/dashboard/laporan-harian-sales": [...SALES_REPORT_VIEW_ROLES],
   "/api/sales-reports": [...SALES_REPORT_VIEW_ROLES],

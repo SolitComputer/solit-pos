@@ -16,6 +16,7 @@ import {
   getEffectivePrimaryRole,
   isPKLRole,
   TRANSACTION_VIEW_EXTRA_USER_IDS,
+  canInputLaporanSalesOnline,
 } from "@/lib/permissions";
 import { createClient } from "@supabase/supabase-js";
 import { checkDynamicPageAccess, expandDynamicParents } from "@/lib/dynamicPermissions";
@@ -693,6 +694,19 @@ export async function middleware(request: NextRequest) {
   if (
     pathname === "/api/attendance/kasbon-cicilan" ||
     pathname.startsWith("/api/attendance/kasbon-cicilan/")
+  ) {
+    hasRouteAccess = true;
+  }
+
+  // ── By-pass per-AKUN: Buat Laporan Sales Online ──────────────────────────
+  // Hanya halaman form, data hari ini, dan simpan (POST). Riwayat & Rekap
+  // tetap per role lewat ROUTE_PERMISSIONS.
+  if (
+    !hasRouteAccess &&
+    canInputLaporanSalesOnline(user.id) &&
+    (pathname === "/dashboard/laporan-sales-online/buat" ||
+      pathname === "/api/laporan-sales-online/today" ||
+      (pathname === "/api/laporan-sales-online" && request.method === "POST"))
   ) {
     hasRouteAccess = true;
   }
