@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 // GET /api/laporan-sales-online/today — tanggal, nama, dan laporan hari ini milik user login.
 async function getHandler(_req: NextRequest, _ctx: unknown, user: AuthUser) {
   try {
-    if (!canInputLaporanSalesOnline(user.id)) {
+   if (!canInputLaporanSalesOnline(user.id, user.roles)) {
       return NextResponse.json(
         { success: false, message: "Akun ini tidak punya akses Buat Laporan" },
         { status: 403 }

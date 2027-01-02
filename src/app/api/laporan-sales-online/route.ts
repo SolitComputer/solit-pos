@@ -92,7 +92,7 @@ async function getHandler(req: NextRequest) {
 // Nama & tanggal diambil dari server, bukan dari form.
 async function postHandler(req: NextRequest, _ctx: unknown, user: AuthUser) {
   try {
-    if (!canInputLaporanSalesOnline(user.id)) return fail("Akun ini tidak punya akses Buat Laporan", 403);
+   if (!canInputLaporanSalesOnline(user.id, user.roles)) return fail("Akun ini tidak punya akses Buat Laporan", 403);
 
     const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
     if (!body || typeof body !== "object") return fail("Data laporan tidak valid", 400);

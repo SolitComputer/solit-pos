@@ -964,8 +964,8 @@ LAPORAN_SALES_ONLINE_REKAP_ROLES.forEach((role) => {
   }];
 });
 
-function withBuatLaporanSalesOnline(groups: MenuGroup[], userId?: string): MenuGroup[] {
-  if (!canInputLaporanSalesOnline(userId)) return groups;
+function withBuatLaporanSalesOnline(groups: MenuGroup[], userRoles: string[], userId?: string): MenuGroup[] {
+  if (!canInputLaporanSalesOnline(userId, userRoles)) return groups;
   if (groups.some((g) => g.label === LAPORAN_SALES_ONLINE_LABEL)) {
     return groups.map((g) =>
       g.label === LAPORAN_SALES_ONLINE_LABEL
@@ -2224,7 +2224,7 @@ export default function Sidebar() {
               const groups = useMemo<MenuGroup[]>(() => withDaftarHadirRonda(stripPklReports(withPelanggaranInAbsensi(withContractInAbsensi(withMitraReseller(withPeminjamanBarang(withSopGroup(withKotakSuratGroup(withCashflowPribadiGroup(withDataAnalystGroup(withKendaraanGroup(withDriveGroup(
     dedupeGroups([
       ...(needsBiometricEnroll ? [{ label: "Keamanan Akun", items: [ITEM_BIOMETRIC_ENROLL] }] : []),
-      ...withBuatLaporanSalesOnline(staticGroups, user?.id),
+      ...withBuatLaporanSalesOnline(staticGroups, userRoles, user?.id),
       ...(canViewTransaksiByUserId
         ? [{ label: "Transaksi", items: [{ name: "Riwayat Transaksi", href: "/dashboard/transactions", icon: Icons.riwayat }] }]
         : []),

@@ -568,8 +568,13 @@ export const LAPORAN_SALES_ONLINE_INPUT_USER_IDS: string[] = [
   "a944c3d1-2088-46c7-b292-b1bb24110a5b",
   "5a0619d4-f9d3-423c-b72d-da43bf44bb1f",
 ];
-export function canInputLaporanSalesOnline(userId?: string | null): boolean {
-  return !!userId && LAPORAN_SALES_ONLINE_INPUT_USER_IDS.includes(userId);
+// Role yang juga boleh Buat Laporan, di luar daftar akun di atas.
+export const LAPORAN_SALES_ONLINE_INPUT_ROLES: UserRole[] = ["ADMIN", "KEPALA_SALES"];
+export function canInputLaporanSalesOnline(userId?: string | null, roles: string[] = []): boolean {
+  return (
+    (!!userId && LAPORAN_SALES_ONLINE_INPUT_USER_IDS.includes(userId)) ||
+    roles.some((r) => (LAPORAN_SALES_ONLINE_INPUT_ROLES as string[]).includes(r))
+  );
 }
 // Riwayat Laporan & Rekap Sales: full access + Kepala Sales.
 export const LAPORAN_SALES_ONLINE_REKAP_ROLES: UserRole[] = [...FULL_ACCESS, "KEPALA_SALES"];
@@ -955,10 +960,10 @@ export const ROUTE_PERMISSIONS: Record<string, UserRole[]> = {
 
   "/dashboard/laporan-sales-online": [...LAPORAN_SALES_ONLINE_REKAP_ROLES],
   "/api/laporan-sales-online": [...LAPORAN_SALES_ONLINE_REKAP_ROLES],
-  // Kosong = tidak dibuka lewat role. Aksesnya per akun, lihat middleware.ts
-  // (LAPORAN_SALES_ONLINE_INPUT_USER_IDS).
-  "/dashboard/laporan-sales-online/buat": [],
-  "/api/laporan-sales-online/today": [],
+  // Selain role ini, akun di LAPORAN_SALES_ONLINE_INPUT_USER_IDS juga boleh
+  // (dibuka lewat middleware.ts).
+  "/dashboard/laporan-sales-online/buat": [...LAPORAN_SALES_ONLINE_INPUT_ROLES],
+  "/api/laporan-sales-online/today": [...LAPORAN_SALES_ONLINE_INPUT_ROLES],
 
   "/dashboard/laporan-harian-sales": [...SALES_REPORT_VIEW_ROLES],
   "/api/sales-reports": [...SALES_REPORT_VIEW_ROLES],
